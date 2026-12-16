@@ -365,7 +365,7 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
         {voxtreamAvailable && !voxtreamInstalled && (
           <p className="small-text">
             Ook mogelijk: <b>VoXtream3</b>, een stem die 80 talen spreekt (Nederlandse vrouw en man). Licentie CC BY-NC 4.0: alleen voor niet-commercieel gebruik. Het
-            installeren duurt lang (ongeveer 3 GB, Python 3.10 tot en met 3.13 nodig) en VoXtream3 is op de processor trager dan Supertonic 3.{" "}
+            installeren duurt lang (ongeveer 6 GB, Python 3.10 tot en met 3.13 nodig) en VoXtream3 is op de processor trager dan Supertonic 3.{" "}
             <button
               className="btn ghost small"
               disabled={!!busy}
@@ -377,7 +377,7 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
                   .finally(() => setBusy(null));
               }}
             >
-              <Download size={14} aria-hidden /> {busy === "voxtream" ? "Bezig…" : "VoXtream3 installeren (± 3 GB, niet-commercieel)"}
+              <Download size={14} aria-hidden /> {busy === "voxtream" ? "Bezig…" : "VoXtream3 installeren (± 6 GB, niet-commercieel)"}
             </button>
             {busy === "voxtream" && <VoiceDownloadBar />}
           </p>
