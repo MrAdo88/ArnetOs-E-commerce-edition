@@ -381,7 +381,7 @@ const fn h(soort: &'static str, beschrijving: &'static str) -> Handeling {
 }
 
 /// Het register van ARIA's handelingen. Wat hier niet staat, kan ARIA niet aanvragen.
-const ARIA_HANDELINGEN: [Handeling; 28] = [
+const ARIA_HANDELINGEN: [Handeling; 29] = [
     h("website_openen", "Een website openen in je browser (alleen http(s), geen adressen in je eigen netwerk)"),
     h("zoeken_op_internet", "Een zoekpagina openen in je browser"),
     h("web_zoeken", "Op internet zoeken en de resultaten laten zien"),
@@ -401,6 +401,8 @@ const ARIA_HANDELINGEN: [Handeling; 28] = [
     h("openstaande_opdracht_hervatten", "Een opdracht die bij jou lag weer door het team laten oppakken"),
     // Terugkijken en zoeken in eerdere gesprekken en uitkomsten (alleen lezen, binnen ARNET).
     h("eerdere_gesprekken_zoeken", "Terugkijken en zoeken in eerdere gesprekken en uitkomsten (alleen lezen)"),
+    // B514: het verloop van een andere sessie lezen (alleen lezen; nooit schrijven of iets uitvoeren in die sessie).
+    h("sessie_lezen", "Het verloop van een andere sessie lezen (alleen lezen; schrijft niets in die sessie)"),
     Handeling {
         soort: "arnet_code_testen",
         beschrijving: "De vaste tests van de eigen broncode draaien",
@@ -470,7 +472,7 @@ pub fn aria_handelingen() -> &'static [Handeling] {
 /// in `assistent.rs`). Website, programma, scherm of bestand openen staat hier bewust niet in: dat gebeurt op je scherm.
 /// B407: ook pagina's en documenten lezen telt mee (onderzoek: meerdere bronnen in één stap lezen).
 /// B410: en opzoeken (zoeken + de beste pagina's lezen op de achtergrond).
-const ALLEEN_LEZEN: [&str; 15] = [
+const ALLEEN_LEZEN: [&str; 16] = [
     "web_zoeken",
     "internet_opzoeken",
     "bestand_zoeken",
@@ -481,6 +483,7 @@ const ALLEEN_LEZEN: [&str; 15] = [
     "arnet_code_lezen",
     "goedkeuringen_tonen",
     "eerdere_gesprekken_zoeken",
+    "sessie_lezen",
     "webpagina_lezen",
     "bestand_lezen",
     "map_bekijken",
@@ -557,7 +560,7 @@ const fn s(soort: &'static str, deur: &'static [&'static str], bevestigen: bool,
     AriaStap { soort, deur, bevestigen, bij_noodstop }
 }
 
-pub const ARIA_STAPPEN: [AriaStap; 75] = [
+pub const ARIA_STAPPEN: [AriaStap; 76] = [
     s("app", &["navigeren"], false, false),
     s("approvalDecide", &["arnet"], false, true),
     s("approvalList", &["arnet"], false, true),
@@ -606,6 +609,7 @@ pub const ARIA_STAPPEN: [AriaStap; 75] = [
     s("readDoc", &["navigeren"], false, false),
     s("readNamedDoc", &["navigeren"], false, false),
     s("readPage", &["navigeren"], false, false),
+    s("readSession", &["lezen"], false, false),
     s("readUrl", &["navigeren"], false, false),
     s("rename", &["beheren"], true, false),
     s("runningApps", &["navigeren"], false, false),
@@ -1147,6 +1151,7 @@ mod tests {
             "bestand_lezen" => json!({"soort": soort, "naam": "offerte.docx"}),
             "webpagina_lezen" => json!({"soort": soort, "url": "https://example.org/blog"}),
             "eerdere_gesprekken_zoeken" => json!({"soort": soort, "vraag": "retourbeleid"}),
+            "sessie_lezen" => json!({"soort": soort, "sessie": 3}),
             _ => json!({"soort": soort}),
         };
         // Codewijziging en terminalopdracht zijn voorstellen met een eigen veld (`read_code_edit`, `read_terminal`).

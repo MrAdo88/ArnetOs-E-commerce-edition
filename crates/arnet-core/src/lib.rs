@@ -172,6 +172,7 @@ pub mod werkruimte;
 pub mod werk;
 pub mod werkkopie;
 pub mod werkmap;
+pub mod sessiegeheugen;
 pub mod websitebouwer;
 pub mod ontwikkeling;
 pub mod vaardigheden;
