@@ -3086,7 +3086,7 @@ describe("Command Center", () => {
     await waitFor(async () => expect((await backend.weergaveGet()).voice_id).toBe("supertonic-m1"));
   });
 
-  it("Voice Studio: VoXtream3 na een klik installeren, met de niet-commerciële licentie zichtbaar, en kiezen (B513)", async () => {
+  it("Voice Studio: VoXtream3 na een klik installeren, met de niet-commerciële licentie zichtbaar, en kiezen (B520)", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");

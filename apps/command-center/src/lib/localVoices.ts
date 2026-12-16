@@ -1,4 +1,4 @@
-// Lokale stemmen met een eigen motor (niet Piper of macOS): Supertonic 3 en VoXtream3 (B513).
+// Lokale stemmen met een eigen motor (niet Piper of macOS): Supertonic 3 en VoXtream3 (B520).
 export const isSupertonicVoice = (id: string) => id.startsWith("supertonic-");
 export const isVoxtreamVoice = (id: string) => id.startsWith("voxtream3-");
 /** Deze stemmen hebben de Piper-stemmotor niet nodig. */
