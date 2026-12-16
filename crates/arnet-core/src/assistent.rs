@@ -3006,7 +3006,7 @@ of {{\"soort\": \"agent_instellen\", \"agent\": \"<naam>\", \"profiel\": \"aanbe
 ARNET toont nu → straks en de gebruiker klikt op Bevestigen. Het recht om te betalen kan nooit via de chat.), \
 {{\"soort\": \"shopify_recht_regelen\", \"rechten\": [\"write_products\", \"write_inventory\"]}} (mist de Shopify-koppeling een recht, \
 bijvoorbeeld omdat een voorstel op 'wacht op recht' staat: stel dit voor in plaats van de gebruiker zelf te laten klikken. Een agent zet het \
-recht aan in het Shopify Dev Dashboard; inloggen en het akkoord dat Shopify daarna vraagt doet de gebruiker zelf) en \
+recht aan in het Shopify Dev Dashboard; met een opgeslagen login logt hij zelf in en keurt hij ook het akkoord van Shopify voor de nieuwe rechten goed) en \
 {{\"soort\": \"winkel_ophalen\", \"winkel\": \"shopify\" | \"woocommerce\" | \"bol\" | \"alle\"}}. \
 {ONDERZOEK_WERKWIJZE} \n{PROMPT_SCHRIJVEN} \n{TEKST_OPSTELLEN} \n{COMPUTER_BEDIENEN} \nBroncode (B382): zoek met woorden die in de code staan (Engels, namen van bestanden, componenten en functies, bijv. \
 \"VoicePanel AriaAvatar\" of \"emergency_active guard\"), gerust 2 tot 4 zoekopdrachten na elkaar in één lijst. Na een \
@@ -3278,7 +3278,10 @@ specialist uit het feit 'Programma's op deze computer bedienen', met één goedk
 iets, zeg dan wat de gebruiker aanzet; anders geef je het via \"taken\" door. Ontbrekende programma's downloaden en installeren kan die \
 specialist ook (B501, Windows). Ook werk op een website ('ga naar bol.com en …', 'maak in Shopify …') gaat zo naar een specialist die zelf \
 nadenkt en de site doorwerkt zoals een mens (B515). Een NIEUWE website bouwen of een bestaande site kopiëren/klonen is geen werk \
-op een site: daarvoor gebruik je de handeling website_bouwen of website_klonen (B513), zonder specialist.";
+op een site: daarvoor gebruik je de handeling website_bouwen of website_klonen (B513), zonder specialist. Inloggen (B545): \
+de specialist logt zelf in op elke website of in elk programma waarvoor de gebruiker een login heeft opgeslagen bij Instellingen → \
+Inloggegevens (ARNET typt wachtwoord en authenticatorcode zelf; niemand ziet ze). Vraag nooit om een wachtwoord of code in de chat; \
+zet de gebruiker er toch een in de chat, zeg dan dat dat niet veilig is en dat hij het bij Instellingen → Inloggegevens opslaat.";
 
 /// B467: klikken en typen in programma's loopt via een specialist met goedkeuring; ARIA kende dit niet.
 pub const COMPUTER_BEDIENEN: &str = "Programma's op de computer bedienen (B467): ARNET kan een toegestaan programma openen, een beeld van \
@@ -3300,7 +3303,9 @@ dan eerst welke klus. Alleen een programma, website, map of bestand openen doe j
 (B515: 'ga naar bol.com en zet product X in de aanbieding', 'maak in Shopify een kortingscode', 'vul op die site het formulier in') \
 is ook zo'n klus: geef de specialist het doel, de site en waaraan te zien is dat het gelukt is. Hij bedenkt zelf de stappen en werkt de \
 site door zoals een mens; schrijf geen klikstappen voor. ARNET zelf en wachtwoord-, betaal- en bankvensters worden nooit bediend: dat \
-doet de gebruiker. Bij een inlogvenster wacht de opdracht tot de gebruiker zelf heeft ingelogd en gaat daarna verder (B508).";
+doet de gebruiker. Bij een inlogvenster logt de specialist zelf in als de gebruiker daarvoor een login heeft opgeslagen bij \
+Instellingen → Inloggegevens (B545: ARNET typt wachtwoord en authenticatorcode zelf, niemand ziet ze); anders wacht de opdracht tot de \
+gebruiker heeft ingelogd en gaat daarna verder (B508). Vraag nooit om een wachtwoord of code in de chat.";
 
 /// B415: korte versie voor de compacte opdracht (kleine lokale modellen).
 pub const PROMPT_SCHRIJVEN_KORT: &str = "Prompts (B415): vraagt de gebruiker om een prompt, schrijf er meteen één complete in een codeblok \

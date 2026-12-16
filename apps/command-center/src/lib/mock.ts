@@ -78,6 +78,8 @@ import type {
   AgentWijziging,
   AgentWijzigingUitkomst,
   ShopifyRechtOpdracht,
+  Inlog,
+  NieuweInlog,
   AiRegisterEntry,
   ModelReassignment,
   AgentConfig,
@@ -2715,6 +2717,7 @@ export function createMockBackend(
     return { ...pub };
   }
 
+  const inlogs: Inlog[] = [];
   const agents: Agent[] = ([
     { id: "ceo", name: "CEO", role: "Verdeelt taken en bewaakt prestaties", phase: 3, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "creative", name: "Creative Director", role: "Storyboards, prompts en beelden/video's maken in de Creative Studio (lokaal, gratis)", phase: 12, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
@@ -6338,6 +6341,31 @@ Map: ${folder ?? "~"}
         await save();
       }
       return out;
+    },
+    // B545: logins; de demo bewaart geen wachtwoord of code, alleen dat ze er zijn.
+    async inlogLijst(): Promise<Inlog[]> {
+      return inlogs.map((i) => ({ ...i, herkenning: [...i.herkenning] }));
+    },
+    async inlogOpslaan(n: NieuweInlog): Promise<Inlog> {
+      const naam = n.naam.trim();
+      if (!naam) throw "Geef de login een naam (hooguit 80 tekens), bijvoorbeeld \"Shopify\"";
+      if (!n.gebruikersnaam.trim()) throw "Vul de gebruikersnaam of het e-mailadres in (hooguit 200 tekens)";
+      const herkenning = [...new Set(n.herkenning.split(/[,;\n]/).map((w) => w.trim().toLowerCase()).filter(Boolean))];
+      if (!herkenning.length) throw "Geef 1 tot 10 herkenningswoorden, bijvoorbeeld de naam van de site zoals die in de titel van het venster staat";
+      const oud = n.id ? inlogs.find((i) => i.id === n.id) : undefined;
+      if (n.id && !oud) throw "Deze login bestaat niet meer; vernieuw de lijst";
+      if (inlogs.some((i) => i !== oud && i.naam.toLowerCase() === naam.toLowerCase())) throw `Er is al een login met de naam "${naam}"`;
+      if (!oud && !n.wachtwoord) throw "Vul het wachtwoord in";
+      const id = oud?.id ?? (naam.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24) || "login");
+      const heeft_code = n.code_wissen ? false : n.code?.trim() ? true : (oud?.heeft_code ?? false);
+      const inlog: Inlog = { id, naam, herkenning, gebruikersnaam: n.gebruikersnaam.trim(), heeft_wachtwoord: true, heeft_code };
+      if (oud) inlogs[inlogs.indexOf(oud)] = inlog;
+      else inlogs.push(inlog);
+      return { ...inlog };
+    },
+    async inlogVerwijderen(id: string): Promise<void> {
+      const p = inlogs.findIndex((i) => i.id === id);
+      if (p >= 0) inlogs.splice(p, 1);
     },
     // B517 stap 3: zelfde regels als winkelrechten::shopify_recht_opdracht (de demo heeft geen echte winkel).
     async ariaShopifyRechtOpdracht(rechten: string[]): Promise<ShopifyRechtOpdracht> {

@@ -4653,6 +4653,25 @@ export type AgentWijziging =
   | { soort: "recht"; gereedschap: string; handeling: string; aan: boolean }
   | { soort: "profiel"; profiel: string }
   | { soort: "model"; aanbieder: string; model: string };
+/** B545: een opgeslagen login (crates/arnet-core/src/inloggegevens.rs). Wachtwoord en code komen nooit terug naar de interface. */
+export interface Inlog {
+  id: string;
+  naam: string;
+  herkenning: string[];
+  gebruikersnaam: string;
+  heeft_wachtwoord: boolean;
+  heeft_code: boolean;
+}
+/** Wat de gebruiker invult. Wachtwoord/code leeg = het bestaande houden. */
+export interface NieuweInlog {
+  id?: string;
+  naam: string;
+  herkenning: string;
+  gebruikersnaam: string;
+  wachtwoord?: string;
+  code?: string;
+  code_wissen?: boolean;
+}
 /** B517 stap 3: opdracht om ontbrekende Shopify-rechten aan te zetten (crates/arnet-core/src/winkelrechten.rs). */
 export interface ShopifyRechtOpdracht {
   agent_id: string;
