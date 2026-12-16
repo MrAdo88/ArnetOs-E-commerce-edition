@@ -2078,8 +2078,8 @@ export function createMockBackend(
     { id: "supertonic-m1", label: "Supertonic 3 · M1 (NL/EN/AR, man)", lang: "multi", size: 128_774_318, license: "OpenRAIL-M" },
     { id: "supertonic-m2", label: "Supertonic 3 · M2 (NL/EN/AR, man)", lang: "multi", size: 128_774_318, license: "OpenRAIL-M" },
     { id: "supertonic-m3", label: "Supertonic 3 · M3 (NL/EN/AR, man)", lang: "multi", size: 128_774_318, license: "OpenRAIL-M" },
-    { id: "voxtream3-nl-vrouw", label: "VoXtream3 · Nederlands, vrouw (80 talen, niet-commercieel)", lang: "multi", size: 3_000_000_000, license: "CC BY-NC 4.0 (alleen niet-commercieel)" },
-    { id: "voxtream3-nl-man", label: "VoXtream3 · Nederlands, man (80 talen, niet-commercieel)", lang: "multi", size: 3_000_000_000, license: "CC BY-NC 4.0 (alleen niet-commercieel)" },
+    { id: "voxtream3-nl-vrouw", label: "VoXtream3 · Nederlands, vrouw (80 talen, niet-commercieel)", lang: "multi", size: 6_000_000_000, license: "CC BY-NC 4.0 (alleen niet-commercieel)" },
+    { id: "voxtream3-nl-man", label: "VoXtream3 · Nederlands, man (80 talen, niet-commercieel)", lang: "multi", size: 6_000_000_000, license: "CC BY-NC 4.0 (alleen niet-commercieel)" },
   ];
   const CHECKLIST = [
     "Licht en camera getest",
@@ -6884,6 +6884,9 @@ Map: ${folder ?? "~"}
     },
     async skillDeactivate(naam) {
       throw `"${naam}" is niet actief`;
+    },
+    async skillActivate(naam) {
+      throw `Vaardigheid "${naam}" bestaat niet`;
     },
     // Universal Software Connector (B165): zelfde regels als connector.rs. Demo: er draait geen echte
     // MCP-server, dus "tools ophalen" faalt eerlijk.

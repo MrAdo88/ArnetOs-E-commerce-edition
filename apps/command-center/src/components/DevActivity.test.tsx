@@ -80,4 +80,35 @@ describe("Ontwikkelactiviteit in de rechterbalk", () => {
     expect(calls).toEqual(["repo_vergelijken"]);
     await waitFor(() => expect(screen.queryByRole("button", { name: /uitzetten/ })).toBeNull());
   });
+
+  it("B536: een geleerde onderzoeksaanpak van ARIA zet je met één klik aan; andere vaardigheden niet hier", async () => {
+    let data: Data = {
+      stappen: [],
+      actief: [],
+      werkkopieen: [],
+      downloads: [],
+      vaardigheden: [
+        { naam: "onderzoek-inwoners-gemeente-utrecht", versie: 1, status: "geslaagd", uitslag: "GESLAAGD: Bewezen met 3 bronnen van 2 websites (B535), na 2 rondes" },
+        { naam: "repo_vergelijken", versie: 1, status: "geslaagd", uitslag: "GESLAAGD" },
+      ],
+      wacht_op_akkoord: 0,
+      downloads_bezig: [],
+    };
+    const calls: string[] = [];
+    const backend = {
+      ...createMockBackend(),
+      devActivity: async () => data,
+      skillActivate: async (naam: string) => {
+        calls.push(naam);
+        data = { ...data, vaardigheden: [{ ...data.vaardigheden[0], status: "actief" }, data.vaardigheden[1]] };
+        return `Vaardigheid "${naam}" versie 1 is actief`;
+      },
+    };
+    render(<DevActivity backend={backend} interval={1000} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Aanpak onderzoek-inwoners-gemeente-utrecht activeren" }));
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("is actief"));
+    expect(calls).toEqual(["onderzoek-inwoners-gemeente-utrecht"]);
+    expect(screen.queryByRole("button", { name: "Aanpak repo_vergelijken activeren" })).toBeNull();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Vaardigheid onderzoek-inwoners-gemeente-utrecht uitzetten" })).toBeTruthy());
+  });
 });
