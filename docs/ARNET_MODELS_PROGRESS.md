@@ -1,6 +1,6 @@
 # ARNET-modellen: voortgang
 
-**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-12-15 (t/m B510: vaste 24-taken Dark Horse-meting gebouwd, 14B-vs-7B nulmeting en live rollen-routetest gedraaid op lokale Ollama).
+**Eerst lezen bij elke sessie over de eigen modellen.** Bijgewerkt: 2026-12-15 (t/m B511: vast zakelijk rekengereedschap `rekenen.zakelijk` en ARIA-voorberekening gebouwd na Dark Horse-nulmeting B510).
 
 ## Wat het is (eerlijke definitie)
 
@@ -973,9 +973,10 @@ alarm en is vervangen. Daarna basis 2 van 6: nog niet alles wordt herkend. Versl
   - **`deepseek-r1:14b` (`9,0 GB`, MIT, ongetraind denkmodel):** **`8/24` (`33,3%`), kwaliteit `0,313`**, **`11/24` time-outs (`300 s`)**, mediaan `284,6 s`, som taaktijden `106,6 min` (`6397,8 s`). Onbruikbaar traag op een 16 GB CPU-laptop door het lange `<think>`-monoloog (zelfs 1-woord-routes kosten `169–257 s`).
 - **Live rollen-routetest (`tests/arnet_rollen_real_model.rs`, Klein/Dunky + Groot/Dark Horse, `200,59 s`, `ai_local_only = true`):** `qwen2.5:1.5b` (Dunky, `10,6 s`), `qwen2.5-coder:14b` (Dark Horse voor zware rekenvraag in `121,9 s` en veranderende regel in `59,0 s`) en veilige terugval bij ontbrekend `gpt-5` allemaal **4/4 geslaagd**.
 - **Conclusie & eerlijke grenzen:** Dark Horse is nog **niet getraind en niet uitgebracht**. Als 14B-basis voor een toekomstige Dark Horse v0.1 is een **niet-denkend 14B Apache-2.0-model** (`qwen2.5-coder:14b` of `Qwen2.5-14B-Instruct`) nu op bewijs verkozen boven `deepseek-r1:14b`, terwijl financieel rekenwerk in de app zoveel mogelijk bij vaste code/rekengereedschappen hoort.
+- **Direct opgevolgd met B511 (15-12, keuze founder: optie A):** vast zakelijk rekengereedschap **`rekenen.zakelijk`** (`crates/arnet-core/src/rekenen.rs`, `werk.rs`, `evaluatie.rs`, `capabilities.rs`) voor elke agent én automatische voorberekening in `brain_core::feiten::verzamel` (met strikte `excl. btw`-herkenning in `geheugen.rs`, Fase 5-regelbewaking intact). In Rust-unit-tests worden alle 6 rekenvragen uit de Dark Horse-set (`dh01`, `dh02`, `dh03`, `dh05`, `dh06`, `dh08`) nu met 0% rekenfout en € 0 opgelost (nog niet opnieuw live met Ollama gemeten).
 
 ## Volgende stap (keuze van de founder)
 
-1. **Zelf proberen met 3 echte rollen op je eigen laptop:** stel bij **Instellingen → AI & Agents → Meer opties → Lokaal model per rol** bijvoorbeeld `qwen2.5:1.5b` (klein), `mule:v0.4` (midden) en `mule:v0.4` of `qwen2.5-coder:14b` (groot) in (liefst met Neural FastPath fase 4 aan) en geef goede ARIA-antwoorden een duimpje voor de Leerbank.
-2. **Dark Horse v0.1 of Mule v0.5:** bekijk `docs/metingen/dark-horse-taken.md` en `docs/metingen/dark-horse-nulmeting-14b-20261215.md` en kies of we (a) **Dark Horse v0.1** gaan voorbereiden op een niet-denkend 14B Apache-2.0-basismodel (of eerst een rekengereedschap toevoegen), (b) eerst echte Leerbank-gesprekken verzamelen voor **`mule:v0.5`**, of (c) de **release-afweging** maken voor `mule:v0.4`.
+1. **Zelf ervaren in ARNET Desktop (vers gebouwd en geïnstalleerd na B511):** stel bij **Instellingen → AI & Agents → Meer opties → Lokaal model per rol** bijvoorbeeld `qwen2.5:1.5b` (klein), `mule:v0.4` (midden) en `mule:v0.4` of `qwen2.5-coder:14b` (groot) in (liefst met Neural FastPath fase 4 aan), test een marge-/ROAS-/herbestelpuntvraag in ARIA en geef goede antwoorden een duimpje voor de Leerbank.
+2. **Dark Horse v0.1 of Mule v0.5:** kies na het uitproberen of we (a) **Dark Horse v0.1** gaan voorbereiden op een niet-denkend 14B Apache-2.0-basismodel, (b) eerst echte Leerbank-gesprekken verzamelen voor **`mule:v0.5`**, of (c) het **release-besluit** voor `mule:v0.4` afwegen.
 3. **Eventuele openbare release pas na jouw expliciete akkoord** en afweging van de herkomst/voorwaarden.

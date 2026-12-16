@@ -233,7 +233,7 @@ pub fn aanvraag_tekst(wie: &str, app: &str, stappen: &[Stap]) -> (String, String
     )
 }
 
-/// B512: de afrekenpagina van een webwinkel. Bekijken mag; klikken alleen in een reeks met een apart goedgekeurd akkoord
+/// B516: de afrekenpagina van een webwinkel. Bekijken mag; klikken alleen in een reeks met een apart goedgekeurd akkoord
 /// (bestellen). Het betalen zelf (bank, iDEAL, PayPal, kaart) blijft altijd bij de gebruiker.
 const AFREKENEN: [&str; 4] = ["afrekenen", "checkout", "check-out", "kassa"];
 
@@ -498,7 +498,7 @@ pub fn voer_uit(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app
     voer_uit_met(paths, settings, wie, app_id, app_naam, stappen, false)
 }
 
-/// Zoals `voer_uit`; `akkoord` = de gebruiker heeft deze reeks apart goedgekeurd om te bestellen of akkoord te gaan (B512).
+/// Zoals `voer_uit`; `akkoord` = de gebruiker heeft deze reeks apart goedgekeurd om te bestellen of akkoord te gaan (B516).
 pub fn voer_uit_met(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app_naam: &str, stappen: &[Stap], akkoord: bool) -> Result<String, String> {
     if emergency_active(paths) {
         return Err("Noodstop actief: er wordt niets bediend".into());
@@ -734,7 +734,7 @@ pub fn check_website(app: &crate::desktop_apps::InstalledApp, adres: &str) -> Re
 }
 
 #[cfg(test)]
-mod b512 {
+mod b516 {
     use super::*;
 
     #[test]
@@ -1229,7 +1229,7 @@ pub(crate) mod tests {
             assert!(kijk(&p, &s, "t", "linux:firefox", "Firefox").unwrap_err().contains("geen beeld gebruikt"), "{titel}");
             assert!(nep.gedaan.lock().unwrap().is_empty() && *nep.beelden.lock().unwrap() == 0, "{titel}");
         }
-        // B512: de afrekenpagina van een webwinkel: bekijken mag, klikken alleen met een apart goedgekeurd akkoord.
+        // B516: de afrekenpagina van een webwinkel: bekijken mag, klikken alleen met een apart goedgekeurd akkoord.
         for titel in ["Afrekenen - Webwinkel — Mozilla Firefox", "Checkout | Shop — Mozilla Firefox"] {
             let nep = Arc::new(Nep { beeld: Mutex::new(Some(proefbeeld())), scherm_verandert: true, venster: Mutex::new(Venster { app: "Firefox".into(), titel: titel.into() }), ..Nep::default() });
             sluit_aan(Some(Box::new(Deel(nep.clone()))));

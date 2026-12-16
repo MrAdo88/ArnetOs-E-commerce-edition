@@ -684,6 +684,7 @@ pub fn delete(conn: &Connection, paths: &Paths, id: i64) -> Result<(), String> {
     conn.execute("DELETE FROM conversation_work WHERE conversation_id = ?1", [id]).map_err(err)?;
     conn.execute("DELETE FROM conversation_messages WHERE conversation_id = ?1", [id]).map_err(err)?;
     conn.execute("DELETE FROM conversations WHERE id = ?1", [id]).map_err(err)?;
+    crate::sessiegeheugen::vergeet(conn, id)?;
     if let Err(e) = crate::fastpath::vergeet_gesprek(paths, id) {
         append_log(paths, ACTOR, "Snelle opslag van een gesprek niet gewist", &format!("#{id}: {e}"))?;
     }
@@ -1421,7 +1422,7 @@ fn wants_installeren(text: &str) -> bool {
     over_installeren(text) && !info_vraag(text) && (!is_question(text) || verzoek(text)) && !zinsdelen(&zonder).iter().any(|d| w(d) && words(d).iter().any(|x| NEE.contains(&x.as_str())))
 }
 
-/// B511: iets doen op een website ("ga naar bol.com en zet product X in de aanbieding", "maak in Shopify een kortingscode").
+/// B515: iets doen op een website ("ga naar bol.com en zet product X in de aanbieding", "maak in Shopify een kortingscode").
 /// Een website herkent ARNET aan een webadres (naam.nl, naam.com, …) of een bekende site; samen met een werkwoord voor
 /// iets doen. Een vraag ("hoe maak ik een kortingscode in Shopify?") of een verbod zet niemand aan het werk.
 fn wil_op_website(text: &str) -> bool {
@@ -2842,7 +2843,7 @@ of als terugkerende automatisering wil INPLANNEN; laat \"taken\": [] bij groet, 
 \n\
 Antwoord met precies één JSON-object: {{\"antwoord\": \"<tekst>\", \"taken\": [{{\"agent\": \"<id>\", \"opdracht\": \"...\", \
 \"resultaat\": \"...\"}}], \"onthouden\": [\"<optioneel, max 2 blijvende voorkeuren uit dit bericht>\"]}}. \
-Optioneel \"handeling\" (alleen lezen/openen): internet_opzoeken(vraag), eerdere_gesprekken_zoeken(vraag), website_openen(url), \
+Optioneel \"handeling\" (alleen lezen/openen): internet_opzoeken(vraag), eerdere_gesprekken_zoeken(vraag), sessie_lezen(sessie), website_openen(url), \
 zoeken_op_internet(zoekterm) (alleen als de gebruiker de zoekpagina wil zien), web_zoeken(tekst), \
 programma_openen(naam), scherm_openen(scherm), bestand_zoeken(zoekterm), bestand_openen(naam), \
 map_openen(map: bureaublad|documenten|downloads|afbeeldingen|videos|muziek|arnet), hardware_tonen, \
@@ -2926,12 +2927,14 @@ Antwoord met precies één JSON-object: {{\"antwoord\": \"<jouw bericht aan de g
 Laat \"taken\" leeg als je het zelf beantwoordt. \
 Vraagt de gebruiker je iets te DOEN op de computer of in ARNET, dan voer je het uit met \"handeling\": één object of \
 een lijst van hooguit 4 die na elkaar gebeuren (hooguit 8 als ze allemaal alleen lezen: web_zoeken, internet_opzoeken, \
-eerdere_gesprekken_zoeken, bestand_zoeken, winkel_ophalen, hardware_tonen, arnet_code_status, arnet_code_zoeken, arnet_code_lezen, goedkeuringen_tonen). Mogelijk zijn: \
+eerdere_gesprekken_zoeken, sessie_lezen, bestand_zoeken, winkel_ophalen, hardware_tonen, arnet_code_status, arnet_code_zoeken, arnet_code_lezen, goedkeuringen_tonen). Mogelijk zijn: \
 {{\"soort\": \"internet_opzoeken\", \"vraag\": \"<korte, goede zoekvraag, bijv. 'nieuwste iPhone prijs Nederland'>\"}} (ARNET \
 zoekt op internet en leest de beste pagina's op de achtergrond, zonder browser; daarna krijg je ze als genummerde bronnen terug \
 en antwoord je. Dit is je standaard om informatie op te zoeken; bij een vraag over meerdere dingen gerust 2 tot 3 in één lijst), \
 {{\"soort\": \"eerdere_gesprekken_zoeken\", \"vraag\": \"<korte zoekterm uit een eerder gesprek, bijv. 'retourbeleid' of 'factuur Jansen'>\"}} \
 (zoekt alleen lezend in eerdere gesprekken en uitkomsten van de gebruiker; gebruik dit zodra een vraag verwijst naar iets wat eerder is besproken of waar iets eerder misging, in plaats van te gokken), \
+{{\"soort\": \"sessie_lezen\", \"sessie\": <nummer uit 'Andere sessies'>}} (leest alleen het verloop van een andere, lopende sessie; \
+gebruik dit als de gebruiker naar werk in een andere sessie verwijst. Je schrijft nooit in een andere sessie en voert daar niets uit), \
 {{\"soort\": \"website_openen\", \"url\": \"<https://... of bekende site, bijv. google of bol.com>\"}}, \
 {{\"soort\": \"zoeken_op_internet\", \"zoekterm\": \"<wat te zoeken>\"}} (opent Google in de browser; ALLEEN als de gebruiker \
 zelf vraagt de zoekpagina te openen), \
@@ -3054,6 +3057,8 @@ pub fn read_action(raw: &str) -> Option<String> {
 pub const OPZOEKEN: &str = "zoek bronnen op internet over ";
 /// Begin van de opdrachtzin voor `eerdere_gesprekken_zoeken` (de interface zoekt in eerdere gesprekken en geeft ARIA een vervolgbeurt).
 pub const EERDERE_GESPREKKEN_ZOEKEN: &str = "zoek in eerdere gesprekken over ";
+/// B514: begin van de opdrachtzin voor `sessie_lezen` (de interface leest een andere sessie en geeft ARIA een vervolgbeurt).
+pub const SESSIE_LEZEN: &str = "lees sessie ";
 
 /// Review B382: alleen de broncode-handelingen uit een opdrachtzin (voor een vervolgstap); de rest valt weg.
 pub fn alleen_broncode(action: &str) -> Option<String> {
@@ -3074,6 +3079,7 @@ pub fn alleen_broncode(action: &str) -> Option<String> {
                 || d.starts_with("zoek op internet naar ")
                 || d.starts_with(OPZOEKEN)
                 || d.starts_with(EERDERE_GESPREKKEN_ZOEKEN)
+                || d.starts_with(SESSIE_LEZEN)
                 || ["test arnetos ui", "test arnetos core", "test arnetos tauri"].contains(d)
                 || *d == "toon arnetos broncode"
         })
@@ -3203,7 +3209,7 @@ pub const COMPUTER_BEDIENEN_KORT: &str = "Programma's bedienen (B467): klikken, 
 specialist uit het feit 'Programma's op deze computer bedienen', met één goedkeuring voor de hele opdracht. Zeg nooit dat dit niet bestaat. Mist er \
 iets, zeg dan wat de gebruiker aanzet; anders geef je het via \"taken\" door. Ontbrekende programma's downloaden en installeren kan die \
 specialist ook (B501, Windows). Ook werk op een website ('ga naar bol.com en …', 'maak in Shopify …') gaat zo naar een specialist die zelf \
-nadenkt en de site doorwerkt zoals een mens (B511).";
+nadenkt en de site doorwerkt zoals een mens (B515).";
 
 /// B467: klikken en typen in programma's loopt via een specialist met goedkeuring; ARIA kende dit niet.
 pub const COMPUTER_BEDIENEN: &str = "Programma's op de computer bedienen (B467): ARNET kan een toegestaan programma openen, een beeld van \
@@ -3214,7 +3220,7 @@ sessie en zet daar je prompt in'), geef die dan via \"taken\" aan één \
 specialist die daar genoemd staat, met in de opdracht: welk programma, wat er precies moet gebeuren, waaraan te zien is dat het \
 gelukt is, en wat niet mag. Het openen van het programma hoort bij die opdracht: geef er geen handeling programma_openen naast. Moet er \
 een tekst of prompt in, schrijf die dan eerst zelf en zet hem volledig en letterlijk in de opdracht; laat plakken niet aan de gebruiker \
-over. Zeg erbij dat de gebruiker één keer goedkeurt voor de hele opdracht, of per stap als hij 'Alleen deze stap' kiest (B497). Die ene goedkeuring dekt ook versturen, publiceren, verwijderen, producten plaatsen en winkelwijzigingen (B512); \
+over. Zeg erbij dat de gebruiker één keer goedkeurt voor de hele opdracht, of per stap als hij 'Alleen deze stap' kiest (B497). Die ene goedkeuring dekt ook versturen, publiceren, verwijderen, producten plaatsen en winkelwijzigingen (B516); \
 alleen betalen, bestellen en voorwaarden of een abonnement accepteren vraagt ARNET apart. Schrijf dus niet in de opdracht dat de specialist \
 daarvoor eerst moet vragen. Dat is \
 de keuze van de gebruiker: raad het niet af en zet geen goedkeuring per stap in de opdracht. Vraagt de gebruiker om programma's of tools \
@@ -3222,7 +3228,7 @@ te zoeken, downloaden, installeren of koppelen, of is er voor de klus iets nodig
 goedgekeurde lijst; zet erbij waarvoor het nodig is. Zeg dus niet dat de gebruiker dat zelf moet doen. Kan het nu nog niet, geef dan geen taak en noem \
 precies wat er volgens het feit nog moet gebeuren; dat zet de gebruiker zelf aan. Is de klus onduidelijk of nog een invulveld, vraag \
 dan eerst welke klus. Alleen een programma, website, map of bestand openen doe je gewoon zelf met een handeling. Werk op een website \
-(B511: 'ga naar bol.com en zet product X in de aanbieding', 'maak in Shopify een kortingscode', 'vul op die site het formulier in') \
+(B515: 'ga naar bol.com en zet product X in de aanbieding', 'maak in Shopify een kortingscode', 'vul op die site het formulier in') \
 is ook zo'n klus: geef de specialist het doel, de site en waaraan te zien is dat het gelukt is. Hij bedenkt zelf de stappen en werkt de \
 site door zoals een mens; schrijf geen klikstappen voor. ARNET zelf en wachtwoord-, betaal- en bankvensters worden nooit bediend: dat \
 doet de gebruiker. Bij een inlogvenster wacht de opdracht tot de gebruiker zelf heeft ingelogd en gaat daarna verder (B508).";
@@ -3489,6 +3495,12 @@ fn one_action(h: &serde_json::Value) -> Option<String> {
             plain(&serde_json::Value::String(schoon), 120)
                 .filter(|q| q.chars().count() >= 2)
                 .map(|q| format!("{EERDERE_GESPREKKEN_ZOEKEN}{q}"))
+        }
+        // B514: het verloop van een andere sessie lezen (alleen lezen; ARIA krijgt een vervolgbeurt). Alleen een nummer.
+        "sessie_lezen" => {
+            let v = [&h["sessie"], &h["id"], &h["nummer"]].into_iter().find(|v| !v.is_null())?;
+            let n = v.as_i64().or_else(|| v.as_str().map(|s| s.trim().trim_start_matches('#')).and_then(|s| s.parse().ok()))?;
+            (n > 0).then(|| format!("{SESSIE_LEZEN}{n}"))
         }
         // B404: de tekst van een openbare webpagina lezen (zelfde adrescontrole als website_openen).
         "webpagina_lezen" => {
@@ -3896,6 +3908,8 @@ fn respond_inner(
             conn.last_insert_rowid()
         }
     };
+    // B514: zolang dit antwoord geschreven wordt, toont de linkerkolom een draaiend icoontje bij deze sessie.
+    let _bezig = crate::sessiegeheugen::Bezig::start(id);
     let vervolg_tekst;
     let (text, vervolg_uitkomst) = if vervolg_beurt {
         let (vraag, uitkomst, gedaan) = vervolg_vraag(conn, id)?;
@@ -4247,6 +4261,12 @@ fn respond_inner(
     let werkmap = if speaker == ARIA { crate::werkmap::van(conn, id) } else { None };
     if let Some(map) = &werkmap {
         feiten = format!("{feiten}\n{}", crate::werkmap::feit(map));
+    }
+    // B514: ARIA weet welke andere sessies er zijn en waar ze mee bezig zijn (gedeeld sessiegeheugen, alleen lezen).
+    if speaker == ARIA {
+        if let Some(andere) = crate::sessiegeheugen::feit(conn, id) {
+            feiten = format!("{feiten}\n{andere}");
+        }
     }
     // Review B385: alleen bij een vervolgstap of een vraag over de broncode (niet bij "is bestelling #1002 klaar?").
     let (code_stand, open_delen) = if speaker == ARIA && (vervolg_beurt || over_broncode(text)) { code_stand_detail(conn, id) } else { (CodeStand::Geen, Vec::new()) };
@@ -7275,7 +7295,7 @@ mod tests {
     }
 
     #[test]
-    fn b511_werk_op_een_website_gaat_naar_een_specialist() {
+    fn b515_werk_op_een_website_gaat_naar_een_specialist() {
         for t in [
             "ga naar bol.com en zet product X in de aanbieding",
             "maak in Shopify een kortingscode van 10% voor het weekend",
@@ -7292,7 +7312,7 @@ mod tests {
         ] {
             assert!(!wil_op_website(t), "{t}");
         }
-        assert!(COMPUTER_BEDIENEN.contains("B511") && COMPUTER_BEDIENEN_KORT.contains("B511"));
+        assert!(COMPUTER_BEDIENEN.contains("B515") && COMPUTER_BEDIENEN_KORT.contains("B515"));
     }
 
     #[test]

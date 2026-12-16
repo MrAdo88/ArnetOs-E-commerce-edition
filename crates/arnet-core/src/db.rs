@@ -1932,7 +1932,7 @@ CREATE TABLE IF NOT EXISTS afwijs_patronen (
 ";
 
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 87;
+pub const LATEST: i64 = 88;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2365,6 +2365,10 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
         add_column_once(conn, "approvals", "reject_reason", "TEXT")?;
         add_column_once(conn, "approvals", "reject_note", "TEXT")?;
         conn.execute_batch(&format!("{SCHEMA_V87} PRAGMA user_version = 87;")).map_err(err)?;
+    }
+    if version < 88 {
+        // B514: status per sessie (stipjes in de linkerkolom) en wat je al gelezen hebt; bestaande sessies gelden als gelezen.
+        conn.execute_batch(&format!("{} PRAGMA user_version = 88;", crate::sessiegeheugen::SCHEMA)).map_err(err)?;
     }
     Ok(())
 }

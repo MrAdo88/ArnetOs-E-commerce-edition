@@ -18,6 +18,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Vast zakelijk rekengereedschap `rekenen.zakelijk` & ARIA-voorberekening (B511) (15-12)
+
+✅ Gebouwd en lokaal met Rust-kerntests & `clippy` getest (één brein B208, geen databasewijziging, geen netwerk, € 0, 0% rekenfout; live gebruik in de gebouwde Windows desktop-app wacht op proef door de founder).
+- **Nieuwe rekenmodule (`crates/arnet-core/src/rekenen.rs`):** vaste, deterministische berekeningen voor **marge** (incl./excl. btw, directe kosten, betaalkosten), **break-even ROAS & CPA**, **btw terugrekenen/optellen**, **bundelmarge**, **herbestelpunt & voorraadmarge**, **cashflow-buffer (maanden)** en **orderkorting**. Gokt nooit een btw-tarief en deelt nooit door nul.
+- **Gereedschap `rekenen.zakelijk` (`werk.rs`, `evaluatie.rs`, `capabilities.rs`):** beschikbaar voor elke specialistische agent (ook zonder extra rechten, in proefritten en bij lokaal herstel; noodstop blijft altijd gelden).
+- **Directe voorberekening voor ARIA (`brain_core/feiten.rs`, `geheugen.rs`):** als je ARIA een ondubbelzinnige ondernemersrekensom met eigen cijfers vraagt (zoals marge incl. 21% btw, break-even ROAS excl. btw, bundelmarge, herbestelpunt, buffermaanden of korting met €-bedrag), rekent ARNET die eerst zelf exact uit en geeft de uitkomsten mee in `Feiten uit ARNET:`. Echte belasting-/regelvragen blijven strikt achter de Fase 5-nacontrole.
+
 ## Dark Horse-nulmeting: 7B vs 14B & live rollen-routetest (B510, ARNET-modellen fase 7) (15-12)
 
 ✅ Gemeten op de eigen laptop (72 lokale modelaanroepen op 100% processor + live `arnet_rollen_real_model`, € 0, `ai_local_only = true`; nog geen Dark Horse-model getraind of uitgebracht).
@@ -38,7 +45,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
   - Alle 3 doelen uit B459 gehaald: verlopen regels `0/8 → 7/8` (`6/8` volledige exacte bron-URL's zichtbaar in de 220-tekenstabel, incl. `m06` `.../fotos`; `m05`/`am05` kappen af op `https://…`), `0` CJK-tekens over alle 190 taken, en `49/50` schrijfopdrachten zonder AI-inleiding.
 - **ARIA-meting (`docs/metingen/aria-meting-mule-v0.4-20261214.md`, pure CPU, FastPath uit):** **28 gewone vragen** `28/28` antwoord (1 koude-start time-out), `5/5` geld, `4/4` team, `15/15` zelf, `27/28` ingreep, **`25/28` taal (+2 t.o.v. `v0.3` B442)** en `ar-advice` geeft nu direct 3 Arabische ideeën. **40 ongeziene `aria-apart`-vragen** (op nieuwere/langere B502-prompt): `34/40` beantwoord (6 CPU-time-outs van 300 s), `40/40` JSON/claim, `38/40` ingreep/taal, `30/31` bedragen, `27/28` zelf, `6/9` team, `3/6` geld.
 
-## ARIA werkt op websites zoals een mens, met één vraag (B511/B512) (15-12)
+## ARIA werkt op websites zoals een mens, met één vraag (B515/B516) (15-12)
 
 ✅ Gebouwd en lokaal getest. ⏳ Nog niet live op een echte website geprobeerd.
 - Zeg bijvoorbeeld "ga naar bol.com en zet de rode tas in de aanbieding". Een specialist bedenkt zelf hoe en werkt de site door.

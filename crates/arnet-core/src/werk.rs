@@ -35,7 +35,7 @@ pub const CANCELLED: &str = "CANCELLED";
 /// AI-stappen per ronde, per werkstroom in totaal, en hoeveel werkstromen per ronde.
 pub const STEPS_PER_RUN: i64 = 6;
 pub const MAX_STEPS: i64 = 30;
-/// B511: met de goedkeuring voor de hele opdracht mag werk op de computer (een website doorlopen zoals een mens) meer
+/// B515: met de goedkeuring voor de hele opdracht mag werk op de computer (een website doorlopen zoals een mens) meer
 /// stappen zetten: elke blik en elke korte reeks klikken telt als een stap.
 pub const MAX_STEPS_OPDRACHT: i64 = 120;
 pub const ITEMS_PER_ROUND: usize = 2;
@@ -127,6 +127,7 @@ pub fn profile(t: &Tool) -> ToolProfile {
         "computer.maken" | "computer.schrijven" | "computer.map" | "computer.verplaatsen" | "computer.kopieren" | "computer.verwijderen" => "Meteen na de wijziging van schijf teruggelezen en vergeleken (inhoud, grootte of aanwezigheid)",
         "git.pushen" => "Branch op origin na het pushen",
         "team.bord_schrijven" => "Versienummer van de notitie (geen bewijs dat het werk af is)",
+        "rekenen.zakelijk" => "Exacte formuleberekening in vaste Rust-code (0% rekenfout; controleer alleen of de ingevoerde cijfers uit de opdracht kloppen)",
         _ if t.op == "lezen" => "De gelezen uitkomst is het resultaat; de eindcontrole toetst die aan de criteria",
         _ => "Eindcontrole van de werkstroom tegen de criteria en de echte uitkomsten",
     };
@@ -137,7 +138,7 @@ pub fn tool_profiles() -> Vec<ToolProfile> {
     TOOLS.iter().map(profile).collect()
 }
 
-pub const TOOLS: [Tool; 100] = [
+pub const TOOLS: [Tool; 101] = [
     Tool {
         id: "computer.software_zoeken",
         category: "bestanden",
@@ -284,6 +285,13 @@ pub const TOOLS: [Tool; 100] = [
         op: "lezen",
         description: "Eigen gegevens opvragen: verkoop (vandaag/week/maand), facturen, goedkeuringen, taken of het logboek van vandaag",
         input: r#"{"onderwerp": "verkoop|facturen|goedkeuringen|taken|logboek", "periode": "vandaag|week|maand"}"#,
+    },
+    Tool {
+        id: "rekenen.zakelijk",
+        category: "rekenen",
+        op: "lezen",
+        description: "Exact zakelijk rekenen in vaste code (0% rekenfout, gratis, lokaal): marge, roas, btw, bundel, herbestelpunt, buffer en korting. Gebruik dit altijd in plaats van hoofdrekenen",
+        input: r#"{"soort": "marge|roas|btw|bundel|herbestelpunt|buffer|korting", "marge/roas": "{verkoopprijs, btw_pct?, prijs_incl_btw?, inkoop?, verzendkosten?, directe_kosten?, betaalkosten_pct?}", "btw": "{bedrag, btw_pct, richting: incl_naar_excl|excl_naar_incl}", "bundel": "{prijzen: [...], inkoopprijzen: [...], korting_pct?}", "herbestelpunt": "{verkoop_per_dag, levertijd_dagen, veiligheidsvoorraad?, huidige_voorraad?}", "buffer": "{saldo, vaste_lasten_per_maand, eenmalige_uitgave?, verwachte_inkomsten?}", "korting": "{bedrag, korting_pct, btw_pct?, inkoop?}"}"#,
     },
     Tool {
         id: "agents.lijst",
@@ -888,6 +896,11 @@ fn board_tool(t: &Tool) -> bool {
     t.category == "team"
 }
 
+/// Puur rekengereedschap zonder gegevens-, schijf- of netwerktoegang (B511): veilig voor elke agent.
+pub fn always_permitted(t: &Tool) -> bool {
+    board_tool(t) || t.id == "rekenen.zakelijk"
+}
+
 pub fn tool(id: &str) -> Option<&'static Tool> {
     TOOLS.iter().find(|t| t.id == id)
 }
@@ -903,24 +916,24 @@ pub fn always_approval(t: &Tool) -> bool {
 /// Programma's installeren ook niet (B501): de gebruiker moet eerst zien welke. Geld, versturen en publiceren lopen langs
 /// andere aanvragen en vallen er dus ook niet onder.
 fn valt_onder_opdracht(t: &Tool) -> bool {
-    // B512 (founder: "aria hoort met 1 vraag taken uit te voeren"): één goedkeuring geldt voor elke stap die iets doet,
+    // B516 (founder: "aria hoort met 1 vraag taken uit te voeren"): één goedkeuring geldt voor elke stap die iets doet,
     // ook versturen, publiceren, verwijderen en winkelwijzigingen. Apart blijven: een map vrijgeven (die toegang blijft
     // na de opdracht bestaan), ARNETs eigen broncode, en betalen, bestellen of akkoord gaan (`vraagt_akkoord`).
     (always_approval(t) || !matches!(t.op, "lezen" | "notitie")) && !matches!(t.id, "computer.toegang" | "arnet.wijzigen" | "arnet.terugzetten" | "arnet.testen")
 }
 
-/// B512: een reeks die betaalt, bestelt of voorwaarden of een abonnement accepteert, vraagt altijd een eigen goedkeuring.
+/// B516: een reeks die betaalt, bestelt of voorwaarden of een abonnement accepteert, vraagt altijd een eigen goedkeuring.
 fn vraagt_akkoord(t: &Tool, input: &Value) -> bool {
     t.id == "computer.bedienen" && !input["akkoord"].is_null()
 }
 
-/// B512: winkelwijzigingen en webhooks maken een eigen voorstel. In een opdracht van de gebruiker vraagt ARNET eerst
+/// B516: winkelwijzigingen en webhooks maken een eigen voorstel. In een opdracht van de gebruiker vraagt ARNET eerst
 /// de ene goedkeuring voor de hele opdracht, en voert de voorstellen daarna zelf uit.
 fn voorstel_tool(t: &Tool) -> bool {
     matches!(t.id, "winkel.prijs" | "winkel.voorraad" | "winkel.publiceren" | "shopify.product_concept" | "apps.webhook")
 }
 
-/// B512: is de hele opdracht goedgekeurd, dan keurt ARNET het voorstel meteen goed (geen tweede vraag); de agent-runtime
+/// B516: is de hele opdracht goedgekeurd, dan keurt ARNET het voorstel meteen goed (geen tweede vraag); de agent-runtime
 /// voert het daarna uit. Uitgaven niet: die lopen altijd langs de gebruiker.
 fn voorstel_meteen(conn: &Connection, paths: &Paths, item: &WorkItem, approval_id: i64) -> Result<bool, String> {
     if !opdracht_goedgekeurd(conn, paths, item.root_id) {
@@ -952,7 +965,7 @@ fn opdracht_goedgekeurd(conn: &Connection, paths: &Paths, root_id: i64) -> bool 
     crate::store::load_emergency_stop(paths).is_ok_and(|n| !n.active && n.laatst.is_none_or(|l| sinds > l))
 }
 
-/// B511: de stappengrens van deze opdracht.
+/// B515: de stappengrens van deze opdracht.
 fn stappen_grens(conn: &Connection, paths: &Paths, item: &WorkItem) -> i64 {
     if opdracht_goedgekeurd(conn, paths, item.root_id) { MAX_STEPS_OPDRACHT } else { MAX_STEPS }
 }
@@ -1739,7 +1752,7 @@ fn local_ollama_only(cfg: &agentconfig::AgentConfig, settings: &Settings) -> boo
 /// Een read-only webverzoek kan alsnog vertrouwelijke gegevens in de URL
 /// meesturen; een nieuwe tool is daarom standaard NIET toegestaan.
 fn local_recovery_tool_allowed(t: &Tool) -> bool {
-    matches!(t.id, "gegevens.vraag" | "agents.lijst") && t.op == "lezen"
+    matches!(t.id, "gegevens.vraag" | "agents.lijst" | "rekenen.zakelijk") && t.op == "lezen"
 }
 
 // ---------------------------------------------------------------- proefrit (agentbenchmark, fase A)
@@ -2250,8 +2263,8 @@ const INSTALLEREN_CONTEXT: &str = "\nOntbreekt er een programma of hulpmiddel da
 
 /// De stand van de bediening voor de agent, met de id's die hij moet gebruiken. Zonder deze lijst kon een agent geen
 /// geldig programma kiezen: het gereedschap vroeg om een id dat nergens stond.
-/// B511: op een website werkt een agent zoals een mens: zelf nadenken, doorklikken, een andere weg zoeken als iets niet lukt.
-const WEBSITE_WERKWIJZE: &str = " Op een website werk je zoals een mens (B511): bedenk eerst zelf in een paar stappen hoe je het doel bereikt, open de site met computer.website en werk hem door: menu's en knoppen, de zoekfunctie van de site, formulieren invullen, scrollen, naar een volgende pagina. Kijk na elke korte reeks of het gelukt is. Lukt iets niet, zoek dan een andere weg (een ander menu, de zoekfunctie, de hulppagina's van de site) voor je blokkeert. Een cookiemelding: kies weigeren of alleen noodzakelijk. Vraagt de site om in te loggen, dan wacht de opdracht tot de gebruiker zelf heeft ingelogd; ga daarna gewoon verder. Werk door tot het doel bereikt is en zeg dan precies wat je hebt gedaan en wat je hebt gecontroleerd. Betalen, bestellen en voorwaarden of een abonnement accepteren alleen met \"akkoord\" (zie hierboven).";
+/// B515: op een website werkt een agent zoals een mens: zelf nadenken, doorklikken, een andere weg zoeken als iets niet lukt.
+const WEBSITE_WERKWIJZE: &str = " Op een website werk je zoals een mens (B515): bedenk eerst zelf in een paar stappen hoe je het doel bereikt, open de site met computer.website en werk hem door: menu's en knoppen, de zoekfunctie van de site, formulieren invullen, scrollen, naar een volgende pagina. Kijk na elke korte reeks of het gelukt is. Lukt iets niet, zoek dan een andere weg (een ander menu, de zoekfunctie, de hulppagina's van de site) voor je blokkeert. Een cookiemelding: kies weigeren of alleen noodzakelijk. Vraagt de site om in te loggen, dan wacht de opdracht tot de gebruiker zelf heeft ingelogd; ga daarna gewoon verder. Werk door tot het doel bereikt is en zeg dan precies wat je hebt gedaan en wat je hebt gecontroleerd. Betalen, bestellen en voorwaarden of een abonnement accepteren alleen met \"akkoord\" (zie hierboven).";
 
 fn bediening_context(settings: &Settings, apps: &[crate::desktop_apps::InstalledApp]) -> String {
     if !crate::volledige_toegang::bedienen_mag(settings) {
@@ -2281,7 +2294,7 @@ fn prompt(conn: &Connection, item: &WorkItem, cfg: &agentconfig::AgentConfig, fe
         .iter()
         .filter(|t| (!local_recovery || local_recovery_tool_allowed(t))
             && (!proefrit || proefrit_tool_allowed(t))
-            && (board_tool(t) || cfg.tools.get(t.category).is_some_and(|o| o.iter().any(|x| x == t.op))))
+            && (always_permitted(t) || cfg.tools.get(t.category).is_some_and(|o| o.iter().any(|x| x == t.op))))
         .map(|t| format!("- {}: {} (invoer: {}){}", t.id, t.description, t.input, if al_goed && valt_onder_opdracht(t) { " [al goedgekeurd voor deze opdracht]" } else if without_approval(cfg.autonomy, t.op) && !always_approval(t) { "" } else { " [vraagt goedkeuring]" }))
         .collect();
     let mut tools = tools;
@@ -2561,7 +2574,7 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
                     set_state(conn, &current, BLOCKED, reason)?;
                     return Ok(());
                 }
-                if !board_tool(t) && !cfg.tools.get(t.category).is_some_and(|o| o.iter().any(|x| x == t.op)) {
+                if !always_permitted(t) && !cfg.tools.get(t.category).is_some_and(|o| o.iter().any(|x| x == t.op)) {
                     add_step(conn, item.id, "fout", Some(&name), None, &format!("Geen recht: {} {}", t.category, t.op), false)?;
                     errors += 1;
                     if errors >= 3 {
@@ -3258,7 +3271,7 @@ fn read_batch(v: &Value, cfg: &agentconfig::AgentConfig, local_recovery: bool, p
             if proefrit && !proefrit_tool_allowed(t) {
                 return Err(proefrit_weigering(t));
             }
-            if !board_tool(t) && !cfg.tools.get(t.category).is_some_and(|o| o.iter().any(|x| x == t.op)) {
+            if !always_permitted(t) && !cfg.tools.get(t.category).is_some_and(|o| o.iter().any(|x| x == t.op)) {
                 return Err(format!("Geen recht: {} {}", t.category, t.op));
             }
             if !without_approval(cfg.autonomy, t.op) {
@@ -3367,7 +3380,7 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
         }.into());
     }
     // Rechten opnieuw controleren op het moment van uitvoeren (ook na een goedkeuring).
-    if !board_tool(t) && !agentconfig::permits(conn, &item.agent_id, t.category, t.op)? {
+    if !always_permitted(t) && !agentconfig::permits(conn, &item.agent_id, t.category, t.op)? {
         return Err(format!("Geen recht: {} {}", t.category, t.op));
     }
     // Gevoelige gegevens niet naar buiten (B147): de invoer van uitgaand gereedschap wordt eerst gecontroleerd.
@@ -3393,6 +3406,7 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
         "team.bord_schrijven" => teambord::write_note(conn, paths, &writer, text(input, "naam"), text(input, "tekst"), input["versie"].as_i64())
             .map(|e| format!("Bewaard op het teambord: {} (versie {})", e.key, e.version)),
         "gegevens.vraag" => opdracht::answer_question(conn, paths, settings, input["onderwerp"].as_str().unwrap_or(""), input["periode"].as_str().unwrap_or("")),
+        "rekenen.zakelijk" => crate::rekenen::bereken(input),
         "agents.lijst" => Ok(agents::list(conn)?.into_iter().filter(|a| crate::edition::current().shows(a)).map(|a| format!("{}: {} — {}", a.id, a.name, a.role)).collect::<Vec<_>>().join("\n")),
         "web.lezen" => web.unwrap_or_else(|| read_web(input["url"].as_str().unwrap_or(""), false)),
         "administratie.factuur_concept" => {
@@ -4851,7 +4865,7 @@ mod tests {
         assert!(met_installaties(&conn, Settings::default(), &ander).aria_apps_allowed.is_empty());
         assert!(opdracht_goedgekeurd(&conn, &p, item.id));
 
-        // B512: ook installeren valt onder de ene goedkeuring voor de hele opdracht.
+        // B516: ook installeren valt onder de ene goedkeuring voor de hele opdracht.
         let t = tool("computer.installeren").unwrap();
         assert!(always_approval(t) && valt_onder_opdracht(t));
         crate::installeren::nep_winget(None);
@@ -4874,7 +4888,7 @@ mod tests {
 
     #[test]
     fn b509_sleutel_opslaan_vraagt_altijd_een_eigen_goedkeuring() {
-        // B512: een sleutel opslaan valt nu onder de ene goedkeuring voor de hele opdracht.
+        // B516: een sleutel opslaan valt nu onder de ene goedkeuring voor de hele opdracht.
         let t = tool("computer.sleutel_opslaan").unwrap();
         assert!(always_approval(t) && valt_onder_opdracht(t));
         assert!(wachtende_stap_hele_opdracht(&json!({"naam": "computer.sleutel_opslaan", "invoer": {"veld": "bol_client_secret"}}).to_string()));
@@ -4890,7 +4904,7 @@ mod tests {
     }
 
     #[test]
-    fn b512_een_vraag_per_opdracht_behalve_betalen_bestellen_en_akkoord() {
+    fn b516_een_vraag_per_opdracht_behalve_betalen_bestellen_en_akkoord() {
         let (_d, p, conn) = setup();
         let item = create(&conn, &p, &work("eng_qa", "Zet de nieuwe tas op bol.com en bestel verzendlabels", "")).unwrap();
         add_step(&conn, item.root_id, "goedkeuring", Some(HELE_OPDRACHT), None, "ja", true).unwrap();
@@ -4912,7 +4926,7 @@ mod tests {
     }
 
     #[test]
-    fn b511_goedgekeurde_opdracht_mag_meer_stappen_zetten() {
+    fn b515_goedgekeurde_opdracht_mag_meer_stappen_zetten() {
         let (_d, p, conn) = setup();
         let item = create(&conn, &p, &work("eng_qa", "Zet product X in de aanbieding op bol.com", "")).unwrap();
         assert_eq!(stappen_grens(&conn, &p, &item), MAX_STEPS);
@@ -7399,5 +7413,45 @@ mod tests {
         assert_eq!(errs.len(), 2, "twee mislukte stappen verwacht: {steps:?}");
         assert!(errs[0].output.contains("voorbeeldadres"), "{}", errs[0].output);
         assert!(errs[1].output.contains("herhaal deze aanroep niet"), "{}", errs[1].output);
+    }
+
+    #[test]
+    fn rekenen_zakelijk_werkt_voor_elke_agent_in_proefrit_en_respecteert_noodstop_b511() {
+        let (_d, p, conn) = setup();
+        // Marketing heeft geen administratie-recht, maar mag wel rekenen.zakelijk gebruiken.
+        let item = create(&conn, &p, &work("marketing", "Marge en ROAS berekenen", "Verkoop 60,50 incl. 21% btw")).unwrap();
+        let cfg = agentconfig::get(&conn, "marketing").unwrap().config;
+        let tekst = prompt(&conn, &item, &cfg, "", "", false).unwrap();
+        assert!(tekst.contains("rekenen.zakelijk"), "{tekst}");
+        let t = tool("rekenen.zakelijk").unwrap();
+        assert!(always_permitted(t) && proefrit_tool_allowed(t) && local_recovery_tool_allowed(t));
+
+        let out = run_tool(
+            &conn,
+            &p,
+            &Settings::default(),
+            &Endpoints::default(),
+            &item,
+            "rekenen.zakelijk",
+            &json!({"soort": "marge", "verkoopprijs": 60.50, "btw_pct": 21, "prijs_incl_btw": true, "inkoop": 22, "verzendkosten": 4.50}),
+        )
+        .unwrap();
+        assert!(out.contains("€ 50,00") && out.contains("€ 23,50") && out.contains("47%"), "{out}");
+
+        // Ook via een echte werkstroom-stap met bewijs.
+        let s = ai(vec![
+            json!({"actie": "gereedschap", "naam": "rekenen.zakelijk", "invoer": {"soort": "herbestelpunt", "verkoop_per_dag": 6, "levertijd_dagen": 10, "veiligheidsvoorraad": 20, "huidige_voorraad": 92}, "waarom": "exact rekenen"}),
+            json!({"actie": "klaar", "resultaat": "Herbestelpunt is 80 stuks; nog 12 stuks (2 dagen) marge.", "bewijs": ["rekenen.zakelijk: 80 stuks, 12 stuks / 2 dagen"]}),
+            json!({"geslaagd": true, "reden": "rekenen.zakelijk geeft exact 80 stuks en 12 stuks (2 dagen) marge"}),
+        ]);
+        process(&conn, &p, &s, &Endpoints::default(), &item).unwrap();
+        assert_eq!(get(&conn, item.id).unwrap().state, COMPLETED);
+        assert!(steps(&conn, item.id).unwrap().iter().any(|st| st.tool.as_deref() == Some("rekenen.zakelijk") && st.ok && st.output.contains("80 stuks")));
+
+        // Noodstop houdt ook rekenen.zakelijk tegen.
+        set_emergency_stop(&p, true, "test").unwrap();
+        assert!(run_tool(&conn, &p, &Settings::default(), &Endpoints::default(), &item, "rekenen.zakelijk", &json!({"soort": "korting", "bedrag": 100, "korting_pct": 10}))
+            .unwrap_err()
+            .contains("Noodstop"));
     }
 }
