@@ -956,9 +956,10 @@ mod tests {
         let bron = include_str!("../../../apps/command-center/src-tauri/src/aria.rs").replace("\r\n", "\n");
         // Deze roepen (in de kern) `aria_kluisdeur` aan: direct via `aria_acties::check`, of via
         // `aria_beheer::permission` en `aria_terminal::uitvoeren`.
-        const DEUREN: [&str; 6] = [
+        // B546: `aria_terminal::zelf_uitvoeren` controleert eerst de taakgoedkeuring en roept daarna `aria_acties::check` aan.
+        const DEUREN: [&str; 7] = [
             "aria_acties::check(", "aria_beheer::organize(", "aria_beheer::undo_move(", "aria_beheer::rename(",
-            "aria_beheer::create_file(", "arnet_core::aria_terminal::uitvoeren(",
+            "aria_beheer::create_file(", "arnet_core::aria_terminal::uitvoeren(", "arnet_core::aria_terminal::zelf_uitvoeren(",
         ];
         // Niets buiten ARNET: alleen lezen in ARNET zelf, het logboek, of jouw eigen instellingen (die je in
         // ARNET zelf aanzet; ARIA zet daar nooit iets mee aan). Intrekken en terugzetten mogen altijd, ook bij de
@@ -966,8 +967,10 @@ mod tests {
         // agent wijzigde, zonder iets stil te overschrijven) en moet juist dan werken.
         // B483: volledige toegang is jouw eigen schakelaar (aanzetten kan alleen vanuit je eigen bericht of klik, en niet
         // met de noodstop aan; uitzetten mag altijd).
-        const VRIJ: [&str; 22] = [
-            "aria_full_access", "aria_set_full_access",
+        // B546: de goedkeuring voor de hele taak is ook jouw eigen klik (aanzetten niet met de noodstop aan, intrekken mag
+        // altijd), en `aria_terminal_zelf_mag` leest alleen of ARIA een opdracht zelf mag draaien.
+        const VRIJ: [&str; 24] = [
+            "aria_full_access", "aria_set_full_access", "aria_terminal_taak", "aria_terminal_zelf_mag",
             "aria_targets", "aria_page_state", "aria_check", "aria_log", "aria_history", "aria_capabilities",
             "aria_search_conversations",
             "aria_model_choices", "aria_agent_experience", "ai_usage_by_model", "licenses",
