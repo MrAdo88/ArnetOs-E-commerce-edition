@@ -1,4 +1,4 @@
-# ARNET: blijvende VoXtream3-stem (B520). Laadt het model één keer en leest daarna regels van stdin.
+# ARNET: blijvende VoXtream3-stem (B530). Laadt het model één keer en leest daarna regels van stdin.
 # Elke regel is JSON: {"text": ..., "lang": "nl", "prompt": pad-naar-stemvoorbeeld, "out": pad.wav, "speed": 1.0}
 # Antwoord op stdout, één regel per opdracht: "OK <pad>" of "FOUT <reden>". Bij de start: "KLAAR".
 # Andere uitvoer van de bibliotheken gaat naar stderr, zodat stdout alleen deze regels bevat.

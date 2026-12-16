@@ -18,7 +18,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## VoXtream3 als extra lokale stem (B520) (16-12)
+## VoXtream3 als extra lokale stem (B530) (16-12)
 
 ✅ Op verzoek van de founder ("installeer voxtream3 in arnet os"). VoXtream3 (KTH, 80 talen, stem van een kort voorbeeld) staat in Voice Studio naast Piper en Supertonic 3, met een Nederlandse vrouwen- en mannenstem (voorbeelden uit FLEURS, CC BY 4.0, vaste revisie + SHA-256).
 - **Licentie:** code MIT, **modelgewichten CC BY-NC 4.0 — alleen niet-commercieel gebruik.** Dat staat bij de knop, bij elke stem, in het logboek en in de keuzelijst.

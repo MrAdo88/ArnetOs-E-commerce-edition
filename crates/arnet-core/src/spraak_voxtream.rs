@@ -1,4 +1,4 @@
-//! VoXtream3 (B520): een extra lokale stem, naast Piper en Supertonic 3.
+//! VoXtream3 (B530): een extra lokale stem, naast Piper en Supertonic 3.
 //!
 //! - **Wat:** VoXtream3 van Torgashov, Henter en Skantze (KTH), een meertalig stemmodel (80 talen) dat
 //!   spreekt met de stem van een kort voorbeeld. Code MIT; **de modelgewichten zijn CC BY-NC 4.0: alleen
@@ -404,7 +404,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn b520_stemmen_zijn_uniek_en_dragen_de_licentie() {
+    fn b530_stemmen_zijn_uniek_en_dragen_de_licentie() {
         let mut ids: Vec<&str> = VOICES.iter().map(|v| v.id).collect();
         ids.sort();
         ids.dedup();
@@ -421,7 +421,7 @@ mod tests {
     }
 
     #[test]
-    fn b520_alleen_python_310_tot_en_met_313() {
+    fn b530_alleen_python_310_tot_en_met_313() {
         assert_eq!(parse_version("Python warning\n312\n"), Some(312));
         assert_eq!(parse_version("geen getal"), None);
         assert!(usable_version(310) && usable_version(312) && usable_version(313));
@@ -429,7 +429,7 @@ mod tests {
     }
 
     #[test]
-    fn b520_zonder_installatie_is_er_geen_stem_en_een_eerlijke_melding() {
+    fn b530_zonder_installatie_is_er_geen_stem_en_een_eerlijke_melding() {
         let tmp = tempfile::tempdir().unwrap();
         let paths = Paths { config_dir: tmp.path().join("c"), data_dir: tmp.path().join("d") };
         assert!(!installed(&paths));
@@ -444,7 +444,7 @@ mod tests {
     }
 
     #[test]
-    fn b520_een_regel_van_de_stem_wordt_alleen_bij_ok_fout_of_klaar_geteld() {
+    fn b530_een_regel_van_de_stem_wordt_alleen_bij_ok_fout_of_klaar_geteld() {
         let (tx, rx) = std::sync::mpsc::channel();
         tx.send("Loading model...\n".to_string()).unwrap();
         tx.send("OK C:/tmp/zin.wav\n".to_string()).unwrap();
@@ -456,13 +456,13 @@ mod tests {
     }
 
     #[test]
-    fn b520_taal_volgt_de_tekst() {
+    fn b530_taal_volgt_de_tekst() {
         assert_eq!(lang_of("Goedemorgen, hoe gaat het met je vandaag?"), "nl");
         assert_eq!(lang_of("Good morning, how are you doing today?"), "en");
     }
 
     #[test]
-    fn b520_het_proefprogramma_zit_in_de_app() {
+    fn b530_het_proefprogramma_zit_in_de_app() {
         assert!(WORKER_SCRIPT.contains("KLAAR") && WORKER_SCRIPT.contains("--proef"));
         assert!(WORKER_SCRIPT.contains("sys.stdout = sys.stderr"), "bibliotheekuitvoer mag het protocol niet storen");
     }
