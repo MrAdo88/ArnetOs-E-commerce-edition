@@ -10487,7 +10487,9 @@ Map: ${folder ?? "~"}
         const reset = msgs.map((m) => m.role === "gebruiker").lastIndexOf(true);
         // Na een klik telt de klik als het eerste antwoord (zelfde als de kern): ook dan precies 3 stappen.
         const gedaan = msgs.slice(reset + 1).filter((m) => m.role === "assistent" && !opdrachtIds.has(m.id)).length + (reset > pos ? 1 : 0);
-        if (gedaan > 3) throw "ARIA deed al 3 automatische stappen voor deze vraag; stel een nieuwe vraag als je verder wilt.";
+        // B535: na onderzoek op internet hooguit 5 (zelfde als `bewijs::MAX_RONDES` in de kern).
+        const max = na.some((m) => opdrachtIds.has(m.id) && m.content.includes("Opgezocht op internet:")) ? 5 : 3;
+        if (gedaan > max) throw `ARIA deed al ${max} automatische stappen voor deze vraag; stel een nieuwe vraag als je verder wilt.`;
         const last = na[na.length - 1];
         if (!last || last.role !== "assistent" || !opdrachtIds.has(last.id)) throw "Er is geen nieuwe uitkomst om op verder te gaan";
         add("assistent", "Dit is de demo: hier draait geen echte AI, dus ik kan de uitkomst hierboven niet echt bekijken.");
