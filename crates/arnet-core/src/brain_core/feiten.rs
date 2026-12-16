@@ -349,7 +349,9 @@ Goedkeuringen' (vaste ontvanger, Gmail of Outlook), dan staat het resultaat als 
     );
     format!(
         "  • Concepten klaarzetten als routine (nooit versturen of betalen zonder goedkeuring): {}. Zeg dus niet dat routines alleen \
-prijs en voorraad kunnen; die winkelroutines zijn iets anders (wijzigen zonder kaart, binnen grenzen).",
+prijs en voorraad kunnen; die winkelroutines zijn iets anders (wijzigen zonder kaart, binnen grenzen). Elk mailconcept dat op \
+goedkeuring wacht, kijkt ARNET eerst zelf na met vaste regels (aanhef, afsluiting, genoemde bijlage, factuurbedrag, -ontvanger en \
+of de factuur al betaald is, dubbele mail); wat opvalt staat op de kaart onder 'Vaste controle door ARNET'. Dat blokkeert niets.",
         delen.join("; ")
     )
 }
