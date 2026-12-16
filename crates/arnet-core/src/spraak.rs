@@ -93,9 +93,9 @@ pub fn valid_stt_model(id: &str) -> bool {
     subtitles::model(id).is_ok() || id == crate::spraak_sherpa::PARAKEET_ID
 }
 
-/// Bekende lokale stem (ingebouwde Piper-stem of Supertonic 3-stem).
+/// Bekende lokale stem (ingebouwde Piper-stem, Supertonic 3-stem of VoXtream3-stem).
 pub fn is_known_local_voice(id: &str) -> bool {
-    voice(id).is_ok() || crate::spraak_sherpa::supertonic_voice(id).is_some()
+    voice(id).is_ok() || crate::spraak_sherpa::supertonic_voice(id).is_some() || crate::spraak_voxtream::voice(id).is_some()
 }
 
 /// Taalmodel voor spraakherkenning downloaden (Whisper of Parakeet TDT v3).
@@ -308,7 +308,8 @@ pub fn status(paths: &Paths) -> SpeechStatus {
     };
     let base_voice_installed = voices.iter().any(|v| v.installed);
     voices.extend(crate::spraak_sherpa::supertonic_voice_infos(paths));
-    let tts_ready = (tts_engine_installed && base_voice_installed) || crate::spraak_sherpa::supertonic_installed(paths);
+    voices.extend(crate::spraak_voxtream::voice_infos(paths));
+    let tts_ready = (tts_engine_installed && base_voice_installed) || crate::spraak_sherpa::supertonic_installed(paths) || crate::spraak_voxtream::installed(paths);
     let vad = crate::spraak_sherpa::sherpa_build().map(|_| crate::spraak_sherpa::vad_status(paths));
     let kroko = crate::spraak_sherpa::sherpa_build().map(|_| crate::spraak_kroko::kroko_status(paths));
     let kroko_program = crate::spraak_kroko::kroko_bin(paths).is_some();
@@ -385,6 +386,9 @@ pub fn install_engine(paths: &Paths) -> Result<(), String> {
 pub fn install_voice(paths: &Paths, id: &str) -> Result<(), String> {
     if crate::spraak_sherpa::supertonic_voice(id).is_some() {
         return crate::spraak_sherpa::install_supertonic(paths);
+    }
+    if crate::spraak_voxtream::voice(id).is_some() {
+        return crate::spraak_voxtream::install(paths);
     }
     let v = voice(id)?;
     if voice_installed(paths, v) {
@@ -537,6 +541,9 @@ pub fn remove_voice(paths: &Paths, id: &str) -> Result<(), String> {
     if crate::spraak_sherpa::supertonic_voice(id).is_some() {
         return crate::spraak_sherpa::remove_supertonic(paths);
     }
+    if crate::spraak_voxtream::voice(id).is_some() {
+        return crate::spraak_voxtream::remove(paths);
+    }
     if !is_valid_voice_id(id) {
         return Err("Onbekende stem".into());
     }
@@ -618,6 +625,9 @@ pub fn speak(paths: &Paths, voice_id: &str, text: &str, speed: f32) -> Result<Ve
             let speed = if speed.is_finite() { speed.clamp(0.5, 2.0) } else { 1.0 };
             if crate::spraak_sherpa::supertonic_voice(&id).is_some() {
                 return crate::spraak_sherpa::speak_supertonic(paths, &id, &clean, speed);
+            }
+            if crate::spraak_voxtream::voice(&id).is_some() {
+                return crate::spraak_voxtream::speak(paths, &id, &clean, speed);
             }
             if !id.starts_with("mac:") {
                 match piper_worker::speak(paths, &id, &clean, speed) {
@@ -812,6 +822,9 @@ fn speak_max(paths: &Paths, voice_id: &str, text: &str, speed: f32, max: usize) 
     let speed = if speed.is_finite() { speed.clamp(0.5, 2.0) } else { 1.0 };
     if crate::spraak_sherpa::supertonic_voice(&id).is_some() {
         return crate::spraak_sherpa::speak_supertonic(paths, &id, &text, speed);
+    }
+    if crate::spraak_voxtream::voice(&id).is_some() {
+        return crate::spraak_voxtream::speak(paths, &id, &text, speed);
     }
     let work = tempfile::tempdir().map_err(|e| e.to_string())?;
     let wav = work.path().join("stem.wav");
