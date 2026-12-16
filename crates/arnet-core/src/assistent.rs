@@ -6792,7 +6792,8 @@ mod tests {
         let (_d, p, conn) = setup();
         let af = json!({"antwoord": "De uitklapknop is af."}).to_string();
         let zoek = json!({"antwoord": "Ik zoek.", "handeling": {"soort": "arnet_code_zoeken", "tekst": "VoicePanel"}}).to_string();
-        let (s, seen) = ai(vec![zoek.clone(), zoek.clone(), zoek.clone(), zoek, af.clone(), af.clone(), af]);
+        // B548: na een wijziging zonder geslaagde test krijgt een "af" zonder nieuwe stap één herkansing (extra AI-aanroep).
+        let (s, seen) = ai(vec![zoek.clone(), zoek.clone(), zoek.clone(), zoek, af.clone(), af.clone(), af.clone(), af.clone(), af]);
         let e = Endpoints::default();
         let v = ask(&conn, &p, &s, &e, None, "Maak één uitklapknop van de spraakknoppen").unwrap();
         let id = v.conversation.id;
@@ -6819,7 +6820,8 @@ mod tests {
         record_action(&conn, &p, ARIA, Some(id), Some("Tests laten draaien (ui)"), "npm test: GESLAAGD (40 s)").unwrap();
         assert_eq!(code_stand(&conn, id), CodeStand::Geslaagd);
         let w = ask(&conn, &p, &s, &e, Some(id), VERVOLG).unwrap();
-        assert_eq!(w.messages.last().unwrap().content, "De uitklapknop is af.");
+        assert_eq!(w.messages.last().unwrap().content, "De uitklapknop is af.\n\n(Opgelost en bewezen: `npm test` slaagt na 1 wijziging.)");
+        assert_eq!(seen.lock().unwrap().len(), 9);
     }
 
     #[test]
