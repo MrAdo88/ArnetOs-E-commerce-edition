@@ -690,14 +690,19 @@ const RULE_TOPICS: [&str; 22] = [
     "beleid", "advertentiebeleid", "advertentieregels", "policy", "policies", "richtlijnen", "voorwaarden", "verkoopvoorwaarden", "vat", "tax",
 ];
 
-static GIVEN_VAT_RATE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+static EXPLICIT_VAT_PCT: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
     regex::Regex::new(r"(?i)\b(?:incl(?:usief|\.)?|excl(?:usief|\.)?|met|bij)\s+\d+(?:[.,]\d+)?\s?%\s*(?:btw|vat)\b|\b\d+(?:[.,]\d+)?\s?%\s*(?:btw|vat)\b")
         .expect("vast patroon")
 });
 
+static BARE_EXCL_VAT: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"(?i)\bexcl(?:usief|\.)?\s+(?:btw|vat)\b").expect("vast patroon")
+});
+
 /// Een rekensom waarin de gebruiker zelf een btw-percentage opgeeft (bijv. "€49,95 incl. 21% btw,
-/// €16 inkoop, wat is mijn marge en break-even ROAS?") vraagt om rekenen met eigen cijfers,
-/// niet om het opzoeken van een belastingregel.
+/// €16 inkoop, wat is mijn marge en break-even ROAS?") of expliciet rekent met bedragen excl. btw
+/// zonder iets over btw te vragen ("€40 excl. btw, directe kosten €16, break-even ROAS?") vraagt om
+/// rekenen met eigen cijfers, niet om het opzoeken van een belastingregel.
 fn is_given_vat_math_line(line: &str) -> bool {
     let lower = line.to_lowercase();
     let tokens: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
@@ -705,19 +710,36 @@ fn is_given_vat_math_line(line: &str) -> bool {
     if matched_topics.is_empty() || !matched_topics.iter().all(|w| *w == "btw" || *w == "vat") {
         return false;
     }
-    if !GIVEN_VAT_RATE.is_match(&lower) {
-        return false;
-    }
-    const RULE_ASK: [&str; 12] = [
+    const RULE_ASK: [&str; 26] = [
         "welk", "welke", "tarief", "tarieven", "aangifte", "vrijstelling", "regels", "regel", "geldt", "moet ik", "klopt", "btw-nummer",
+        "hoeveel btw", "wat is de btw", "komt erbij", "komt daar bovenop", "drempel", "omzetgrens", "verleggen", "verlegd",
+        "mag ik", "hoe werkt", "rate", "applies", "threshold", "reverse charge",
     ];
-    if RULE_ASK.iter().any(|k| lower.contains(k)) {
+    const RULE_WORDS: [&str; 4] = ["kor", "oss", "exempt", "charge"];
+    if RULE_ASK.iter().any(|k| lower.contains(k)) || tokens.iter().any(|w| RULE_WORDS.contains(w)) {
         return false;
     }
-    const MATH_CUES: [&str; 11] = [
-        "marge", "roas", "winst", "netto", "bruto", "break-even", "breakeven", "inkoop", "verkoopprijs", "bereken", "reken",
+    const MATH_CUES: [&str; 12] = [
+        "marge", "roas", "winst", "netto", "bruto", "break-even", "breakeven", "inkoop", "verkoopprijs", "bereken", "korting", "bundel",
     ];
-    MATH_CUES.iter().any(|k| lower.contains(k))
+    let has_math = MATH_CUES.iter().any(|k| lower.contains(k));
+    if EXPLICIT_VAT_PCT.is_match(&lower) {
+        let vat_conversion = lower.contains("incl") && lower.contains("excl");
+        return has_math || vat_conversion || lower.contains("terugreken");
+    }
+    // Alleen `excl. btw` zonder opgegeven percentage: uitsluitend toestaan als btw verder NERGENS
+    // in de zin voorkomt (gebruiker vraagt niets over btw) én `incl` afwezig is.
+    if BARE_EXCL_VAT.is_match(&lower) {
+        if lower.contains("incl") {
+            return false;
+        }
+        let zonder_excl = BARE_EXCL_VAT.replace_all(&lower, " ");
+        let nog_btw = zonder_excl
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|w| w == "btw" || w == "vat");
+        return !nog_btw && has_math;
+    }
+    false
 }
 
 /// Gaat deze vraag over een onderwerp waarvan de regels veranderen?
@@ -1531,14 +1553,23 @@ mod tests {
     fn eigen_btw_rekensom_wordt_niet_geblokkeerd_echte_belastingvraag_wel() {
         let math_q = "Ik verkoop een lamp voor €49,95 incl. 21% btw, inkoop €16. Bereken mijn nettomarge en break-even ROAS.";
         assert!(!about_changing_rules(math_q), "rekenen met zelf opgegeven btw-percentage mag door");
+        assert!(!about_changing_rules("Een bestelling heeft een verkoopprijs van 40 euro excl. btw en directe kosten van 16 euro. Wat is mijn break-even ROAS?"));
+        assert!(!about_changing_rules("Ik betaal € 60,50 incl. 21% btw, hoeveel is dat excl. btw?"));
         let (out, held) = guard_rule_answer(math_q, math_q, "Excl. btw is €41,28; nettomarge €25,28 (61,2%); break-even ROAS is 1,63.");
         assert!(held.is_empty() && out.contains("41,28"), "{out}");
 
-        // Echte belasting-/tariefvragen blijven strikt achter de nacontrole.
+        // Echte belasting-/tariefvragen blijven strikt achter de nacontrole (ook als 'excl. btw' in de zin staat).
         for rule_q in [
             "Welk btw-tarief geldt voor kinderkleding in Nederland?",
             "Klopt 21% btw voor mijn e-book en wanneer doe ik aangifte?",
             "Wat is de wettelijke bedenktijd bij online aankopen?",
+            "Ik verkoop een product voor 40 euro excl. btw, hoeveel btw moet ik rekenen?",
+            "Ik verkoop een e-book voor 20 euro excl. btw, hoeveel btw reken ik erbij?",
+            "Mijn verkoopprijs is 40 euro excl. btw voor een boek: hoeveel btw komt daar bovenop?",
+            "Ik verkoop een bundel (boek + e-book) voor 30 euro excl. btw: hoe bereken ik de btw hierover?",
+            "Wat is de omzetgrens excl. btw voor de KOR als ik korting geef?",
+            "Ik kreeg 5% korting op mijn inkoop excl. btw, wat is de prijs incl. btw voor kinderkleding?",
+            "My break-even price is 40 euro excl. vat, what vat do I charge for Germany?",
         ] {
             assert!(about_changing_rules(rule_q), "regel-vraag moet geblokkeerd blijven: {rule_q}");
         }
