@@ -233,6 +233,17 @@ pub fn aanvraag_tekst(wie: &str, app: &str, stappen: &[Stap]) -> (String, String
     )
 }
 
+/// B516: de afrekenpagina van een webwinkel. Bekijken mag; klikken alleen in een reeks met een apart goedgekeurd akkoord
+/// (bestellen). Het betalen zelf (bank, iDEAL, PayPal, kaart) blijft altijd bij de gebruiker.
+const AFREKENEN: [&str; 4] = ["afrekenen", "checkout", "check-out", "kassa"];
+
+fn afrekenvenster(v: &Venster) -> bool {
+    let titel = v.titel.to_lowercase();
+    AFREKENEN.iter().any(|w| titel.contains(w))
+}
+
+const AFREKENEN_ZONDER_AKKOORD: &str = "Dit is een afrekenpagina: hier klikt een agent alleen met een apart goedgekeurd akkoord (bestellen)";
+
 /// B508: begin van de melding bij een inlogvenster. De opdracht wacht dan op de gebruiker (`werk::inlog_blokkade`).
 pub const INLOGGEN: &str = "Inloggen nodig";
 
@@ -256,7 +267,7 @@ fn verboden_venster(v: &Venster) -> Option<&'static str> {
         "betalen", "betaling", "betaal", "afrekenen", "checkout", "check-out", "payment", "ideal", "creditcard", "credit card", "bankieren", "paypal", "klarna", "bancontact", "pay with", "kassa",
         "rabobank", "abn amro", "mijn ing", "ing bankieren", "ing.nl", "bunq", "sns bank", "asn bank", "triodos", "knab", "regiobank", "revolut", "stripe", "mollie", "adyen", "afterpay", "riverty", "apple pay", "google pay", "wero",
     ];
-    if geld.iter().any(|w| titel.contains(w)) {
+    if geld.iter().any(|w| titel.contains(w) && !AFREKENEN.contains(w)) {
         return Some("Een venster om te betalen of te bankieren wordt nooit door een agent bediend; betalingen lopen altijd via de goedkeuringen van ARNET");
     }
     None
@@ -484,6 +495,11 @@ pub fn kijk(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app_naa
 /// programma's die de gebruiker voor ARIA heeft toegestaan; `app_naam` is de naam waaraan het venster
 /// wordt herkend. Stopt bij de eerste stap die niet kan of niet mag, en zegt hoe ver het kwam.
 pub fn voer_uit(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app_naam: &str, stappen: &[Stap]) -> Result<String, String> {
+    voer_uit_met(paths, settings, wie, app_id, app_naam, stappen, false)
+}
+
+/// Zoals `voer_uit`; `akkoord` = de gebruiker heeft deze reeks apart goedgekeurd om te bestellen of akkoord te gaan (B516).
+pub fn voer_uit_met(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app_naam: &str, stappen: &[Stap], akkoord: bool) -> Result<String, String> {
     if emergency_active(paths) {
         return Err("Noodstop actief: er wordt niets bediend".into());
     }
@@ -517,7 +533,7 @@ pub fn voer_uit(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app
     let desk = slot.as_ref().ok_or("Bedienen kan alleen terwijl ARNET zelf open staat op een computer met een scherm (niet in de achtergronddienst)")?;
     // B310: een klik moet binnen het venster van het programma vallen, anders raakt hij wat erachter of ernaast staat.
     // Alleen als het juiste, toegestane venster voor staat: nooit een beeld van een ander of verboden venster.
-    let venster_ok = desk.venster_voor().is_ok_and(|v| verboden_venster(&v).is_none() && hoort_bij(&v, app_naam));
+    let venster_ok = desk.venster_voor().is_ok_and(|v| verboden_venster(&v).is_none() && (akkoord || !afrekenvenster(&v)) && hoort_bij(&v, app_naam));
     let vlak = if venster_ok && stappen.iter().any(|s| matches!(s, Stap::Klik { .. })) { desk.vlak() } else { None };
     if let Some((vx, vy, vb, vh)) = vlak {
         for s in stappen {
@@ -537,7 +553,7 @@ pub fn voer_uit(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app
                 return Err("gestopt door de noodstop".to_string());
             }
             let v = desk.venster_voor()?;
-            if let Some(waarom) = verboden_venster(&v) {
+            if let Some(waarom) = verboden_venster(&v).or((!akkoord && afrekenvenster(&v)).then_some(AFREKENEN_ZONDER_AKKOORD)) {
                 return Err(format!("{waarom} (voor stond: {})", v.titel));
             }
             if !hoort_bij(&v, app_naam) {
@@ -715,6 +731,22 @@ pub fn check_website(app: &crate::desktop_apps::InstalledApp, adres: &str) -> Re
         return Err("Een agent opent websites alleen op naam (zoals nu.nl), niet op een IP-adres".into());
     }
     Ok((url, host))
+}
+
+#[cfg(test)]
+mod b516 {
+    use super::*;
+
+    #[test]
+    fn afrekenen_bekijken_mag_bedienen_alleen_met_akkoord_betalen_nooit() {
+        let v = |t: &str| Venster { app: "Microsoft Edge".into(), titel: t.into() };
+        assert!(verboden_venster(&v("Afrekenen - Mijn Winkel")).is_none() && afrekenvenster(&v("Afrekenen - Mijn Winkel")));
+        assert!(verboden_venster(&v("Checkout - Shopify")).is_none() && afrekenvenster(&v("Checkout - Shopify")));
+        for t in ["iDEAL - Kies je bank", "Betalen met PayPal", "Rabobank Internetbankieren", "Payment - Stripe"] {
+            assert!(verboden_venster(&v(t)).is_some(), "{t}");
+        }
+        assert!(!afrekenvenster(&v("Producten - bol.com")));
+    }
 }
 
 #[cfg(test)]
@@ -1187,7 +1219,7 @@ pub(crate) mod tests {
         let (_d, p) = paden();
         let s = Settings { computer_control: true, aria_apps_allowed: vec!["linux:firefox".into()], ..Settings::default() };
         for titel in [
-            "Afrekenen - Webwinkel — Mozilla Firefox", "Checkout | Shop — Mozilla Firefox", "iDEAL - Kies je bank — Mozilla Firefox", "PayPal — Mozilla Firefox", "Internetbankieren — Mozilla Firefox",
+            "iDEAL - Kies je bank — Mozilla Firefox", "PayPal — Mozilla Firefox", "Internetbankieren — Mozilla Firefox",
             "Mijn ING - Overzicht — Mozilla Firefox", "Betaalpagina - Mollie — Mozilla Firefox", "Rabobank Online Bankieren — Mozilla Firefox", "Stripe Checkout — Mozilla Firefox",
         ] {
             let nep = Arc::new(Nep { beeld: Mutex::new(Some(proefbeeld())), venster: Mutex::new(Venster { app: "Firefox".into(), titel: titel.into() }), ..Nep::default() });
@@ -1196,6 +1228,15 @@ pub(crate) mod tests {
             assert!(e.contains("betalen of te bankieren") && e.starts_with("Gestopt na 0 van 3"), "{titel}: {e}");
             assert!(kijk(&p, &s, "t", "linux:firefox", "Firefox").unwrap_err().contains("geen beeld gebruikt"), "{titel}");
             assert!(nep.gedaan.lock().unwrap().is_empty() && *nep.beelden.lock().unwrap() == 0, "{titel}");
+        }
+        // B516: de afrekenpagina van een webwinkel: bekijken mag, klikken alleen met een apart goedgekeurd akkoord.
+        for titel in ["Afrekenen - Webwinkel — Mozilla Firefox", "Checkout | Shop — Mozilla Firefox"] {
+            let nep = Arc::new(Nep { beeld: Mutex::new(Some(proefbeeld())), scherm_verandert: true, venster: Mutex::new(Venster { app: "Firefox".into(), titel: titel.into() }), ..Nep::default() });
+            sluit_aan(Some(Box::new(Deel(nep.clone()))));
+            let e = voer_uit(&p, &s, "t", "linux:firefox", "Firefox", &stappen()).unwrap_err();
+            assert!(e.contains("afrekenpagina") && nep.gedaan.lock().unwrap().is_empty(), "{titel}: {e}");
+            assert!(kijk(&p, &s, "t", "linux:firefox", "Firefox").is_ok(), "{titel}");
+            assert!(voer_uit_met(&p, &s, "t", "linux:firefox", "Firefox", &stappen(), true).unwrap().starts_with("3 van 3"), "{titel}");
         }
         // Een gewone pagina in dezelfde browser mag wel.
         let nep = Arc::new(Nep { scherm_verandert: true, venster: Mutex::new(Venster { app: "Firefox".into(), titel: "Nieuws — Mozilla Firefox".into() }), ..Nep::default() });

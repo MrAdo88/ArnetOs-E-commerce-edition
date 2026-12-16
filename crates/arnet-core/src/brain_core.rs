@@ -444,7 +444,7 @@ const ARIA_HANDELINGEN: [Handeling; 29] = [
         verandert: false,
         bevestiging: true,
     },
-    // B515: een agent instellen (recht, profiel of AI-model). Alleen een voorstel: de chat toont nu → straks en wacht op
+    // B517: een agent instellen (recht, profiel of AI-model). Alleen een voorstel: de chat toont nu → straks en wacht op
     // Bevestigen; betalen verandert ARIA nooit (`aria_instellingen`).
     Handeling {
         soort: "agent_instellen",
@@ -453,7 +453,7 @@ const ARIA_HANDELINGEN: [Handeling; 29] = [
         verandert: false,
         bevestiging: true,
     },
-    // B515 stap 3: een agent zet een ontbrekend Shopify-recht aan in het Dev Dashboard (computerbediening met één goedkeuring;
+    // B517 stap 3: een agent zet een ontbrekend Shopify-recht aan in het Dev Dashboard (computerbediening met één goedkeuring;
     // inloggen en het akkoord van Shopify doet de gebruiker zelf).
     h("shopify_recht_regelen", "Een agent een ontbrekend Shopify-recht laten aanzetten in het Shopify Dev Dashboard"),
 ];

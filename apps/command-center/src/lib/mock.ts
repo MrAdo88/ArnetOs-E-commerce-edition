@@ -6096,7 +6096,7 @@ Map: ${folder ?? "~"}
       }
       return out;
     },
-    // B515: zelfde regels als crates/arnet-core/src/aria_instellingen.rs (betalen nooit vanuit de chat).
+    // B517: zelfde regels als crates/arnet-core/src/aria_instellingen.rs (betalen nooit vanuit de chat).
     async ariaAgentWijzigen(agentQuery: string, change: AgentWijziging, confirmed: boolean): Promise<AgentWijzigingUitkomst> {
       const kern = (t: string) => t.toLowerCase().replace(/[-_]/g, " ").split(/\s+/).filter((w) => w && !["de", "het", "mijn", "onze", "agent", "agents", "the", "my"].includes(w)).join(" ");
       const q = kern(agentQuery);
@@ -6149,7 +6149,7 @@ Map: ${folder ?? "~"}
       }
       return out;
     },
-    // B515 stap 3: zelfde regels als winkelrechten::shopify_recht_opdracht (de demo heeft geen echte winkel).
+    // B517 stap 3: zelfde regels als winkelrechten::shopify_recht_opdracht (de demo heeft geen echte winkel).
     async ariaShopifyRechtOpdracht(rechten: string[]): Promise<ShopifyRechtOpdracht> {
       const ok = ["read_products", "read_orders", "read_inventory", "write_products", "write_inventory"];
       const lijst = [...new Set(rechten.map((r) => r.trim().toLowerCase()).filter(Boolean))];

@@ -1931,7 +1931,7 @@ CREATE TABLE IF NOT EXISTS afwijs_patronen (
 );
 ";
 
-/// V89 (B515): een goedgekeurde winkelactie kan wachten tot de winkel het nodige recht geeft (`wacht_op_recht`).
+/// V89 (B517): een goedgekeurde winkelactie kan wachten tot de winkel het nodige recht geeft (`wacht_op_recht`).
 /// SQLite kan een CHECK niet aanpassen: de tabel wordt opnieuw gemaakt met dezelfde kolommen en gegevens.
 pub const SCHEMA_V89: &str = "
 CREATE TABLE app_actions_new (

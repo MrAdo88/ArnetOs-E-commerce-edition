@@ -838,9 +838,9 @@ export interface Backend {
   agentPresets(agentId: string): Promise<AgentPresets>;
   /** Rechtenvoorkeuze voor één agent, of (agentId null) voor het hele team. Het geldrecht blijft zoals het was. */
   agentApplyPreset(agentId: string | null, preset: "aanbevolen" | "beperkt" | "ontwikkelaar"): Promise<AgentBulkResult>;
-  /** B515: agent instellen vanuit de chat. Zonder `confirmed` alleen laten zien wat er verandert. */
+  /** B517: agent instellen vanuit de chat. Zonder `confirmed` alleen laten zien wat er verandert. */
   ariaAgentWijzigen(agent: string, change: AgentWijziging, confirmed: boolean): Promise<AgentWijzigingUitkomst>;
-  /** B515 stap 3: opdracht om ontbrekende Shopify-rechten aan te zetten (maakt nog geen werk). */
+  /** B517 stap 3: opdracht om ontbrekende Shopify-rechten aan te zetten (maakt nog geen werk). */
   ariaShopifyRechtOpdracht(rechten: string[]): Promise<ShopifyRechtOpdracht>;
   /** Eén model voor alle agents: iedereen volgt de AI uit Instellingen. Eigen keuzes blijven, tenzij replaceOverrides. */
   agentsUseDefaultModel(replaceOverrides: boolean): Promise<AgentBulkResult>;

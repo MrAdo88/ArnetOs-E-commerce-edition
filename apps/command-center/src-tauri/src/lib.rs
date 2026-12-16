@@ -682,7 +682,7 @@ fn agent_apply_preset(agent_id: Option<String>, preset: String) -> Result<arnet_
     }
 }
 
-/// B515: een agent instellen vanuit de chat met ARIA. Zonder `confirmed` alleen laten zien wat er verandert; met
+/// B517: een agent instellen vanuit de chat met ARIA. Zonder `confirmed` alleen laten zien wat er verandert; met
 /// `confirmed` (de knop Bevestigen) via dezelfde route als het scherm Agents (nieuwe versie, terug te zetten).
 #[tauri::command]
 fn aria_agent_wijzigen(agent: String, change: arnet_core::aria_instellingen::Wijziging, confirmed: bool) -> Result<arnet_core::aria_instellingen::Uitkomst, String> {
@@ -694,7 +694,7 @@ fn aria_agent_wijzigen(agent: String, change: arnet_core::aria_instellingen::Wij
     }
 }
 
-/// B515 stap 3: de opdracht om ontbrekende Shopify-rechten aan te zetten (maakt nog geen werk; dat doet de app via
+/// B517 stap 3: de opdracht om ontbrekende Shopify-rechten aan te zetten (maakt nog geen werk; dat doet de app via
 /// `work_create`, zoals bij elke opdracht van ARIA aan een agent).
 #[tauri::command]
 fn aria_shopify_recht_opdracht(rechten: Vec<String>) -> Result<arnet_core::winkelrechten::RechtOpdracht, String> {

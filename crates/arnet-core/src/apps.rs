@@ -240,7 +240,7 @@ pub fn execute(conn: &Connection, paths: &Paths, a: &Approval, make: MakePerform
         append_log(paths, app_name(&act.app), "Actie overgeslagen", &format!("{} had status {}", act.title, act.status))?;
         return Ok(true);
     }
-    // B515: weet ARNET al dat de winkel het recht niet geeft, dan niets proberen maar wachten tot het recht er is.
+    // B517: weet ARNET al dat de winkel het recht niet geeft, dan niets proberen maar wachten tot het recht er is.
     let missing = crate::winkelrechten::bekend_ontbrekend(conn, nodig(&act))?;
     if !missing.is_empty() {
         park(conn, paths, &act, &missing.join(", "))?;
@@ -250,9 +250,9 @@ pub fn execute(conn: &Connection, paths: &Paths, a: &Approval, make: MakePerform
     Ok(true)
 }
 
-/// B515: actie die wacht tot de winkel het nodige recht geeft (nog niets gedaan; gaat vanzelf door).
+/// B517: actie die wacht tot de winkel het nodige recht geeft (nog niets gedaan; gaat vanzelf door).
 pub const WACHT_OP_RECHT: &str = "wacht_op_recht";
-/// B515: zo lang wacht een actie op een recht; daarna "mislukt" (de gebruiker vraagt het dan opnieuw).
+/// B517: zo lang wacht een actie op een recht; daarna "mislukt" (de gebruiker vraagt het dan opnieuw).
 const WACHT_OP_RECHT_DAGEN: i64 = 7;
 
 fn nodig(act: &Action) -> &'static [&'static str] {
@@ -280,21 +280,21 @@ fn run(conn: &Connection, paths: &Paths, act: &Action, make: MakePerformer) -> R
         // Ook als de controle achteraf niet klopt (B204: ONZEKER aan het begin).
         Err(e) if e.starts_with(ONZEKER) => finish(conn, paths, act, "onzeker", None, Some(&e))?,
         Err(e) if e.contains("niet bereikbaar") || e.contains("time-out") => finish(conn, paths, act, "onzeker", None, Some(&format!("{e} — kijk in de app zelf of het gelukt is")))?,
-        // B515: de winkel weigerde om rechten. Er is niets veranderd: wachten op het recht in plaats van "mislukt".
+        // B517: de winkel weigerde om rechten. Er is niets veranderd: wachten op het recht in plaats van "mislukt".
         Err(e) if rechtenfout(act, &e) => park(conn, paths, act, &nodig(act).join(", "))?,
         Err(e) => finish(conn, paths, act, "mislukt", None, Some(&e))?,
     }
     Ok(())
 }
 
-/// B515: acties die op een recht wachten.
+/// B517: acties die op een recht wachten.
 pub fn waiting_for_rights(conn: &Connection) -> Result<Vec<Action>, String> {
     let mut stmt = conn.prepare(&format!("SELECT {ACTION_COLS} FROM app_actions WHERE status = ?1 ORDER BY id")).map_err(err)?;
     let rows = stmt.query_map([WACHT_OP_RECHT], action_row).map_err(err)?;
     rows.collect::<Result<_, _>>().map_err(err)
 }
 
-/// B515: wachtende acties alsnog uitvoeren als een controle NA het wachten laat zien dat het recht er nu is.
+/// B517: wachtende acties alsnog uitvoeren als een controle NA het wachten laat zien dat het recht er nu is.
 /// Zonder nieuwe controle gebeurt er niets (geen herhaalde pogingen tegen de winkel). Geeft het aantal gestarte acties.
 pub fn resume_waiting(conn: &Connection, paths: &Paths, make: MakePerformer) -> Result<usize, String> {
     if crate::store::emergency_active(paths) {
@@ -339,7 +339,7 @@ pub fn step(conn: &Connection, paths: &Paths) -> Result<usize, String> {
     for a in &stale {
         finish(conn, paths, a, "onzeker", None, Some("De uitvoering is afgebroken (bijv. door een herstart) — kijk in de app zelf of het gelukt is voordat je het opnieuw doet"))?;
     }
-    // B515: niet eeuwig op een recht wachten.
+    // B517: niet eeuwig op een recht wachten.
     let te_oud = crate::store::minutes_ago(WACHT_OP_RECHT_DAGEN * 24 * 60);
     let expired: Vec<Action> = waiting_for_rights(conn)?.into_iter().filter(|a| a.updated_at < te_oud).collect();
     for a in &expired {

@@ -1227,7 +1227,7 @@ describe("ARIA-acties (B102)", () => {
     expect(parseAriaCommand("open link 1", PAGES_ALL, t, bmCtx)?.[0]).toMatchObject({ type: "followLink", index: 0 });
   });
 
-  it("B515: agent instellen vanuit de chat: eerst nu → straks, pas na Bevestigen bewaard, betalen nooit", async () => {
+  it("B517: agent instellen vanuit de chat: eerst nu → straks, pas na Bevestigen bewaard, betalen nooit", async () => {
     const backend = createMockBackend();
     const t = await backend.ariaTargets();
     const p = (text: string) => parseAriaCommand(text, PAGES_ALL, t);
@@ -1266,7 +1266,7 @@ describe("ARIA-acties (B102)", () => {
     expect(onbekend.message).toMatch(/In je team/);
   });
 
-  it("B515 stap 3: een agent zet een ontbrekend Shopify-recht aan (eerst moet een agent mogen bedienen)", async () => {
+  it("B517 stap 3: een agent zet een ontbrekend Shopify-recht aan (eerst moet een agent mogen bedienen)", async () => {
     const backend = createMockBackend();
     const t = await backend.ariaTargets();
     const p = (text: string) => parseAriaCommand(text, PAGES_ALL, t);

@@ -366,6 +366,14 @@ export interface Approval {
   demo: boolean;
   /** Goedkeuren geldt voor de hele opdracht (werk op de computer), tenzij "Alleen deze stap". Oudere kern: ontbreekt. */
   hele_opdracht?: boolean;
+  /** B520: ARNET heeft dit mailconcept zelf gecontroleerd (vaste regels, geen AI). Oudere kern of geen mail: ontbreekt. */
+  controle?: Controle | null;
+}
+
+/** B520: uitkomst van ARNET's vaste controle, gelijk aan `conceptcontrole::Controle` in de kern. */
+export interface Controle {
+  punten: { ok: boolean; tekst: string }[];
+  let_op: number;
 }
 
 /** Vaste afwijsredenen, gelijk aan `afwijsredenen::REDENEN` in de kern. */
@@ -4597,12 +4605,12 @@ export interface AgentBulkResult {
   kept: string[];
   unchanged: string[];
 }
-/** B515: een agent instellen vanuit de chat met ARIA (zie crates/arnet-core/src/aria_instellingen.rs). */
+/** B517: een agent instellen vanuit de chat met ARIA (zie crates/arnet-core/src/aria_instellingen.rs). */
 export type AgentWijziging =
   | { soort: "recht"; gereedschap: string; handeling: string; aan: boolean }
   | { soort: "profiel"; profiel: string }
   | { soort: "model"; aanbieder: string; model: string };
-/** B515 stap 3: opdracht om ontbrekende Shopify-rechten aan te zetten (crates/arnet-core/src/winkelrechten.rs). */
+/** B517 stap 3: opdracht om ontbrekende Shopify-rechten aan te zetten (crates/arnet-core/src/winkelrechten.rs). */
 export interface ShopifyRechtOpdracht {
   agent_id: string;
   agent: string;

@@ -111,9 +111,9 @@ export type AriaStep =
   /** B251: automatische bedrijfsroutines en geplande automatiseringen pauzeren/hervatten (altijd met bevestiging). */
   | { type: "businessPause"; paused: boolean }
   | { type: "automationToggle"; action: "gepauzeerd" | "actief"; query: string }
-  /** B515: een agent instellen vanuit de chat (recht, profiel of AI-model; altijd eerst Bevestigen). */
+  /** B517: een agent instellen vanuit de chat (recht, profiel of AI-model; altijd eerst Bevestigen). */
   | { type: "agentSetting"; agent: string; change: AgentWijziging }
-  /** B515 stap 3: een agent zet een ontbrekend Shopify-recht aan in het Dev Dashboard. */
+  /** B517 stap 3: een agent zet een ontbrekend Shopify-recht aan in het Dev Dashboard. */
   | { type: "shopifyRights"; rights: string[] }
   /** B391 (eerder B341): koppelingsvoorkeuren onthouden/bekijken en proactieve voorstellen voor terugkerende taken. */
   | { type: "connectorPrefSave"; connector: string; content: string }
@@ -1273,7 +1273,7 @@ function eventChatStep(body: string): AriaStep | null {
   return null;
 }
 
-/** B515: "stel agent shopify in recht apps schrijven aan", "… in profiel beperkt", "… in model anthropic claude-opus-5-5". */
+/** B517: "stel agent shopify in recht apps schrijven aan", "… in profiel beperkt", "… in model anthropic claude-opus-5-5". */
 const AGENT_SETTING_RE =
   /^stel\s+(?:de\s+)?agent\s+(.{1,60}?)\s+in\s+(?:recht\s+([a-z]{2,20})\s+([a-z]{2,20})\s+(aan|uit)|profiel\s+(aanbevolen|beperkt|ontwikkelaar)|model\s+([a-z_]{2,20})(?:\s+([a-z0-9._:\/-]{1,80}))?)\.?$/i;
 
@@ -1292,7 +1292,7 @@ export function parseAriaCommand(text: string, pages: Page[], targets: AriaTarge
   const strippedRaw = text.trim().replace(RAW_LEAD, "").trim();
   const research = RESEARCH_RE.exec(strippedRaw);
   if (research) return [{ type: "webResearch", query: research[1].trim() }];
-  // B515: opdrachtzin van de kern voor agent_instellen. Vóór de wegwijzer: "agent" mag geen vraag over het team worden.
+  // B517: opdrachtzin van de kern voor agent_instellen. Vóór de wegwijzer: "agent" mag geen vraag over het team worden.
   const agentSet = agentSettingStep(strippedRaw);
   if (agentSet) return [agentSet];
   const rightsM = /^regel\s+shopify[\s-]*rechten?((?:\s+[a-z_]{4,20})*)\.?$/i.exec(strippedRaw);

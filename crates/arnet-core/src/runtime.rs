@@ -287,7 +287,7 @@ impl From<String> for Step {
     }
 }
 
-/// B515: zo vaak (minuten) leest ARNET de winkelrechten opnieuw zolang er een actie op een recht wacht.
+/// B517: zo vaak (minuten) leest ARNET de winkelrechten opnieuw zolang er een actie op een recht wacht.
 const RECHTEN_OPNIEUW_MINUTEN: i64 = 2;
 
 fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) -> Result<(), Step> {
@@ -336,7 +336,7 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     growth_content::step(conn)?;
     ad_actions::step(conn)?;
     crate::apps::step(conn, paths)?;
-    // B515: acties die op een winkelrecht wachten. Hooguit elke paar minuten de rechten opnieuw lezen (alleen lezen);
+    // B517: acties die op een winkelrecht wachten. Hooguit elke paar minuten de rechten opnieuw lezen (alleen lezen);
     // is het recht er nu, dan gaan ze vanzelf door.
     if !crate::apps::waiting_for_rights(conn)?.is_empty() {
         guard(paths)?;
