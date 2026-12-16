@@ -339,11 +339,14 @@ pub fn soort(text: &str) -> Soort {
 pub fn bronversie(conn: &Connection, settings: &Settings, agent_id: &str, instructies: &str, sessiemodel: &str) -> Result<String, String> {
     let kennis: String = conn
         .query_row(
-            "SELECT (SELECT COUNT(*) || '/' || TOTAL(id) || '/' || COALESCE(MAX(updated_at), '') || '/' || TOTAL(approved) FROM agent_memories)
+            // Fase C (B551): een herinnering verloopt zonder dat er iets wordt opgeslagen (de dag gaat voorbij). Het aantal
+            // verlopen herinneringen (lokale dag) hoort dus bij de bronversie, anders steunt een bewaard antwoord er nog op.
+            "SELECT (SELECT COUNT(*) || '/' || TOTAL(id) || '/' || COALESCE(MAX(updated_at), '') || '/' || TOTAL(approved)
+                        || '/' || TOTAL(geldig_tot IS NOT NULL AND geldig_tot < ?1) FROM agent_memories)
                || '|' || (SELECT COUNT(*) || '/' || TOTAL(id) || '/' || COALESCE(MAX(updated_at), '') || '/' || TOTAL(active) FROM learn_sources)
                || '|' || (SELECT COALESCE(GROUP_CONCAT(key || '=' || value), '') FROM learn_state)
                || '|' || (SELECT COUNT(*) || '/' || COALESCE(GROUP_CONCAT(release_id || revision || review_status), '') FROM brain_public_cache)",
-            [],
+            [crate::db::today()],
             |r| r.get(0),
         )
         .map_err(err)?;
@@ -1151,6 +1154,26 @@ mod tests {
         bewaar_op(&p, &s, &n, 1000).unwrap();
         assert!(z(999).is_none());
         assert!(zoek_op(&p, "wat is branding", "het Engels", "v", 1001).unwrap().is_none());
+    }
+
+    /// B551 (review): een herinnering die verloopt (de dag gaat voorbij, er wordt niets opgeslagen) maakt een bewaard
+    /// antwoord ongeldig; anders kon de cache nog antwoorden met wat op de verlopen herinnering steunde.
+    #[test]
+    fn verlopen_herinnering_maakt_het_bewaarde_antwoord_ongeldig() {
+        let (_d, p) = map();
+        let c = crate::db::open_in_memory().unwrap();
+        let (s, seen) = ai(&[SEO, SEO2]);
+        let vandaag = crate::db::today();
+        let m = crate::geheugen::NewMemory { agent_id: None, kind: "feit".into(), project: String::new(), title: "Kerstactie".into(), content: "De kerstactie loopt tot het eind van de maand".into(), source: "test".into(), checked_at: None, geldig_tot: Some(vandaag) };
+        let m = crate::geheugen::add(&c, &p, &m).unwrap();
+        assert_eq!(laatste(&vraag(&c, &p, &s, None, "Wat is SEO?")).content, SEO);
+        assert_eq!(laatste(&vraag(&c, &p, &s, None, "Wat is SEO?")).content, SEO, "vóór de einddatum: uit de cache");
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        // De dag gaat voorbij: de einddatum ligt nu in het verleden, zonder dat er iets is bijgewerkt.
+        let gisteren = (chrono::Local::now().date_naive() - chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
+        c.execute("UPDATE agent_memories SET geldig_tot = ?1 WHERE id = ?2", params![gisteren, m.id]).unwrap();
+        assert_eq!(laatste(&vraag(&c, &p, &s, None, "Wat is SEO?")).content, SEO2, "na de einddatum: geen oud antwoord uit de cache");
+        assert_eq!(seen.lock().unwrap().len(), 2);
     }
 
     #[test]

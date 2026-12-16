@@ -8,6 +8,12 @@ import { localDay } from "./rules";
 export const SEINTJE_DAGEN = 5;
 
 /** Is de einddatum (lokale dag JJJJ-MM-DD) voorbij? De einddatum zelf telt nog mee; onleesbaar = verlopen. */
+/** Een geldige dag in de vorm JJJJ-MM-DD met voorloopnullen (zelfde controle als `geheugen::check_einddatum`). */
+export function isDag(d: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d);
+  return m !== null && geldig(Number(m[1]), Number(m[2]), Number(m[3]));
+}
+
 export function isVerlopen(geldigTot: string | null | undefined, vandaag: string = localDay()): boolean {
   if (!geldigTot) return false;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(geldigTot)) return true;
@@ -25,6 +31,13 @@ const MAANDEN: Record<string, number> = {
 const DATUMACHTIG = [
   "morgen", "overmorgen", "volgende", "komende", "eind", "einde", "begin", "half", "medio", "maandag", "dinsdag", "woensdag",
   "donderdag", "vrijdag", "zaterdag", "zondag", "tomorrow", "next", "end", "friday", "monday", "weekend",
+];
+
+/** Woorden na "N-M" of "N/M" (zonder jaar) die zeggen dat het om een aantal of een deel gaat (zelfde lijst als de kern). */
+const EENHEDEN = [
+  "dag", "dagen", "werkdag", "werkdagen", "week", "weken", "maand", "maanden", "jaar", "jaren", "uur", "uren", "minuten", "%",
+  "procent", "stuks", "stuk", "euro", "€", "keer", "van", "days", "weeks", "months", "hours", "percent", "pieces", "times", "of",
+  "items",
 ];
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -85,8 +98,12 @@ function leesDatum(w: string[], start: number, vandaag: string): Einddatum | nul
     const dd = w[i + 1] !== undefined ? dagnummer(w[i + 1]) : null;
     return dd !== null ? maakDatum(jaartal(w[i + 2]), m, dd, vandaag) : { soort: "twijfel" };
   }
+  // Een bedrag of percentage ("tot €10", "korting tot 10-20%") is nooit een datum.
+  if (/[%€$]/.test(eerste)) return null;
   if (/[-/]/.test(eerste)) {
     const delen = eerste.split(/[-/]/);
+    // "tot 2-3 dagen", "tot 1/2 van de voorraad": een aantal of een deel, geen datum.
+    if (delen.length === 2 && EENHEDEN.includes(w[i + 1])) return null;
     const n = delen.map((x) => (/^\d+$/.test(x) ? Number(x) : null));
     if (delen.length === 3 && n.every((x) => x !== null) && delen[0].length === 4) return maakDatum(n[0]!, n[1]!, n[2]!, vandaag);
     if (delen.length === 3 && n.every((x) => x !== null) && delen[2].length === 4) return maakDatum(n[2]!, n[1]!, n[0]!, vandaag);
@@ -105,7 +122,7 @@ export function leesEinddatum(text: string, vandaag: string = localDay()): Eindd
   const woorden = text
     .toLowerCase()
     .split(/\s+/)
-    .map((w) => w.replace(/^[^\p{L}\p{N}\-/]+|[^\p{L}\p{N}\-/]+$/gu, "").replace(/^[-/]+|[-/]+$/g, ""))
+    .map((w) => w.replace(/^[^\p{L}\p{N}\-/%€$]+|[^\p{L}\p{N}\-/%€$]+$/gu, "").replace(/^[-/]+|[-/]+$/g, ""))
     .filter((w) => w.length > 0);
   let gevonden: string | null = null;
   for (let i = 0; i < woorden.length; i++) {

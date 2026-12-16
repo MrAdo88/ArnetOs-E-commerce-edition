@@ -94,7 +94,11 @@ pub fn is_verlopen(geldig_tot: Option<&str>, vandaag: chrono::NaiveDate) -> bool
 /// blijven staan, ook als hij voorbij is (dan wijzig je bijvoorbeeld alleen de tekst van een verlopen herinnering).
 fn check_einddatum(nieuw: Option<&str>, oud: Option<&str>) -> Result<(), String> {
     let Some(d) = nieuw else { return Ok(()) };
-    let datum = chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").map_err(|_| "Geldig tot: geef de datum als JJJJ-MM-DD".to_string())?;
+    // Altijd JJJJ-MM-DD met voorloopnullen: de database vergelijkt de datum als tekst (`geldig_tot < vandaag`).
+    let datum = chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d")
+        .ok()
+        .filter(|x| x.format("%Y-%m-%d").to_string() == d)
+        .ok_or_else(|| "Geldig tot: geef de datum als JJJJ-MM-DD".to_string())?;
     if datum < vandaag() && oud != Some(d) {
         return Err("Geldig tot: die datum ligt in het verleden. Kies vandaag of later, of laat het veld leeg".into());
     }
@@ -227,6 +231,16 @@ pub fn bijna_vervallen_regel(conn: &Connection) -> Result<Option<String>, String
     }))
 }
 
+/// Hoeveel goedgekeurde herinneringen verlopen zijn (einddatum voorbij, lokale dag): die worden niet meer gebruikt.
+pub fn aantal_verlopen(conn: &Connection) -> Result<i64, String> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM agent_memories WHERE approved = 1 AND geldig_tot IS NOT NULL AND geldig_tot < ?1",
+        [crate::db::today()],
+        |r| r.get(0),
+    )
+    .map_err(err)
+}
+
 /// Wat ARNET in een "onthoud …"-zin over een einddatum leest.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Einddatum {
@@ -255,6 +269,13 @@ fn maand(w: &str) -> Option<u32> {
 const DATUMACHTIG: [&str; 22] = [
     "morgen", "overmorgen", "volgende", "komende", "eind", "einde", "begin", "half", "medio", "maandag", "dinsdag", "woensdag",
     "donderdag", "vrijdag", "zaterdag", "zondag", "tomorrow", "next", "end", "friday", "monday", "weekend",
+];
+
+/// Woorden na "N-M" of "N/M" (zonder jaar) die zeggen dat het om een aantal of een deel gaat, niet om een datum.
+const EENHEDEN: [&str; 30] = [
+    "dag", "dagen", "werkdag", "werkdagen", "week", "weken", "maand", "maanden", "jaar", "jaren", "uur", "uren", "minuten", "%",
+    "procent", "stuks", "stuk", "euro", "€", "keer", "van", "days", "weeks", "months", "hours", "percent", "pieces", "times", "of",
+    "items",
 ];
 
 fn laatste_dag(jaar: i32, m: u32) -> Option<chrono::NaiveDate> {
@@ -334,6 +355,10 @@ fn lees_datum(w: &[&str], mut i: usize, vandaag: chrono::NaiveDate) -> Option<Ei
             None => Einddatum::Twijfel,
         });
     }
+    // Een bedrag of percentage ("tot €10", "korting tot 10-20%") is nooit een datum.
+    if eerste.contains(['%', '€', '$']) {
+        return None;
+    }
     // Cijfers: 2026-12-31, 31-12-2026, 31/12/2026, 31-12, 31/12.
     if eerste.contains(['-', '/']) {
         let delen: Vec<&str> = eerste.split(['-', '/']).collect();
@@ -341,6 +366,8 @@ fn lees_datum(w: &[&str], mut i: usize, vandaag: chrono::NaiveDate) -> Option<Ei
         return Some(match (delen.len(), n.as_slice()) {
             (3, [Some(j), Some(m), Some(d)]) if delen[0].len() == 4 => maak_datum(Some(*j as i32), *m, *d, vandaag),
             (3, [Some(d), Some(m), Some(j)]) if delen[2].len() == 4 => maak_datum(Some(*j as i32), *m, *d, vandaag),
+            // Review B551: "tot 2-3 dagen", "tot 1/2 van de voorraad", "tot 10-20 %": een aantal of een deel, geen datum.
+            (2, _) if w.get(i + 1).is_some_and(|x| EENHEDEN.contains(x)) => return None,
             (2, [Some(d), Some(m)]) => maak_datum(None, *m, *d, vandaag),
             _ => Einddatum::Twijfel,
         });
@@ -356,7 +383,8 @@ pub fn lees_einddatum(text: &str, vandaag: chrono::NaiveDate) -> Einddatum {
     let lower = text.to_lowercase();
     let woorden: Vec<&str> = lower
         .split_whitespace()
-        .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric() && c != '-' && c != '/').trim_matches(['-', '/']))
+        // '%', '€' en '$' blijven staan: "10-20%" is een percentage, geen datum.
+        .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric() && !"-/%€$".contains(c)).trim_matches(['-', '/']))
         .filter(|w| !w.is_empty())
         .collect();
     let mut gevonden: Option<chrono::NaiveDate> = None;
@@ -1181,13 +1209,17 @@ pub fn save_connector_preference(
         .map_err(err)?;
     if let Some((id, was_approved)) = existing {
         let next_approved = was_approved || approved;
+        // Review B551: was deze voorkeur verlopen, dan zegt de gebruiker hem nu opnieuw. "Bijgewerkt" terwijl hij niet meer
+        // gebruikt wordt, zou niet kloppen: de verlopen einddatum gaat eraf (verlengd zonder einddatum), en dat staat in het logboek.
+        let was_verlopen = get(conn, id)?.verlopen;
         conn.execute(
-            "UPDATE agent_memories SET content = ?1, approved = ?2, updated_at = ?3 WHERE id = ?4",
-            params![clean_content, next_approved, now(), id],
+            "UPDATE agent_memories SET content = ?1, approved = ?2, updated_at = ?3, geldig_tot = CASE WHEN ?5 THEN NULL ELSE geldig_tot END WHERE id = ?4",
+            params![clean_content, next_approved, now(), id, was_verlopen],
         )
         .map_err(err)?;
         let m = get(conn, id)?;
-        append_log(paths, by, "Koppelingsvoorkeur bijgewerkt", &format!("{project}: {}", m.title))?;
+        let extra = if was_verlopen { " (was verlopen; einddatum verwijderd, geldt weer)" } else { "" };
+        append_log(paths, by, "Koppelingsvoorkeur bijgewerkt", &format!("{project}: {}{extra}", m.title))?;
         return Ok(m);
     }
     insert(conn, paths, &nm, approved, by)
@@ -1374,6 +1406,58 @@ mod tests {
         ] {
             assert_eq!(lees_einddatum(t, v), Einddatum::Twijfel, "{t}");
         }
+    }
+
+    /// Review B551: "N-M" of "N/M" zonder jaar met een eenheid erachter, of een percentage/bedrag, is geen datum.
+    #[test]
+    fn aantallen_delen_en_percentages_zijn_geen_einddatum() {
+        let v = dag("2026-12-16");
+        for t in [
+            "onthoud dat levering duurt tot 2-3 dagen",
+            "onthoud dat levering duurt tot 2-3 werkdagen",
+            "onthoud dat we verkopen tot 1/2 van de voorraad",
+            "onthoud dat de korting loopt tot 10-20%",
+            "onthoud dat de korting loopt tot 10-20 procent",
+            "onthoud dat we kortingen geven tot €10",
+            "onthoud dat de bezorging tot 3-4 weken duurt",
+        ] {
+            assert_eq!(lees_einddatum(t, v), Einddatum::Geen, "{t}");
+        }
+        // Zonder eenheid blijft het een datum.
+        assert_eq!(lees_einddatum("onthoud dat het magazijn dicht is tot 3/1", v), Einddatum::Datum(dag("2027-01-03")));
+        assert_eq!(lees_einddatum("onthoud dat de actie loopt tot 2-3.", v), Einddatum::Datum(dag("2027-03-02")));
+    }
+
+    /// Review B551: de einddatum staat altijd als JJJJ-MM-DD met voorloopnullen in de database (die vergelijkt als tekst).
+    #[test]
+    fn einddatum_zonder_voorloopnullen_wordt_geweigerd() {
+        let (_d, p, conn) = setup();
+        for fout in ["2099-1-5", "2099-01-5", "2099-02-31", "99-01-05"] {
+            let e = add(&conn, &p, &NewMemory { geldig_tot: Some(fout.into()), ..mem(None, "feit", "X", "Iets") }).unwrap_err();
+            assert!(e.contains("JJJJ-MM-DD"), "{fout}: {e}");
+        }
+        assert!(add(&conn, &p, &NewMemory { geldig_tot: Some("2099-01-05".into()), ..mem(None, "feit", "X", "Iets") }).is_ok());
+    }
+
+    /// Review B551: een verlopen koppelingsvoorkeur opnieuw opslaan zegt niet "bijgewerkt" terwijl hij niet meer gebruikt wordt:
+    /// de verlopen einddatum gaat eraf (de voorkeur geldt weer), en dat staat in het logboek.
+    #[test]
+    fn verlopen_koppelingsvoorkeur_opnieuw_opslaan_geldt_weer() {
+        let (_d, p, conn) = setup();
+        let m = save_connector_preference(&conn, &p, "Shopify", "Verzending", "Altijd gratis verzending vanaf €50", true, "gebruiker").unwrap();
+        let gisteren = (chrono::Local::now().date_naive() - chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
+        conn.execute("UPDATE agent_memories SET geldig_tot = ?1 WHERE id = ?2", params![gisteren, m.id]).unwrap();
+        assert!(connector_preferences_context(&conn, "shopify").unwrap().is_empty(), "verlopen = niet gebruikt");
+        let m = save_connector_preference(&conn, &p, "Shopify", "Verzending", "Altijd gratis verzending vanaf €60", true, "gebruiker").unwrap();
+        assert_eq!((m.verlopen, m.geldig_tot.as_deref()), (false, None));
+        assert!(connector_preferences_context(&conn, "shopify").unwrap().contains("vanaf €60"));
+        assert!(read_log(&p, 1).unwrap()[0].detail.contains("was verlopen; einddatum verwijderd"));
+        // Een voorkeur met een einddatum in de toekomst houdt die gewoon.
+        let morgen = (chrono::Local::now().date_naive() + chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
+        conn.execute("UPDATE agent_memories SET geldig_tot = ?1 WHERE id = ?2", params![morgen, m.id]).unwrap();
+        let m = save_connector_preference(&conn, &p, "Shopify", "Verzending", "Altijd gratis verzending vanaf €70", true, "gebruiker").unwrap();
+        assert_eq!(m.geldig_tot.as_deref(), Some(morgen.as_str()));
+        assert!(!read_log(&p, 1).unwrap()[0].detail.contains("was verlopen"));
     }
 
     /// Fase C: seintje vóór geheugenvoorstellen vervallen (5 dagen vooraf), niet bij 0 en niet voor goedgekeurde kennis.

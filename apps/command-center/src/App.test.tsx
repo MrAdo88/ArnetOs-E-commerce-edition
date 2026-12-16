@@ -6306,6 +6306,65 @@ describe("ARIA's wensen ronde 3, fase C", () => {
     expect([v.status, v.reject_reason ?? null]).toEqual(["afgewezen", null]);
   }, 20000);
 
+  it("toegang tot de computer: in de sessiekolom en de chat direct afwijzen, zonder redenkeuze (review B551)", async () => {
+    const titel = "Toegang tot map /home/demo/Documenten: alleen lezen";
+    // Sessiekolom.
+    sessionStorage.setItem("arnet.hub", "1");
+    try {
+      const backend = createMockBackend("e-commerce", { accessRequest: { path: "/home/demo/Documenten", schrijven: false } });
+      render(<App backend={backend} />);
+      await screen.findByText("Systeemstatus");
+      const menu = mainMenu();
+      fireEvent.click(within(menu).getAllByRole("button", { name: /^ARIA/ })[0]);
+      fireEvent.click(within(menu).getAllByRole("button", { name: /^Gesprekken/ }).at(-1)!);
+      const panel = within(await screen.findByRole("complementary", { name: "Activiteit in deze sessie" }));
+      fireEvent.click(await panel.findByRole("button", { name: `Direct afwijzen: ${titel}` }));
+      expect(panel.queryByRole("group", { name: "Waarom wijs je dit af? (optioneel)" })).toBeNull();
+      await waitFor(async () => expect((await backend.listApprovals(null, 200)).find((a) => a.title === titel)!.status).toBe("afgewezen"));
+      expect((await backend.listApprovals(null, 200)).find((a) => a.title === titel)!.reject_reason ?? null).toBeNull();
+    } finally {
+      sessionStorage.removeItem("arnet.hub");
+      cleanup();
+    }
+    // Chat.
+    const backend = createMockBackend("e-commerce", { accessRequest: { path: "/home/demo/Documenten", schrijven: false } });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const rail = within(screen.getByRole("region", { name: "Werkplek met ARIA" }));
+    const input = rail.getByLabelText(/Bericht aan ARIA/);
+    fireEvent.change(input, { target: { value: "toon mijn goedkeuringen" } });
+    fireEvent.submit(input.closest("form")!);
+    fireEvent.click(await rail.findByRole("button", { name: `In chat afwijzen: ${titel}` }));
+    expect(rail.queryByRole("group", { name: "Waarom wijs je dit af? (optioneel)" })).toBeNull();
+    expect(await rail.findByText(`Afgewezen: ${titel}`)).toBeTruthy();
+    expect((await backend.listApprovals(null, 200)).find((a) => a.title === titel)!.status).toBe("afgewezen");
+  }, 30000);
+
+  it("demo volgt de kern: aantallen en percentages zijn geen einddatum, datum altijd JJJJ-MM-DD, verlopen voorkeur geldt weer", async () => {
+    const { leesEinddatum, isDag } = await import("./lib/einddatum");
+    const v = "2026-12-16";
+    for (const t of ["onthoud dat levering duurt tot 2-3 dagen", "onthoud dat we verkopen tot 1/2 van de voorraad", "onthoud dat de korting loopt tot 10-20%", "onthoud dat we kortingen geven tot €10"])
+      expect(leesEinddatum(t, v), t).toEqual({ soort: "geen" });
+    expect(leesEinddatum("onthoud dat het magazijn dicht is tot 3/1", v)).toEqual({ soort: "datum", dag: "2027-01-03" });
+    expect([isDag("2099-01-05"), isDag("2099-1-5"), isDag("2099-02-31")]).toEqual([true, false, false]);
+    const backend = createMockBackend();
+    await expect(backend.memoryAdd({ agent_id: null, kind: "feit", project: "", title: "X", content: "Iets", source: "", geldig_tot: "2099-1-5" })).rejects.toMatch(/JJJJ-MM-DD/);
+    // Een verlopen koppelingsvoorkeur opnieuw opslaan: de einddatum gaat eraf en dat staat in het logboek.
+    const m = await backend.connectorPreferenceSave("Shopify", "Verzending", "Gratis vanaf €50");
+    const morgen = localDay(new Date(Date.now() + 86_400_000));
+    await backend.memoryUpdate(m.id, { agent_id: null, kind: "voorkeur", project: m.project, title: m.title, content: m.content, source: m.source, geldig_tot: morgen });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 3 * 86_400_000);
+    try {
+      expect((await backend.memoryList("ceo")).find((x) => x.id === m.id)!.verlopen).toBe(true);
+      const na = await backend.connectorPreferenceSave("Shopify", "Verzending", "Gratis vanaf €60");
+      expect([na.verlopen, na.geldig_tot ?? null]).toEqual([false, null]);
+      expect((await backend.readLog(1))[0].detail).toContain("was verlopen; einddatum verwijderd");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("einddatum bij een herinnering: datumveld in Geheugen, verlopen label en verlengen", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);

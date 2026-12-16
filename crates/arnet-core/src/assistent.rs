@@ -1257,7 +1257,7 @@ impl Lang {
         let m = d.month0() as usize;
         match self {
             Lang::Nl => format!("Geldig tot en met {} {} {}; daarna gebruik ik het niet meer. Verlengen of wissen kan bij Geheugen.", d.day(), NL[m], d.year()),
-            Lang::En => format!("Valid until {} {} {}; after that I won't use it anymore. You can extend or delete it under Memory.", EN[m], d.day(), d.year()),
+            Lang::En => format!("Valid through {} {} {}; after that I won't use it anymore. You can extend or delete it under Memory.", EN[m], d.day(), d.year()),
             Lang::Ar => format!("صالح حتى {}؛ بعد ذلك لن أستخدمه. يمكنك التمديد أو الحذف في الذاكرة.", d.format("%Y-%m-%d")),
         }
     }
@@ -1265,8 +1265,8 @@ impl Lang {
     fn until_unsure(self) -> &'static str {
         match self {
             Lang::Nl => "Een einddatum heb ik niet gezet: ik wist niet zeker welke dag je bedoelt. Zet die zelf bij Geheugen (Geldig tot), of zeg het met een datum, bijvoorbeeld \"tot 31 december\".",
-            Lang::En => "I didn't set an end date: I wasn't sure which day you meant. Set it yourself under Memory (Valid until), or say it with a date, for example \"until December 31\".",
-            Lang::Ar => "لم أضع تاريخ انتهاء: لم أكن متأكدًا من اليوم المقصود. اضبطه بنفسك في الذاكرة (صالح حتى)، أو اذكره بتاريخ، مثل \"حتى 31 ديسمبر\".",
+            Lang::En => "I didn't set an end date: I wasn't sure which day you meant. Set it yourself under Memory (Valid through), or say it with a date, for example \"until December 31\".",
+            Lang::Ar => "لم أضع تاريخ انتهاء: لم أكن متأكدًا من اليوم المقصود. اضبطه بنفسك في حقل التاريخ في الذاكرة (صالح حتى).",
         }
     }
     fn memory_proposed(self, items: &[String]) -> String {
@@ -5971,6 +5971,19 @@ mod tests {
         // Het hoort bij het brein-feit dat ARIA krijgt als het over haarzelf of ARNET gaat.
         let f = brein_feit(&conn, &Settings::default(), &ecom, "ceo", None);
         assert!(f.contains("Concepten klaarzetten als routine"), "{f}");
+        // B551 (review): een verlopen herinnering telt niet als goedgekeurd en in gebruik.
+        {
+            let (_d2, p2, c2) = setup();
+            let n = crate::geheugen::NewMemory { agent_id: None, kind: "feit".into(), project: String::new(), title: "Actie".into(), content: "De actie loopt".into(), source: "test".into(), checked_at: None, geldig_tot: None };
+            crate::geheugen::add(&c2, &p2, &n).unwrap();
+            let oud = crate::geheugen::add(&c2, &p2, &crate::geheugen::NewMemory { title: "Oude actie".into(), content: "De oude actie loopt".into(), ..n }).unwrap();
+            let voor = brein_feit(&c2, &Settings::default(), &ecom, "ceo", None);
+            assert!(voor.contains("2 goedgekeurde herinnering(en).") || voor.contains("2 goedgekeurde herinnering(en),"), "{voor}");
+            let gisteren = (chrono::Local::now().date_naive() - chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
+            c2.execute("UPDATE agent_memories SET geldig_tot = ?1 WHERE id = ?2", rusqlite::params![gisteren, oud.id]).unwrap();
+            let na = brein_feit(&c2, &Settings::default(), &ecom, "ceo", None);
+            assert!(na.contains("1 goedgekeurde herinnering(en) in gebruik (plus 1 verlopen"), "{na}");
+        }
         // ARIA leert van afwijzen: ze weet dat ze leert van afwijsredenen, en dat niets vanzelf wordt opgeslagen.
         assert!(f.contains("Leren van wat de gebruiker doet") && f.contains("Alleen de vaste redenen") && f.contains("pas gebruikt nadat de gebruiker het goedkeurt") && f.contains("demo-modus tellen niet mee"), "{f}");
         // ARIA kijkt concepten na: ze weet dat het kan, dat het standaard uit staat en dat goedkeuren bij de gebruiker blijft.

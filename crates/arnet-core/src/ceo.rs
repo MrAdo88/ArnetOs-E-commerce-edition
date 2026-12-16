@@ -326,7 +326,7 @@ fn facts(conn: &Connection, paths: &Paths, settings: &Settings) -> Result<Vec<St
         }
     }
     // Fase C (ronde 3): een seintje vóór geheugenvoorstellen vervallen. Alleen als er zijn; de briefing is al dagelijks.
-    if let Some(regel) = crate::geheugen::bijna_vervallen_regel(conn)? {
+    if let Ok(Some(regel)) = crate::geheugen::bijna_vervallen_regel(conn) {
         lines.push(regel);
     }
     Ok(lines)
@@ -535,6 +535,12 @@ mod tests {
         let ai = Settings { ollama_url: url, ai_model: "llama3.2:3b".into(), ..Settings::default() };
         let b = refresh_briefing(&conn, &p, &ai, &Endpoints::default()).unwrap();
         assert_eq!(b.text, "Alles loopt.\n2 geheugenvoorstellen vervallen binnen 5 dagen; zeg 'loop de geheugenvoorstellen door'.");
+        // Noemt de AI het seintje al letterlijk, dan komt de regel er niet nog eens bij.
+        let zelf = "Let op: 2 geheugenvoorstellen vervallen binnen 5 dagen; zeg 'loop de geheugenvoorstellen door'.";
+        let (url, _h) = crate::ai::tests::serve(vec![("200 OK", serde_json::json!({"response": zelf}).to_string())]);
+        let ai = Settings { ollama_url: url, ai_model: "llama3.2:3b".into(), ..Settings::default() };
+        let b = refresh_briefing(&conn, &p, &ai, &Endpoints::default()).unwrap();
+        assert_eq!(b.text, zelf, "niet dubbel");
         // Goedgekeurd = geen voorstel meer: dan telt het niet.
         let ids: Vec<i64> = crate::geheugen::voorstellen(&conn).unwrap().iter().filter(|m| m.title.starts_with("Oud")).map(|m| m.id).collect();
         for id in ids {

@@ -8,6 +8,7 @@ import { SessieKaart, contextUitSessie, sessieUitContext } from "./SessieKaart";
 import { aboutSourceCode, onlySourceActions, allowAndLaunch, ariaAnnounce, ariaRecordText, ariaSummary, confirmAction, contextFrom, mergeContext, openFoundFile, openWithProgram, parseAccessCommand, parseAriaCommand, shortcutProgram, unrunnableMessage, resumeIndex, runAriaSteps, undoCodeEdit, undoMove, websiteLabel, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
 import type { AriaItem, RejectReason } from "../lib/types";
 import { MemoryProposalNotice, RejectReasonPicker } from "./RejectReasonPicker";
+import { isComputerRequest } from "../lib/computerVraag";
 import { parseN8nDraftRequest } from "../lib/n8nDraft";
 import { PAGES } from "../lib/navigatie";
 import { useT } from "../i18n";
@@ -1461,7 +1462,17 @@ export function Chat({
                                   type="button"
                                   className="btn ghost small"
                                   aria-label={`In chat afwijzen: ${ap.title}`}
-                                  onClick={() => setChatRejecting(aKey)}
+                                  onClick={async () => {
+                                    // Toegang tot de computer: geen redenkeuze (toon of lengte passen daar niet), direct afwijzen.
+                                    if (!isComputerRequest(ap)) return setChatRejecting(aKey);
+                                    try {
+                                      await backend.decideApproval(ap.id, false);
+                                      onChange();
+                                      noteResult(aKey, `Afgewezen: ${ap.title}`, a.id);
+                                    } catch (e) {
+                                      noteResult(aKey, errorText(e), a.id);
+                                    }
+                                  }}
                                 >
                                   Afwijzen
                                 </button>

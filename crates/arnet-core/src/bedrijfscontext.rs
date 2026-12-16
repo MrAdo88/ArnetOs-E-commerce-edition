@@ -462,6 +462,20 @@ mod tests {
         assert!(!t.contains("Verzonnen doel") && !t.contains("Elke week een post") && !t.contains("Amazon"), "{t}");
     }
 
+    /// B551 (review): een winkeldoel met een einddatum die voorbij is, telt niet meer mee.
+    #[test]
+    fn verlopen_winkeldoel_telt_niet() {
+        let (_d, p, conn) = setup();
+        goal(&conn, &p, "Winkel", "Marge minstens 30%");
+        let morgen = (chrono::Local::now().date_naive() + chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
+        let actie = geheugen::add(&conn, &p, &NewMemory { agent_id: None, kind: "voorkeur".into(), project: "Winkel".into(), title: "Kerstactie gratis verzending".into(), content: "Kerstactie gratis verzending".into(), source: String::new(), checked_at: None, geldig_tot: Some(morgen) }).unwrap();
+        let titels = |conn: &Connection| context(conn, &Settings::default()).unwrap().goals.iter().map(|g| g.title.clone()).collect::<Vec<_>>();
+        assert_eq!(titels(&conn), vec!["Marge minstens 30%", "Kerstactie gratis verzending"], "vóór de einddatum telt het doel");
+        let gisteren = (chrono::Local::now().date_naive() - chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
+        conn.execute("UPDATE agent_memories SET geldig_tot = ?1 WHERE id = ?2", params![gisteren, actie.id]).unwrap();
+        assert_eq!(titels(&conn), vec!["Marge minstens 30%"], "na de einddatum niet meer");
+    }
+
     #[test]
     fn venster_onbetaald_lege_sku_en_routine() {
         let (_d, p, conn) = setup();

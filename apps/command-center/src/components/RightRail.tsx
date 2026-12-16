@@ -8,6 +8,7 @@ import { formatCents, formatDateTime } from "../lib/format";
 import type { Agent, Approval, RejectReason, WorkItem } from "../lib/types";
 import { useT } from "../i18n";
 import { MemoryProposalNotice, RejectReasonPicker } from "./RejectReasonPicker";
+import { isComputerRequest } from "../lib/computerVraag";
 import { AgentAvatar, agentState, currentWork, workProgress, type AgentState } from "./AgentAvatar";
 import { Chat } from "./Chat";
 import { VoicePanel } from "./VoicePanel";
@@ -130,24 +131,7 @@ function LookPopover({ onClose }: { onClose: () => void }) {
   );
 }
 
-/**
- * Aanvragen voor computertoegang in het gesprek (B264): vraagt een agent toegang tot een map, of wil hij
- * een bestand wijzigen of een programma draaien, dan staat de vraag hier, met wat het betekent, en beslist
- * de gebruiker met één tik. Niets gebeurt vóór die tik; afwijzen laat alles zoals het was.
- */
-export function isComputerRequest(a: Approval): boolean {
-  if (a.status !== "wacht") return false;
-  // B272: ook meekijken naar een venster en bedienen met muis en toetsenbord horen in het gesprek.
-  // B305: ook een programma openen en een website openen in de browser.
-  return (
-    a.title.startsWith("Toegang tot map ") ||
-    a.title.startsWith("Meekijken naar het venster van ") ||
-    a.title.includes(" bedienen met muis en toetsenbord (") ||
-    a.title.startsWith("Programma openen: ") ||
-    a.title.startsWith("Website openen in ") ||
-    / computer\.[a-z]+ /.test(a.detail)
-  );
-}
+export { isComputerRequest };
 
 function AccessRequests({ approvals, onDecided }: { approvals: Approval[]; onDecided: () => void }) {
   const { backend, navigate } = useApp();

@@ -54,7 +54,7 @@ import STARTSET from "../../../../crates/arnet-core/data/regels-startset.json";
 import { sttLang } from "./sttMotor";
 import { REJECT_NOTE_MAX, REJECT_PATTERN_REASONS, REJECT_REASONS, type RejectReason } from "./types";
 import { magToestaan } from "./nooitToestaan";
-import { bijnaVervallen, bijnaVervallenRegel, isVerlopen, leesEinddatum } from "./einddatum";
+import { bijnaVervallen, bijnaVervallenRegel, isDag, isVerlopen, leesEinddatum } from "./einddatum";
 import type { EigenModel, SessieStatus } from "./types";
 import type {
   AssistantTurn,
@@ -3493,7 +3493,7 @@ export function createMockBackend(
   /** Fase C: zelfde regel als `geheugen::check_einddatum` (JJJJ-MM-DD, niet vóór vandaag behalve de datum die er al stond). */
   const checkEinddatum = (nieuw: string | null | undefined, oud: string | null | undefined = null) => {
     if (!nieuw) return;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(nieuw)) throw "Geldig tot: geef de datum als JJJJ-MM-DD";
+    if (!isDag(nieuw)) throw "Geldig tot: geef de datum als JJJJ-MM-DD";
     if (nieuw < localDay() && nieuw !== oud) throw "Geldig tot: die datum ligt in het verleden. Kies vandaag of later, of laat het veld leeg";
   };
   /** Zoals de kern het teruggeeft: met `verlopen` (na de einddatum, lokale dag). */
@@ -6748,8 +6748,11 @@ Map: ${folder ?? "~"}
         existing.content = cleanContent;
         existing.approved = true;
         existing.updated_at = now();
-        append("Koppelingsvoorkeur bijgewerkt", `${project}: ${cleanTitle}`);
-        return { ...existing };
+        // Zelfde als de kern (B551): een verlopen voorkeur opnieuw opslaan haalt de einddatum weg, en dat staat in het logboek.
+        const wasVerlopen = isVerlopen(existing.geldig_tot);
+        if (wasVerlopen) existing.geldig_tot = null;
+        append("Koppelingsvoorkeur bijgewerkt", `${project}: ${cleanTitle}${wasVerlopen ? " (was verlopen; einddatum verwijderd, geldt weer)" : ""}`);
+        return memView(existing);
       }
       const ts = now();
       const m: Memory = { id: memories.length + 1, agent_id: null, kind: "voorkeur", project, title: cleanTitle, content: cleanContent, source: `voorkeur voor ${project}`, approved: true, created_by: "gebruiker", created_at: ts, updated_at: ts, checked_at: null };
@@ -11674,11 +11677,11 @@ Map: ${folder ?? "~"}
             const NL = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"];
             const EN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
             reply += en
-              ? ` Valid until ${EN[mnd - 1]} ${d} ${j}; after that I won't use it anymore. You can extend or delete it under Memory.`
+              ? ` Valid through ${EN[mnd - 1]} ${d} ${j}; after that I won't use it anymore. You can extend or delete it under Memory.`
               : ` Geldig tot en met ${d} ${NL[mnd - 1]} ${j}; daarna gebruik ik het niet meer. Verlengen of wissen kan bij Geheugen.`;
           } else if (einde.soort === "twijfel") {
             reply += en
-              ? `\n\nI didn't set an end date: I wasn't sure which day you meant. Set it yourself under Memory (Valid until), or say it with a date, for example "until December 31".`
+              ? `\n\nI didn't set an end date: I wasn't sure which day you meant. Set it yourself under Memory (Valid through), or say it with a date, for example "until December 31".`
               : `\n\nEen einddatum heb ik niet gezet: ik wist niet zeker welke dag je bedoelt. Zet die zelf bij Geheugen (Geldig tot), of zeg het met een datum, bijvoorbeeld "tot 31 december".`;
           }
         } catch (e) {

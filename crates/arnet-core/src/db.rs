@@ -2643,6 +2643,23 @@ mod tests {
         let geldig_kolom: i64 = conn.query_row("SELECT COUNT(*) FROM pragma_table_info('agent_memories') WHERE name = 'geldig_tot'", [], |r| r.get(0)).unwrap();
         let met_einddatum: i64 = conn.query_row("SELECT COUNT(*) FROM agent_memories WHERE geldig_tot IS NOT NULL", [], |r| r.get(0)).unwrap();
         assert_eq!((geldig_kolom, met_einddatum), (1, 0), "V91: einddatum bij herinneringen");
+        // V90 → V91 met een herinnering erin (B551): een database van versie 90 (zonder de kolom) met een goedgekeurde
+        // herinnering; na de upgrade staat die er nog, zonder einddatum.
+        let v90 = open_in_memory().unwrap();
+        v90.execute(
+            "INSERT INTO agent_memories (agent_id, kind, title, content, source, approved, created_by, created_at, updated_at) \
+             VALUES (NULL, 'feit', 'Oude herinnering', 'De winkel heet Zonnig', 'gebruiker', 1, 'gebruiker', '2026-10-20T10:00:00', '2026-10-20T10:00:00')",
+            [],
+        )
+        .unwrap();
+        v90.execute_batch("ALTER TABLE agent_memories DROP COLUMN geldig_tot; PRAGMA user_version = 90;").unwrap();
+        let kolom = |c: &Connection| c.query_row("SELECT COUNT(*) FROM pragma_table_info('agent_memories') WHERE name = 'geldig_tot'", [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(kolom(&v90), 0, "echt een versie-90-database");
+        migrate(&v90).unwrap();
+        let (inhoud, tot, versie): (String, Option<String>, i64) = v90
+            .query_row("SELECT content, geldig_tot, (SELECT user_version FROM pragma_user_version) FROM agent_memories WHERE title = 'Oude herinnering'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap();
+        assert_eq!((inhoud.as_str(), tot, versie, kolom(&v90)), ("De winkel heet Zonnig", None, LATEST, 1), "V91: oude herinnering blijft, zonder einddatum");
         // V86 (fase A): bestaande testgevallen blijven antwoordgevallen.
         let mode_col: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('eval_cases') WHERE name = 'mode')", [], |r| r.get(0)).unwrap();
         assert!(mode_col, "eval_cases.mode ontbreekt na de upgrade");

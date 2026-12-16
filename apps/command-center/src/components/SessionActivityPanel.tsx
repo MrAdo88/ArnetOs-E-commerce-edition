@@ -47,6 +47,7 @@ import { WorkProgress } from "./WorkProgress";
 import { BrowserDownloads } from "./BrowserDownloads";
 import { ChatLink } from "./ChatLink";
 import { MemoryProposalNotice, RejectReasonPicker } from "./RejectReasonPicker";
+import { isComputerRequest } from "../lib/computerVraag";
 import { useT } from "../i18n";
 
 type PanelTab = "live" | "resultaten" | "context";
@@ -441,7 +442,8 @@ export function SessionActivityPanel({ view, agentId, agentLabel, onRefreshSessi
                         className="btn ghost small"
                         disabled={busyApproval === a.id}
                         aria-label={`Direct afwijzen: ${a.title}`}
-                        onClick={() => setRejecting(a.id)}
+                        // Toegang tot de computer: geen redenkeuze (toon of lengte passen daar niet), direct afwijzen.
+                        onClick={() => (isComputerRequest(a) ? void decide(a, false) : setRejecting(a.id))}
                       >
                         <X size={13} aria-hidden /> Afwijzen
                       </button>
