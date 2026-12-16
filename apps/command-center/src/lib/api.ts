@@ -344,6 +344,8 @@ import type {
   AgentWijziging,
   AgentWijzigingUitkomst,
   ShopifyRechtOpdracht,
+  Inlog,
+  NieuweInlog,
 } from "./types";
 
 export * from "./rules";
@@ -845,6 +847,10 @@ export interface Backend {
   ariaAgentWijzigen(agent: string, change: AgentWijziging, confirmed: boolean): Promise<AgentWijzigingUitkomst>;
   /** B517 stap 3: opdracht om ontbrekende Shopify-rechten aan te zetten (maakt nog geen werk). */
   ariaShopifyRechtOpdracht(rechten: string[]): Promise<ShopifyRechtOpdracht>;
+  /** B545: logins waarmee ARIA zelf inlogt. Geheimen gaan alleen de sleutelkluis in en komen nooit terug. */
+  inlogLijst(): Promise<Inlog[]>;
+  inlogOpslaan(inlog: NieuweInlog): Promise<Inlog>;
+  inlogVerwijderen(id: string): Promise<void>;
   /** Eén model voor alle agents: iedereen volgt de AI uit Instellingen. Eigen keuzes blijven, tenzij replaceOverrides. */
   agentsUseDefaultModel(replaceOverrides: boolean): Promise<AgentBulkResult>;
   /** Agents met een AI die niet gekoppeld is, met het voorstel waar ze naartoe kunnen. Verandert niets. */
@@ -1647,6 +1653,9 @@ export const tauriBackend: Backend = {
   agentApplyPreset: (agentId, preset) => invoke("agent_apply_preset", { agentId, preset }),
   ariaAgentWijzigen: (agent, change, confirmed) => invoke("aria_agent_wijzigen", { agent, change, confirmed }),
   ariaShopifyRechtOpdracht: (rechten) => invoke("aria_shopify_recht_opdracht", { rechten }),
+  inlogLijst: () => invoke("inlog_lijst"),
+  inlogOpslaan: (inlog) => invoke("inlog_opslaan", { inlog }),
+  inlogVerwijderen: (id) => invoke("inlog_verwijderen", { id }),
   agentsUseDefaultModel: (replaceOverrides) => invoke("agents_use_default_model", { replaceOverrides }),
   agentsInvalidModels: () => invoke("agents_invalid_models"),
   agentsRepairModels: () => invoke("agents_repair_models"),

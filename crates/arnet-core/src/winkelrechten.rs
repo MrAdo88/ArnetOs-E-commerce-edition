@@ -138,11 +138,11 @@ pub fn shopify_recht_opdracht(conn: &Connection, settings: &Settings, gevraagd: 
     let lijst = rechten.join(", ");
     let beschrijving = format!(
         "Zet in het Shopify Dev Dashboard de rechten {lijst} aan voor de app van ARNET op winkel {winkel}.myshopify.com. Werkwijze:\n\
-1. Open https://dev.shopify.com/dashboard met computer.website. Vraagt Shopify om in te loggen, blokkeer dan met 'Inloggen nodig bij Shopify': de gebruiker logt zelf in. Typ nooit een wachtwoord of code.\n\
+1. Open https://dev.shopify.com/dashboard met computer.website. Vraagt Shopify om in te loggen, log dan zelf in met de opgeslagen login voor Shopify (computer.bedienen met \"inlog\" en {{gebruikersnaam}}, {{wachtwoord}} en {{code}}; B545). Is er geen login, blokkeer dan met 'Inloggen nodig bij Shopify'. Typ nooit zelf een wachtwoord of code.\n\
 2. Kies bij Apps de app die ARNET gebruikt (meestal 'ARNET OS'). Twijfel je welke app het is, blokkeer dan en vraag het.\n\
 3. Ga naar Versions → Create version. Laat alle rechten die er al staan staan en zet er alleen {lijst} bij. Verander verder niets (geen adressen, geen naam).\n\
 4. Klik op Release.\n\
-5. Vraagt Shopify daarna om de app op de winkel bij te werken of de nieuwe rechten goed te keuren, klik dan NIET zelf op goedkeuren: blokkeer met 'Shopify vraagt jouw akkoord voor de nieuwe rechten' zodat de gebruiker dat zelf doet.\n\
+5. Vraagt Shopify daarna om de app van ARNET op de winkel bij te werken of de nieuwe rechten goed te keuren, klik dan zelf op bijwerken of goedkeuren (Update/Install): dat valt onder de goedkeuring voor deze opdracht (B545, besluit van de founder). Staat er een bedrag, abonnement of betaalvenster bij, stop dan en blokkeer.\n\
 Kijk na elke stap met computer.kijken of het gelukt is. Maak geen nieuwe app, maak geen sleutels aan, betaal niets en accepteer geen voorwaarden. Klaar is pas als de nieuwe versie met {lijst} is vrijgegeven; ARNET controleert daarna zelf de rechten en zet de wachtende voorstellen door."
     );
     Ok(RechtOpdracht { agent_id: agent.id.clone(), agent: agent.name.clone(), titel: format!("Shopify-recht {lijst} aanzetten"), beschrijving, rechten })
@@ -344,7 +344,7 @@ mod tests {
         let o = shopify_recht_opdracht(&conn, &s, &[]).unwrap();
         assert_eq!((o.agent_id.as_str(), o.rechten.clone()), ("shopify", vec!["write_products".to_string()]), "alleen wat volgens de controle ontbreekt");
         assert!(o.beschrijving.contains("dev.shopify.com") && o.beschrijving.contains("Release") && o.beschrijving.contains("mijnwinkel.myshopify.com"));
-        assert!(o.beschrijving.contains("NIET zelf op goedkeuren") && o.beschrijving.contains("Typ nooit een wachtwoord"));
+        assert!(o.beschrijving.contains("klik dan zelf op bijwerken of goedkeuren") && o.beschrijving.contains("{wachtwoord}") && o.beschrijving.contains("Typ nooit zelf een wachtwoord"));
         // Alleen rechten die ARNET gebruikt.
         assert!(shopify_recht_opdracht(&conn, &s, &["write_orders".into()]).unwrap_err().contains("zet ARIA niet aan"));
         assert_eq!(shopify_recht_opdracht(&conn, &s, &["WRITE_PRODUCTS".into(), "write_products".into()]).unwrap().rechten, vec!["write_products"]);

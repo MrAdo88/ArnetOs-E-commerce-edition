@@ -1,4 +1,5 @@
 import { VoiceLibrary } from "../components/VoiceLibrary";
+import { InloggegevensCard } from "../components/Inloggegevens";
 import { OllamaSetup } from "./AiConnect";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { trackDownload } from "../lib/downloads";
@@ -2993,6 +2994,7 @@ export function SettingsPage() {
       </Sec>
       <Sec id="computer">
         <ComputerAccessCard />
+        <InloggegevensCard />
         <AriaCapabilitiesCard />
         <AriaHistoryCard />
       </Sec>

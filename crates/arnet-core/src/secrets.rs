@@ -174,6 +174,54 @@ fn entry(name: &str) -> Result<keyring::Entry, String> {
     keyring::Entry::new(&service(name), name).map_err(|e| format!("Keyring niet beschikbaar: {e}"))
 }
 
+/// B545: wachtwoord of authenticatorsleutel van een opgeslagen login (`inloggegevens`). Alleen namen van de vorm
+/// `inlog_<id>_wachtwoord` of `inlog_<id>_code`; de waarde gaat nooit terug naar de interface.
+fn inlog_entry(name: &str) -> Result<keyring::Entry, String> {
+    let id = name.strip_prefix("inlog_").and_then(|r| r.strip_suffix("_wachtwoord").or_else(|| r.strip_suffix("_code")));
+    if !id.is_some_and(|id| !id.is_empty() && id.len() <= 40 && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')) {
+        return Err(format!("Onbekende sleutelnaam: {name}"));
+    }
+    keyring::Entry::new(&service(name), name).map_err(|e| format!("Keyring niet beschikbaar: {e}"))
+}
+
+pub fn set_inlog(name: &str, value: &str) -> Result<(), String> {
+    if value.is_empty() || value.chars().count() > 1024 || value.chars().any(char::is_control) {
+        return Err("Dit kan niet worden opgeslagen (leeg, te lang of met stuurtekens)".into());
+    }
+    let (entry, value) = (inlog_entry(name)?, value.to_string());
+    WATCH.run(WRITE_LIMIT, move || {
+        ensure_default_collection()?;
+        entry.set_password(&value).map_err(|e| format!("Opslaan in de keyring is mislukt: {e}"))
+    })
+}
+
+pub fn get_inlog(name: &str) -> Result<Option<String>, String> {
+    let entry = inlog_entry(name)?;
+    WATCH.run(READ_LIMIT, move || {
+        if !default_collection_exists()? {
+            return Ok(None);
+        }
+        match entry.get_password() {
+            Ok(v) => Ok(Some(v)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(e) => Err(read_failed(&e.to_string())),
+        }
+    })
+}
+
+pub fn delete_inlog(name: &str) -> Result<(), String> {
+    let entry = inlog_entry(name)?;
+    WATCH.run(WRITE_LIMIT, move || {
+        if !default_collection_exists()? {
+            return Ok(());
+        }
+        match entry.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(e) => Err(format!("Verwijderen uit de keyring is mislukt: {e}")),
+        }
+    })
+}
+
 /// Hoe lang een aanroep op de sleutelkluis mag wachten. Lezen gebeurt ook in de agentdienst
 /// (iedere tik); die mag nooit eindeloos blijven hangen. Opslaan en verwijderen doet de
 /// gebruiker zelf en mag langer duren: het systeem kan dan om het kluiswachtwoord vragen.
