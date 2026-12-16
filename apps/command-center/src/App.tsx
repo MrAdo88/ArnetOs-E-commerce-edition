@@ -37,6 +37,7 @@ import { MyTeam } from "./pages/MyTeam";
 import { I18nProvider, dirOf, translate, hasKey } from "./i18n";
 import { Apps } from "./pages/Apps";
 import { SoftwareRegister } from "./pages/SoftwareRegister";
+import { GitHub } from "./pages/GitHub";
 import { Commander } from "./pages/Commander";
 import { Connectors } from "./pages/Connectors";
 import { ServerPack } from "./pages/ServerPack";
@@ -586,6 +587,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
             {page === "voice" && <VoiceStudio />}
             {page === "apps" && <Apps />}
             {page === "software" && <SoftwareRegister />}
+            {page === "github" && <GitHub />}
             {page === "commander" && <Commander />}
             {page === "connectors" && <Connectors />}
             {page === "serverpack" && <ServerPack />}

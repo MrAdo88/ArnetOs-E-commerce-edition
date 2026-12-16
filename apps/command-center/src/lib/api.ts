@@ -60,6 +60,8 @@ import type {
   VoiceLibraryOverview,
   DesignPreview,
   SoftwareRegistry,
+  GithubRepo,
+  GithubKaart,
   PastConversationHit,
   SessieGeheugen,
   SessieStatus,
@@ -676,6 +678,10 @@ export interface Backend {
   liveShell(limit: number): Promise<ShellLine[]>;
   /** Softwareregister (B161): alles wat ARNET kent, met de echte stand. Alleen lezen. */
   softwareRegistry(): Promise<SoftwareRegistry>;
+  /** GitHub-software (B550, fase 1): openbare repositories zoeken. Alleen lezen. */
+  githubZoeken(query: string, taal: string): Promise<GithubRepo[]>;
+  /** GitHub-software (B550, fase 1): beoordelingskaart voor deze computer. Installeert niets. */
+  githubKaart(repo: string): Promise<GithubKaart>;
   /** Universal Software Connector (B165): MCP-servers, tools en een recht per tool. */
   connectorsList(): Promise<ConnectorServer[]>;
   /** ARNET Server-pakket (B176): alleen op een knop van de gebruiker; installeren downloadt. */
@@ -1505,6 +1511,8 @@ export const tauriBackend: Backend = {
   skillActivate: (naam) => invoke("skill_activate", { naam }),
   liveShell: (limit) => invoke("live_shell", { limit }),
   softwareRegistry: () => invoke("software_registry"),
+  githubZoeken: (query, taal) => invoke("github_zoeken", { query, taal }),
+  githubKaart: (repo) => invoke("github_kaart", { repo }),
   connectorsList: () => invoke("connectors_list"),
   serverPackStatus: () => invoke("serverpakket_status"),
   serverPackStart: (id) => invoke("serverpakket_start", { id }),

@@ -59,6 +59,7 @@ export const en: Record<Key, string> = {
   "nav.tasks": "Tasks",
   "nav.apps": "Connections",
   "nav.software": "Software registry",
+  "nav.github": "GitHub",
   "nav.connectors": "Connectors",
   "nav.serverpack": "Server package",
   "nav.commander": "Task Commander",

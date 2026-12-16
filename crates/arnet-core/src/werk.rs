@@ -138,7 +138,7 @@ pub fn tool_profiles() -> Vec<ToolProfile> {
     TOOLS.iter().map(profile).collect()
 }
 
-pub const TOOLS: [Tool; 101] = [
+pub const TOOLS: [Tool; 102] = [
     Tool {
         id: "computer.software_zoeken",
         category: "bestanden",
@@ -518,6 +518,13 @@ pub const TOOLS: [Tool; 101] = [
         category: "web",
         op: "lezen",
         description: "Open issues en pull requests van een openbare GitHub-repository",
+        input: r#"{"repo": "eigenaar/naam"}"#,
+    },
+    Tool {
+        id: "github.kaart",
+        category: "web",
+        op: "lezen",
+        description: "Beoordelingskaart van GitHub-software (B550): maker, licentie, laatste release, het installatiebestand voor deze computer, controlesom en eerlijke waarschuwingen. Installeert niets",
         input: r#"{"repo": "eigenaar/naam"}"#,
     },
     Tool {
@@ -3518,6 +3525,7 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
         "github.lezen" => crate::github::file_text(&endpoints.github, text(input, "repo"), text(input, "pad")),
         "github.commits" => crate::github::commits_text(&endpoints.github, text(input, "repo"), input["aantal"].as_i64().unwrap_or(10)),
         "github.issues" => crate::github::issues_text(&endpoints.github, text(input, "repo")),
+        "github.kaart" => crate::github_software::kaart_hier(paths, &endpoints.github, text(input, "repo")).map(|k| crate::github_software::kaart_text(&k)),
         "github.vergelijken" => {
             let names: Vec<String> = input["repos"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
             crate::github::compare_text(&endpoints.github, &names, chrono::Utc::now())
@@ -5265,6 +5273,33 @@ mod tests {
     }
 
     #[test]
+    fn aria_beoordeelt_software_op_github_zonder_goedkeuring_en_zonder_installatie() {
+        let (_d, p, conn) = setup();
+        let repo = json!({"full_name": "acme/tool", "stargazers_count": 5000, "license": {"spdx_id": "MIT"}, "pushed_at": "2026-12-01T00:00:00Z", "html_url": "https://github.com/acme/tool", "owner": {"login": "acme", "type": "Organization"}});
+        let rel = json!([{"tag_name": "v3.0.0", "published_at": "2026-12-01T00:00:00Z", "assets": [
+            {"name": "tool-3.0.0-x64.msi", "size": 1000, "browser_download_url": "https://github.com/acme/tool/releases/download/v3.0.0/tool-3.0.0-x64.msi"},
+            {"name": "tool_3.0.0_amd64.deb", "size": 1000, "browser_download_url": "https://github.com/acme/tool/releases/download/v3.0.0/tool_3.0.0_amd64.deb"},
+            {"name": "tool-3.0.0-universal.dmg", "size": 1000, "browser_download_url": "https://github.com/acme/tool/releases/download/v3.0.0/tool-3.0.0-universal.dmg"},
+            // Ook arm64, zodat de test op elke computer een bestand voor "dit systeem" vindt.
+            {"name": "tool_3.0.0_arm64.deb", "size": 1000, "browser_download_url": "https://github.com/acme/tool/releases/download/v3.0.0/tool_3.0.0_arm64.deb"},
+            {"name": "tool-3.0.0-arm64.msi", "size": 1000, "browser_download_url": "https://github.com/acme/tool/releases/download/v3.0.0/tool-3.0.0-arm64.msi"}
+        ]}]);
+        let (url, seen) = crate::youtube::tests::server(vec![("200 OK", vec![], repo.to_string()), ("200 OK", vec![], rel.to_string())]);
+        let ep = Endpoints { github: url, ..Default::default() };
+        let item = create(&conn, &p, &work("eng_architect", "Is acme/tool veilig?", "")).unwrap();
+        let s = ai(vec![
+            json!({"actie": "gereedschap", "naam": "github.kaart", "invoer": {"repo": "acme/tool"}}),
+            json!({"actie": "klaar", "resultaat": "Kaart gemaakt", "bewijs": ["github.kaart"]}),
+        ]);
+        step(&conn, &p, &s, &ep).unwrap();
+        assert_eq!(get(&conn, item.id).unwrap().state, COMPLETED, "beoordelen is lezen: geen goedkeuring");
+        let out = steps(&conn, item.id).unwrap().into_iter().find(|s| s.tool.as_deref() == Some("github.kaart")).unwrap().output;
+        assert!(out.contains("Laatste release: v3.0.0") && out.contains("Systemen met een installatiebestand: Windows, macOS, Linux") && out.contains("Niet gecontroleerd"), "{out}");
+        assert!(out.contains("Geen controlesom"), "eerlijk: deze release geeft geen controlesom");
+        assert_eq!(seen.lock().unwrap().len(), 2, "alleen repository en releases gelezen, niets gedownload");
+    }
+
+    #[test]
     fn engineering_agent_zoekt_op_internet_en_downloadt_broncode_zonder_iets_uit_te_voeren() {
         let (d, p, conn) = setup();
         let base = d.path().join("Projecten");
@@ -5403,7 +5438,7 @@ mod tests {
         // De architect: eerst zoeken, dan voorstellen (een schrijvende vaardigheid wordt geweigerd), echt testen.
         // Activeren mag hij niet: daarvoor is "bestanden: uitvoeren" nodig.
         step(&conn, &p, &ai(vec![
-            json!({"actie": "gereedschap", "naam": "vaardigheid.zoeken", "invoer": {"wens": "projecten vergelijken op licentie"}}),
+            json!({"actie": "gereedschap", "naam": "vaardigheid.zoeken", "invoer": {"wens": "repositories zoeken en vergelijken op licentie"}}),
             json!({"actie": "gereedschap", "naam": "vaardigheid.voorstellen", "invoer": {"naam": "schrijver", "omschrijving": "x", "stappen": [{"naam": "kopie.schrijven", "invoer": {}}], "test": {"verwacht": "x"}}}),
             json!({"actie": "gereedschap", "naam": "vaardigheid.voorstellen", "invoer": skill}),
             json!({"actie": "gereedschap", "naam": "vaardigheid.testen", "invoer": {"naam": "repo_vergelijken"}}),

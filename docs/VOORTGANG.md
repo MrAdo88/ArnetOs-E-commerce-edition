@@ -18,6 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## GitHub-koppeling voor software, fase 1: zoeken en beoordelen (B550) (16-12)
+
+🔄 Fase 1 van 5 gebouwd op `claude/awesome-lamport-swe7dw`; fase 2 (downloaden en installeren) wacht op akkoord.
+- **Scherm GitHub** (menu Gereedschap): zoeken op naam of onderwerp; per resultaat sterren, licentie, laatste wijziging, gearchiveerd. "Bekijken" opent de beoordelingskaart: maker, licentie in gewone taal, laatste release, voor welke systemen, het bestand voor deze computer met grootte, controlesom, ondertekening en eerlijke waarschuwingen. Niets downloaden of installeren.
+- **ARIA:** nieuw gereedschap `github.kaart` naast het bestaande `github.zoeken`; de knop "Vraag ARIA om uitleg" op de kaart.
+- **Releases in de zoeklijst:** bewust niet per resultaat opgehaald (zonder GitHub-account 60 verzoeken per uur; 10 resultaten zou 10 extra verzoeken kosten); de kaart haalt ze op.
+- **Getest:** kerntests `github_software::tests` (bestandsherkenning, juiste bestand per systeem en processor, gezonde en riskante kaart, geen release, voorlopige versies/concepten, noodstop, limiet bereikt, geen internet), `werk::tests::aria_beoordeelt_software_op_github…` (ARIA, zonder goedkeuring, niets gedownload) en Vitest "GitHub-software, fase 1". **Echt bewijs:** kaart van de echte ARNET-repository via api.github.com (alleen lezen): koos `ARNET.Desktop_0.24.53_amd64.AppImage` met GitHub's eigen SHA-256. Andere openbare repo's kon de testomgeving niet bereiken (netwerk laat alleen de eigen repo's toe). **Niet getest:** op Windows en macOS (alleen Linux), en het scherm in de echte app.
+
 ## VoXtream3 als extra lokale stem (B530) (16-12)
 
 ✅ Op verzoek van de founder ("installeer voxtream3 in arnet os"). VoXtream3 (KTH, 80 talen, stem van een kort voorbeeld) staat in Voice Studio naast Piper en Supertonic 3, met een Nederlandse vrouwen- en mannenstem (voorbeelden uit FLEURS, CC BY 4.0, vaste revisie + SHA-256).

@@ -60,6 +60,7 @@ export const ar: Record<Key, string> = {
   "nav.tasks": "المهام",
   "nav.apps": "الربط بالخدمات",
   "nav.software": "سجل البرامج",
+  "nav.github": "GitHub",
   "nav.connectors": "الموصلات",
   "nav.serverpack": "حزمة الخادم",
   "nav.commander": "قائد المهام",

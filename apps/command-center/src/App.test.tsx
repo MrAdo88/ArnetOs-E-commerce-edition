@@ -5568,6 +5568,42 @@ describe("ARNET Server-pakket (B176)", () => {
   });
 });
 
+describe("GitHub-software, fase 1 (B550)", () => {
+  it("zoeken en beoordelen: kaart met keuze voor deze computer en eerlijke waarschuwingen; niets installeren", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByRole("navigation", { name: "Hoofdmenu" });
+    nav("GitHub");
+    const page = within(await screen.findByRole("region", { name: "GitHub" }));
+    expect(page.getByText(/hier wordt niets gedownload of geïnstalleerd/)).toBeTruthy();
+    fireEvent.change(page.getByRole("textbox", { name: "Zoeken op GitHub" }), { target: { value: "demo" } });
+    fireEvent.click(page.getByRole("button", { name: "Zoeken" }));
+    const results = within(await page.findByRole("list", { name: "Zoekresultaten" }));
+    expect(results.getAllByRole("listitem")).toHaveLength(3);
+    expect(results.getByText(/Gearchiveerd/)).toBeTruthy();
+    // Gezonde release: bestand voor deze computer, controlesom, geen waarschuwingen.
+    fireEvent.click(within(results.getByRole("listitem", { name: "demo-studio/fotobewerker" })).getByRole("button", { name: "Bekijken" }));
+    let kaart = within(await page.findByRole("region", { name: "Kaart demo-studio/fotobewerker" }));
+    expect(kaart.getByText(/fotobewerker-3.2.0.x86_64.AppImage/)).toBeTruthy();
+    expect(kaart.getByText(/GitHub bewaart een SHA-256/)).toBeTruthy();
+    expect(kaart.getByText("Geen waarschuwingen gevonden.")).toBeTruthy();
+    expect(kaart.queryByRole("button", { name: /Installeren|Downloaden/ })).toBeNull();
+    // Alleen Windows, geen licentie, oud, kleine maker: alles eerlijk gemeld.
+    fireEvent.click(within(results.getByRole("listitem", { name: "kleine-maker/notitie-app" })).getByRole("button", { name: "Bekijken" }));
+    kaart = within(await page.findByRole("region", { name: "Kaart kleine-maker/notitie-app" }));
+    const w = kaart.getByRole("alert", { name: "Waarschuwingen" }).textContent ?? "";
+    for (const t of ["Geen installatiebestand voor Linux (x64)", "Wel voor: Windows", "Geen licentie", "Lang niet bijgewerkt", "Weinig gebruikers: 23", "Onbekende maker"]) expect(w).toContain(t);
+    // Geen release: geen 0 of nepbestand, maar "geen".
+    const geen = await backend.githubKaart("oud-project/rekenhulp");
+    expect(geen.release).toBeNull();
+    expect(geen.waarschuwingen.map((x) => x.code)).toEqual(["gearchiveerd", "geen_release", "verouderd"]);
+    // Noodstop: niets ophalen.
+    await backend.setEmergencyStop(true, "test");
+    await expect(backend.githubZoeken("demo", "")).rejects.toMatch(/noodstop/);
+    await expect(backend.githubKaart("demo-studio/fotobewerker")).rejects.toMatch(/noodstop/);
+  });
+});
+
 describe("Voice Library (B178)", () => {
   it("Instellingen → AI & Agents: acht stemmen, eerlijke stand, stem per agent; betaald niet zonder ElevenLabs", async () => {
     const backend = createMockBackend();
@@ -5899,7 +5935,7 @@ describe("Onder één dak (B332)", () => {
       }
     }
     // Alle pagina's die vroeger in de elf groepen stonden (B92) en wat de functielijst noemt.
-    for (const page of ["Overzicht", "Meldingen", "Actielogboek", "Gesprekken", "Taken", "Plannen", "Webshop", "Klantenservice", "Dropshipping", "Inkoop", "Livestream", "Facturen", "Offertes", "Bank", "Financiën", "Boekhouding", "Grootboek", "Uren", "Relaties", "Marketing", "Groei", "Creative Studio", "Video", "Voice Studio", "Alle hulpjes", "Goedkeuringen", "Opdrachten en instellingen", "Automatiseringen", "Kennis en leren", "Projecten", "Bestanden", "Browser", "Downloads", "Alle onderdelen", "Koppelingen", "Koppelingen (gevorderd)", "Software-register", "Server-pakket", "AI kiezen"])
+    for (const page of ["Overzicht", "Meldingen", "Actielogboek", "Gesprekken", "Taken", "Plannen", "Webshop", "Klantenservice", "Dropshipping", "Inkoop", "Livestream", "Facturen", "Offertes", "Bank", "Financiën", "Boekhouding", "Grootboek", "Uren", "Relaties", "Marketing", "Groei", "Creative Studio", "Video", "Voice Studio", "Alle hulpjes", "Goedkeuringen", "Opdrachten en instellingen", "Automatiseringen", "Kennis en leren", "Projecten", "Bestanden", "Browser", "Downloads", "Alle onderdelen", "Koppelingen", "Koppelingen (gevorderd)", "Software-register", "Server-pakket", "AI kiezen", "GitHub"])
       expect(seen.has(page) || TAB_PAGES.has(page), `${page} in ${[...seen].join(", ")}`).toBe(true);
   });
 

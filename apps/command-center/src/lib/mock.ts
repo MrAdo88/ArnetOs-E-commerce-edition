@@ -5,6 +5,8 @@ import type { Backend } from "./api";
 import { announceSecretsChanged } from "./events";
 import { formatCents } from "./format";
 import { MCP_TOOLS_BY_SCOPE, mcpClientConfigs } from "./mcpClients";
+import { asset as ghAsset, beoordeel as ghBeoordeel } from "./githubSoftware";
+import type { GithubRelease, GithubRepo } from "./types";
 // Zelfde takenlijst als de kern (arnet-core/data/snelle-taken.json, B69).
 import QUICK_TASKS from "../../../../crates/arnet-core/data/snelle-taken.json";
 import PUBLIC_KNOWLEDGE from "../../../../crates/arnet-core/data/brain-public-knowledge-v62.json";
@@ -1800,6 +1802,27 @@ export function vraagtMarkeringen(text: string): boolean {
   const woorden = t.split(/[^\p{L}\p{N}]+/u);
   return (t.includes("gemarkeerd") || t.includes("markeringen") || t.includes("marked answers") || t.includes("my marks")) && ["welke", "toon", "laat", "lijst", "overzicht", "which", "show", "list", "mijn"].some((w) => woorden.includes(w));
 }
+
+// GitHub-software (B550): demo-repositories (verzonnen namen, duidelijk als demo). Zelfde regels als de kern.
+const GH_DEMO: { repo: GithubRepo; maker: string; type: string; spdx: string; releases: GithubRelease[] }[] = [
+  {
+    repo: { full_name: "demo-studio/fotobewerker", description: "Demo: foto's bijsnijden en verbeteren", stars: 8200, forks: 410, open_issues: 35, language: "Rust", license: "MIT", pushed_at: "2026-12-01T10:00:00Z", archived: false, default_branch: "main", url: "https://github.com/demo-studio/fotobewerker" },
+    maker: "demo-studio", type: "Organization", spdx: "MIT",
+    releases: [{ tag: "v3.2.0", naam: "Versie 3.2", gepubliceerd: "2026-11-28T09:00:00Z", url: "https://github.com/demo-studio/fotobewerker/releases/tag/v3.2.0", voorlopig: false, assets: [
+      ghAsset("fotobewerker-3.2.0-x64.msi", 48_000_000, "ab".repeat(32)), ghAsset("fotobewerker-3.2.0-universal.dmg", 61_000_000, "cd".repeat(32)),
+      ghAsset("fotobewerker_3.2.0_amd64.deb", 39_000_000, "ef".repeat(32)), ghAsset("fotobewerker-3.2.0.x86_64.AppImage", 52_000_000, "01".repeat(32)), ghAsset("fotobewerker_3.2.0_amd64.deb.sig", 600),
+    ] }],
+  },
+  {
+    repo: { full_name: "kleine-maker/notitie-app", description: "Demo: eenvoudige notities, alleen voor Windows", stars: 23, forks: 2, open_issues: 4, language: "C#", license: "", pushed_at: "2024-03-02T08:00:00Z", archived: false, default_branch: "main", url: "https://github.com/kleine-maker/notitie-app" },
+    maker: "kleine-maker", type: "User", spdx: "",
+    releases: [{ tag: "v0.4", naam: "0.4", gepubliceerd: "2024-03-01T08:00:00Z", url: "https://github.com/kleine-maker/notitie-app/releases/tag/v0.4", voorlopig: false, assets: [ghAsset("NotitieApp-Setup.exe", 12_000_000)] }],
+  },
+  {
+    repo: { full_name: "oud-project/rekenhulp", description: "Demo: rekenhulp, niet meer onderhouden", stars: 640, forks: 50, open_issues: 0, language: "Python", license: "GPL-3.0", pushed_at: "2021-05-01T00:00:00Z", archived: true, default_branch: "master", url: "https://github.com/oud-project/rekenhulp" },
+    maker: "oud-project", type: "Organization", spdx: "GPL-3.0", releases: [],
+  },
+];
 
 export function createMockBackend(
   editionId = "e-commerce",
@@ -7019,6 +7042,20 @@ Map: ${folder ?? "~"}
       const own = mockFlows.find((f) => String(f.id) === id);
       if (own) own.uses += 1;
       return started;
+    },
+    // GitHub-software (B550): zelfde regels als github_software.rs; demo-gegevens, geen internet.
+    async githubZoeken(query, taal) {
+      if (stop.active) throw "De noodstop staat aan: ARNET zoekt of haalt nu niets op GitHub";
+      const q = query.trim().toLowerCase();
+      if (q.length < 2 || q.length > 200) throw "Zoek op minstens 2 en hooguit 200 tekens";
+      const words = q.split(/\s+/);
+      return GH_DEMO.map((d) => d.repo).filter((r) => (!taal.trim() || r.language.toLowerCase() === taal.trim().toLowerCase()) && words.some((w) => `${r.full_name} ${r.description}`.toLowerCase().includes(w)));
+    },
+    async githubKaart(repo) {
+      if (stop.active) throw "De noodstop staat aan: ARNET zoekt of haalt nu niets op GitHub";
+      const d = GH_DEMO.find((x) => x.repo.full_name.toLowerCase() === repo.trim().toLowerCase());
+      if (!d) throw "GitHub: niet gevonden (bestaat niet of is privé)";
+      return ghBeoordeel(d.repo, d.maker, d.type, d.spdx, d.releases, "linux", "x64", new Date());
     },
     // Zelfde regels als software::build in de kern (B161). Demo: geen echte computer, dus niets "gevonden".
     async softwareRegistry() {

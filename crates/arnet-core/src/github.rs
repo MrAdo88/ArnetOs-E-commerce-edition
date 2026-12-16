@@ -150,7 +150,7 @@ pub(crate) fn request_with(method: &str, api: &str, path: &str, token: Option<&s
     }
 }
 
-fn get_json(api: &str, path: &str, query: &[(&str, &str)]) -> Result<Value, String> {
+pub(crate) fn get_json(api: &str, path: &str, query: &[(&str, &str)]) -> Result<Value, String> {
     let mut req = request("GET", api, path);
     for (k, v) in query {
         req = req.query(k, v);
@@ -159,7 +159,7 @@ fn get_json(api: &str, path: &str, query: &[(&str, &str)]) -> Result<Value, Stri
     resp.into_json::<Value>().map_err(|_| "GitHub gaf een onverwacht antwoord".to_string())
 }
 
-fn clip(s: &str, n: usize) -> String {
+pub(crate) fn clip(s: &str, n: usize) -> String {
     let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
     if s.chars().count() <= n {
         s
@@ -172,7 +172,7 @@ fn s(v: &Value) -> String {
     v.as_str().unwrap_or("").to_string()
 }
 
-fn parse_repo(v: &Value) -> Repo {
+pub(crate) fn parse_repo(v: &Value) -> Repo {
     let license = s(&v["license"]["spdx_id"]);
     Repo {
         full_name: s(&v["full_name"]),
@@ -390,7 +390,7 @@ pub fn licence_kind(spdx: &str) -> (&'static str, &'static str) {
     }
 }
 
-fn days_since(ts: &str, now: chrono::DateTime<chrono::Utc>) -> Option<i64> {
+pub(crate) fn days_since(ts: &str, now: chrono::DateTime<chrono::Utc>) -> Option<i64> {
     chrono::DateTime::parse_from_rfc3339(ts).ok().map(|t| (now - t.with_timezone(&chrono::Utc)).num_days())
 }
 

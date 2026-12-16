@@ -41,6 +41,7 @@ import {
   WandSparkles,
   Wallet,
   Wrench,
+  GitBranch,
   LayoutDashboard,
   Zap,
   type LucideIcon,
@@ -64,6 +65,7 @@ export type Page =
   | "voice"
   | "apps"
   | "software"
+  | "github"
   | "commander"
   | "connectors"
   | "serverpack"
@@ -143,6 +145,7 @@ export const PAGES: Record<Page, PageInfo> = {
   koppeling: { label: "Koppeling instellen", icon: Plug, group: "gereedschap", hint: "Eén koppeling instellen en beheren", keywords: "koppeling integratie verbinden" },
   serverpack: { label: "Server-pakket", icon: HardDriveDownload, group: "gereedschap", hint: "Zelf gehoste programma's: n8n, Metabase, listmonk", keywords: "server docker podman container n8n metabase listmonk zelf hosten" },
   connectors: { label: "Koppelingen (gevorderd)", icon: Plug, group: "gereedschap", hint: "Software van buiten koppelen via MCP, met een recht per tool", keywords: "connectors mcp connector server tools koppelen programma https rechten" },
+  github: { label: "GitHub", icon: GitBranch, group: "gereedschap", hint: "Programma's op GitHub zoeken en beoordelen vóór je iets installeert", keywords: "github software zoeken programma downloaden installeren release open source repository repo", color: "#24292f" },
   software: { label: "Software-register", icon: LayoutGrid, group: "gereedschap", hint: "Alle software: op je computer, gekoppeld, en wat agents mogen", keywords: "software register programma's tools edities matrix rechten geïnstalleerd" },
   apps: { label: "Koppelingen", icon: Plug, group: "gereedschap", hint: "Gmail, Outlook, agenda, Notion, Zapier", keywords: "apps gmail outlook agenda notion zapier make n8n webhook drive onedrive instagram facebook" },
   projects: { label: "Projecten", icon: FolderOpen, group: "hulpjes", hint: "Je projecten op één plek", keywords: "project map storyboard" },
@@ -168,7 +171,7 @@ export const GROUPS: Group[] = [
   { id: "klanten", label: "Klanten en reclame", icon: Megaphone, pages: ["relations", "marketing", "growth", "creative", "video", "voice"] },
   // B211: "Mijn team" (toevoegen/archiveren) zit in het agentscherm achter een knop; geen aparte menuregel.
   { id: "hulpjes", label: "Hulpjes", icon: Bot, pages: ["workspace", "approvals", "agents", "automations", "learning", "projects"] },
-  { id: "gereedschap", label: "Gereedschap", icon: Wrench, pages: ["files", "browser", "downloads", "launcher", "apps", "aiconnect"] },
+  { id: "gereedschap", label: "Gereedschap", icon: Wrench, pages: ["files", "browser", "downloads", "github", "launcher", "apps", "aiconnect"] },
   /** Workspaces heeft geen eigen pagina: de knop klapt de lijst met workspaces open (zijbalk). */
   { id: "workspaces", label: "Workspaces", icon: LayoutDashboard, pages: [] },
   /** Instellingen: tandwiel in de bovenbalk (niet in de zijbalk). */
@@ -176,10 +179,10 @@ export const GROUPS: Group[] = [
 ];
 
 /** Pagina's die in elke editie staan (kern van ARNET). */
-const CORE: Page[] = ["koppeling", "dashboard", "team", "welkom", "automations", "files", "downloads", "sessies", "workspace", "launcher", "projects", "learning", "voice", "apps", "connectors", "software", "serverpack", "commander", "aiconnect", "browser", "agents", "tasks", "approvals", "notifications", "log", "settings"];
+const CORE: Page[] = ["koppeling", "dashboard", "team", "welkom", "automations", "files", "downloads", "sessies", "workspace", "launcher", "projects", "learning", "voice", "apps", "connectors", "software", "github", "serverpack", "commander", "aiconnect", "browser", "agents", "tasks", "approvals", "notifications", "log", "settings"];
 
 /** Pagina's in de eenvoudige modus (B69): de rest blijft bereikbaar via Applicaties en zoeken. */
-export const SIMPLE_PAGES: Page[] = ["koppeling", "dashboard", "team", "welkom", "automations", "files", "downloads", "browser", "creative", "growth", "sessies", "workspace", "launcher", "projects", "apps", "connectors", "software", "agents", "tasks", "commander", "approvals", "webshop", "invoices", "marketing", "notifications", "log", "settings"];
+export const SIMPLE_PAGES: Page[] = ["koppeling", "dashboard", "team", "welkom", "automations", "files", "downloads", "browser", "creative", "growth", "sessies", "workspace", "launcher", "projects", "apps", "connectors", "software", "github", "agents", "tasks", "commander", "approvals", "webshop", "invoices", "marketing", "notifications", "log", "settings"];
 
 export function allowedPages(editionPages: string[] | null): Page[] {
   const all = Object.keys(PAGES) as Page[];

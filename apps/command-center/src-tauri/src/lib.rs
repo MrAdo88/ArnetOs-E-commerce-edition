@@ -1122,6 +1122,18 @@ fn workflow_start(id: String, values: std::collections::BTreeMap<String, String>
     arnet_core::commander::start_workflow(&conn()?, &paths()?, &id, &values)
 }
 
+/// GitHub-software (B550, fase 1): openbare repositories zoeken. Alleen lezen; de noodstop gaat voor.
+#[tauri::command]
+async fn github_zoeken(query: String, taal: String) -> Result<Vec<arnet_core::github::Repo>, String> {
+    blocking(move || arnet_core::github_software::zoeken(&paths()?, arnet_core::github::API_URL, &query, &taal)).await
+}
+
+/// GitHub-software (B550, fase 1): de beoordelingskaart voor deze computer. Installeert niets.
+#[tauri::command]
+async fn github_kaart(repo: String) -> Result<arnet_core::github_software::Kaart, String> {
+    blocking(move || arnet_core::github_software::kaart_hier(&paths()?, arnet_core::github::API_URL, &repo)).await
+}
+
 /// Softwareregister (B161): alle software die ARNET kent, met de echte stand. Alleen lezen: het
 /// register installeert of koppelt niets. Leest alleen óf een sleutel bestaat, nooit de waarde.
 #[tauri::command]
@@ -3528,6 +3540,8 @@ pub fn run() {
             skill_activate,
             live_shell,
             software_registry,
+            github_zoeken,
+            github_kaart,
             serverpakket_status,
             serverpakket_start,
             serverpakket_stop,

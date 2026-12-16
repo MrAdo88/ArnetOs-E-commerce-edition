@@ -4702,3 +4702,58 @@ export interface ComputerBackup {
   made_at: string;
   size: number;
 }
+
+/** GitHub-software (B550): een repository zoals github.rs hem geeft. */
+export interface GithubRepo {
+  full_name: string;
+  description: string;
+  stars: number;
+  forks: number;
+  open_issues: number;
+  language: string;
+  /** SPDX-code; leeg = geen of onbekende licentie. */
+  license: string;
+  /** Laatste push (UTC); leeg = onbekend. */
+  pushed_at: string;
+  archived: boolean;
+  default_branch: string;
+  url: string;
+}
+export interface GithubAsset {
+  naam: string;
+  grootte: number;
+  url: string;
+  downloads: number;
+  sha256: string | null;
+  /** "windows", "macos", "linux" of "" (onbekend). */
+  os: string;
+  /** "x64", "arm64", "x86", "arm32", "universal" of "". */
+  arch: string;
+  soort: string;
+}
+export interface GithubRelease {
+  tag: string;
+  naam: string;
+  gepubliceerd: string;
+  url: string;
+  voorlopig: boolean;
+  assets: GithubAsset[];
+}
+/** De beoordelingskaart (github_software::Kaart). */
+export interface GithubKaart {
+  repo: GithubRepo;
+  maker: string;
+  maker_soort: "organisatie" | "persoon" | "onbekend";
+  licentie_soort: string;
+  licentie_uitleg: string;
+  release: GithubRelease | null;
+  testversie: GithubRelease | null;
+  testversie_keuze: GithubAsset | null;
+  systeem: string;
+  keuze: GithubAsset | null;
+  systemen: string[];
+  controlesom: string;
+  ondertekening: string;
+  waarschuwingen: { code: string; tekst: string }[];
+  opgehaald: string;
+}
