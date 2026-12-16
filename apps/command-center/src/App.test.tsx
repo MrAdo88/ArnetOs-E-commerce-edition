@@ -6443,6 +6443,37 @@ describe("ARIA's wensen ronde 3, fase C", () => {
     expect(p.getAllByText("Nog door geen enkele agent gebruikt.").length).toBeGreaterThan(0);
   });
 
+  it("fase D: demo volgt de kern bij bijsturen ('ik bedoelde …', opnieuw gevraagd), met negatieve voorbeelden", async () => {
+    const { correctie, herhaling, herken } = await import("./lib/bijsturen");
+    expect(correctie("Nee, ik bedoel de blauwe yogamat.")).toBe("de blauwe yogamat");
+    expect(correctie("No, I mean shorter sentences")).toBe("shorter sentences");
+    for (const t of ["ik bedoelde het niet zo", "Ik bedoel het goed", "sorry, ik bedoelde niets", "I meant it", "Wat bedoel je?", "Ik bedoelaar"]) expect(correctie(t), t).toBeNull();
+    expect(herhaling("maak een post over de nieuwe yogamat", "maak een korte post over de nieuwe yogamat voor Instagram")).toEqual(["korte", "instagram"]);
+    expect(herhaling("maak een post over de nieuwe yogamat", "Maak een post over de nieuwe yogamat!")).toBeNull();
+    expect(herhaling("wat was mijn omzet in november 2026", "wat was mijn omzet in oktober 2026")).toBeNull();
+    expect(herhaling("stuur de nieuwsbrief naar alle klanten", "stuur de nieuwsbrief niet naar alle klanten")).toBeNull();
+    expect(herken("maak een post over de nieuwe yogamat", "maak een korte post over de nieuwe yogamat", 11)).toBeNull();
+    expect(herken("maak een post over de nieuwe yogamat", "ik bedoelde jan@voorbeeld.nl", 1)).toBeNull();
+    // In de demo-chat: zelfde vraag niets, aanvulling en correctie elk één voorstel, dat wacht; niet dubbel.
+    const backend = createMockBackend();
+    const laatste = (v: { messages: { content: string }[] }) => v.messages.at(-1)!.content;
+    let v = await backend.assistantAsk("aria", null, "Maak een post over de nieuwe yogamat");
+    const id = v.conversation.id;
+    v = await backend.assistantAsk("aria", id, "Maak een post over de nieuwe yogamat");
+    expect(laatste(v)).not.toContain("Voorstel voor mijn geheugen");
+    v = await backend.assistantAsk("aria", id, "Maak een korte post over de nieuwe yogamat met prijs");
+    expect(laatste(v)).toContain('Voorstel voor mijn geheugen: “Bij "Maak een post over de nieuwe yogamat": De gebruiker wil ook: korte, prijs”');
+    v = await backend.assistantAsk("aria", id, "ik bedoelde het niet zo");
+    expect(laatste(v)).not.toContain("Voorstel voor mijn geheugen");
+    v = await backend.assistantAsk("aria", id, "Nee, ik bedoelde voor Instagram");
+    expect(laatste(v)).toContain('“Bij "Maak een korte post over de nieuwe yogamat met prijs": De gebruiker bedoelt: voor Instagram”');
+    const w = await backend.assistantAsk("aria", null, "Maak een korte post over de nieuwe yogamat met prijs");
+    expect(laatste(await backend.assistantAsk("aria", w.conversation.id, "ik bedoelde voor Instagram"))).not.toContain("Voorstel voor mijn geheugen");
+    const voorstellen = (await backend.memoryList("ceo")).filter((m) => !m.approved && m.source.includes("bijgestuurd"));
+    expect(voorstellen.map((m) => m.content)).toEqual(expect.arrayContaining(["De gebruiker wil ook: korte, prijs.", "De gebruiker bedoelt: voor Instagram."]));
+    expect(voorstellen.length).toBe(2);
+  });
+
   it("demo volgt de kern: einddatum uit 'onthoud tot …', twijfel geen datum, en het seintje vóór voorstellen vervallen", async () => {
     const { leesEinddatum, bijnaVervallen, bijnaVervallenRegel } = await import("./lib/einddatum");
     const v = "2026-12-16";

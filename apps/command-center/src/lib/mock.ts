@@ -55,6 +55,7 @@ import { sttLang } from "./sttMotor";
 import { REJECT_NOTE_MAX, REJECT_PATTERN_REASONS, REJECT_REASONS, type RejectReason } from "./types";
 import { magToestaan } from "./nooitToestaan";
 import { bijnaVervallen, bijnaVervallenRegel, isDag, isVerlopen, leesEinddatum } from "./einddatum";
+import { bijsturingVoorstel, correctieKop } from "./bijsturen";
 import { vraagtEigenKlik } from "./terminalKlik";
 import type { EigenModel, SessieStatus } from "./types";
 import type {
@@ -11804,6 +11805,28 @@ Map: ${folder ?? "~"}
       for (const w of started) {
         const item = workItems.find((x) => x.id === w);
         if (item) onStage?.("team", `${item.agent_name} aan het werk gezet`);
+      }
+      // Fase D (zelfde als de kern): bijsturen ("ik bedoelde …" of vrijwel dezelfde vraag kort daarna) → één voorkeur als
+      // voorstel, dat wacht op ja. De vorige vraag is de laatste gewone vraag die zelf geen "ik bedoel …" was.
+      const vorigeVraag = [...eerder].reverse().find((m) => m.role === "gebruiker" && !correctieKop(m.content));
+      const en = /^(no|nope|sorry|i |what i|write|make|show|please)\b/i.test(t);
+      const bijgestuurd = vorigeVraag ? bijsturingVoorstel(vorigeVraag.content, vorigeVraag.created_at, t, en) : null;
+      if (bijgestuurd) {
+        vervallenVoorstellen();
+        if (!dubbeleHerinnering(agent === "aria" ? null : agent, "voorkeur", bijgestuurd.content)) {
+          const ts = now();
+          const door = agent === "aria" ? "ARIA" : (speaker?.name ?? agent);
+          memories.push({
+            id: Math.max(0, ...memories.map((x) => x.id)) + 1, agent_id: agent === "aria" ? null : agent, kind: "voorkeur", project: "",
+            title: bijgestuurd.title, content: bijgestuurd.content, source: `${door}, gesprek #${conv.id}: bijgestuurd (${bijgestuurd.hoe}) op ${localDay()}`,
+            approved: false, created_by: door, created_at: ts, updated_at: ts, checked_at: null,
+          });
+          append("Kennis voorgesteld", `${agent === "aria" ? "gedeeld" : door}: ${bijgestuurd.title}`, door);
+          const item = `“${bijgestuurd.title}: ${bijgestuurd.content.replace(/\.$/, "")}”`;
+          answer += en
+            ? `\n\nSuggested for my memory: ${item}. I'll only use it once you approve it under Agents → Settings → Memory.`
+            : `\n\nVoorstel voor mijn geheugen: ${item}. Ik gebruik het pas als jij het goedkeurt bij Agents → Instellingen → Geheugen.`;
+        }
       }
       const mid = add("assistent", answer);
       convModels.set(mid, conv.model_provider && conv.model_name ? `${conv.model_provider} · ${conv.model_name}` : "demo · voorbeeldmodel");

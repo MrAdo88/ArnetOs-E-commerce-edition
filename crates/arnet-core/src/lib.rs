@@ -31,6 +31,7 @@ pub mod conceptcontrole;
 pub mod auditfile;
 pub mod bank;
 pub mod bestanden;
+pub mod bijsturen;
 pub mod backup;
 pub mod boekhouding;
 pub mod btwaangifte;
