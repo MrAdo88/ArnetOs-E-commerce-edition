@@ -1,4 +1,4 @@
-// B541 (gesprek 16-12, REA installeren): ARIA's terminalopdracht. Eén goedkeuring voor de hele taak, daarna draait ARIA
+// B546 (gesprek 16-12, REA installeren): ARIA's terminalopdracht. Eén goedkeuring voor de hele taak, daarna draait ARIA
 // de volgende opdrachten zelf; zonder goedkeuring draait er niets en een wis-opdracht wacht altijd op een klik.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -8,7 +8,7 @@ import type { AssistantView } from "../lib/types";
 
 afterEach(() => cleanup());
 
-describe("ARIA en de terminal: één goedkeuring per taak (B541)", () => {
+describe("ARIA en de terminal: één goedkeuring per taak (B546)", () => {
   it("Hele taak goedkeuren laat ARIA de volgende opdracht zelf draaien; wissen wacht toch op de knop", async () => {
     const backend = createMockBackend();
     await backend.patchSettings({ aria_beheren: true, revision: (await backend.getSettings()).revision ?? "" });

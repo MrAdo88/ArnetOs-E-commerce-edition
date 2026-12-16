@@ -4,7 +4,7 @@
 //!
 //! De uitvoer (stdout + stderr, ingekort) gaat terug naar ARIA, zodat ze erop kan verder denken.
 //!
-//! B541: keurt de gebruiker de hele taak goed, dan draait ARIA de volgende opdrachten in dat gesprek zelf (een uur,
+//! B546: keurt de gebruiker de hele taak goed, dan draait ARIA de volgende opdrachten in dat gesprek zelf (een uur,
 //! hooguit [`TAAK_MAX`] opdrachten). Wissen, systeem en rechten wijzigen, downloaden-en-meteen-uitvoeren en publiceren
 //! vragen dan nog steeds een eigen klik ([`vraagt_eigen_klik`]); de noodstop trekt de goedkeuring in.
 
@@ -101,14 +101,14 @@ fn shell(opdracht: &str) -> Command {
         c.args(["-c", opdracht]);
         c
     };
-    // B541: niemand kan in dit venster een vraag beantwoorden. Zonder deze vlaggen bleef bijv. `npx rea-agents setup`
+    // B546: niemand kan in dit venster een vraag beantwoorden. Zonder deze vlaggen bleef bijv. `npx rea-agents setup`
     // 120 seconden op een keuze wachten. CI=1 laat de meeste installatieprogramma's zonder vragen werken, npm vraagt
     // niet meer of een pakket gedownload mag worden, en git vraagt nooit om een wachtwoord.
     c.env("CI", "1").env("npm_config_yes", "true").env("GIT_TERMINAL_PROMPT", "0");
     c
 }
 
-/// B541: zo lang en zo vaak mag ARIA na één goedkeuring zelf terminalopdrachten draaien in een gesprek.
+/// B546: zo lang en zo vaak mag ARIA na één goedkeuring zelf terminalopdrachten draaien in een gesprek.
 pub const TAAK_DUUR: Duration = Duration::from_secs(60 * 60);
 pub const TAAK_MAX: u32 = 30;
 
@@ -131,12 +131,12 @@ fn met_taken<R>(f: impl FnOnce(&mut Taken) -> R) -> R {
     TAKEN.with(|t| f(&mut t.borrow_mut()))
 }
 
-/// B541: de gebruiker keurde de hele taak goed (knop of getypt "ja"). Alleen in het geheugen: weg als ARNET sluit.
+/// B546: de gebruiker keurde de hele taak goed (knop of getypt "ja"). Alleen in het geheugen: weg als ARNET sluit.
 pub fn taak_goedkeuren(gesprek: i64) {
     met_taken(|t| t.insert(gesprek, Taak { sinds: Instant::now(), gebruikt: 0 }));
 }
 
-/// B541: goedkeuring intrekken voor één gesprek, of (`None`) voor alle gesprekken (noodstop).
+/// B546: goedkeuring intrekken voor één gesprek, of (`None`) voor alle gesprekken (noodstop).
 pub fn taak_intrekken(gesprek: Option<i64>) {
     met_taken(|t| match gesprek {
         Some(g) => {
@@ -146,7 +146,7 @@ pub fn taak_intrekken(gesprek: Option<i64>) {
     });
 }
 
-/// B541: geldt er nu een taakgoedkeuring in dit gesprek (niet verlopen, niet op)?
+/// B546: geldt er nu een taakgoedkeuring in dit gesprek (niet verlopen, niet op)?
 pub fn taak_actief(gesprek: i64) -> bool {
     met_taken(|t| {
         let geldig = t.get(&gesprek).is_some_and(|k| k.sinds.elapsed() < TAAK_DUUR && k.gebruikt < TAAK_MAX);
@@ -157,7 +157,7 @@ pub fn taak_actief(gesprek: i64) -> bool {
     })
 }
 
-/// B541: opdrachten die ook onder een taakgoedkeuring altijd een eigen klik vragen: wissen, de schijf of het systeem
+/// B546: opdrachten die ook onder een taakgoedkeuring altijd een eigen klik vragen: wissen, de schijf of het systeem
 /// wijzigen, rechten verhogen, en iets downloaden dat meteen wordt uitgevoerd. Geeft de reden, in gewone taal.
 pub fn vraagt_eigen_klik(opdracht: &str) -> Option<&'static str> {
     let l = format!(" {} ", opdracht.to_lowercase().replace(['\n', '\r', '\t', ';', '|', '&', '(', ')', '{', '}'], " "));
@@ -196,7 +196,7 @@ pub fn vraagt_eigen_klik(opdracht: &str) -> Option<&'static str> {
     None
 }
 
-/// B541: mag ARIA deze opdracht in dit gesprek zelf draaien, zonder klik? Alleen met een geldige taakgoedkeuring,
+/// B546: mag ARIA deze opdracht in dit gesprek zelf draaien, zonder klik? Alleen met een geldige taakgoedkeuring,
 /// niet bij de noodstop en niet voor opdrachten die altijd een eigen klik vragen. De fout zegt waarom niet.
 pub fn zelf_mag(paths: &Paths, gesprek: i64, opdracht: &str) -> Result<(), String> {
     if crate::store::load_emergency_stop(paths).map(|s| s.active).unwrap_or(true) {
@@ -212,7 +212,7 @@ pub fn zelf_mag(paths: &Paths, gesprek: i64, opdracht: &str) -> Result<(), Strin
     Ok(())
 }
 
-/// B541: ARIA draait een opdracht zelf onder de taakgoedkeuring: eerst opnieuw [`zelf_mag`] (de kern beslist, niet de
+/// B546: ARIA draait een opdracht zelf onder de taakgoedkeuring: eerst opnieuw [`zelf_mag`] (de kern beslist, niet de
 /// interface), daarna precies zoals [`uitvoeren`], met de goedkeuring in het actielogboek.
 pub fn zelf_uitvoeren(paths: &Paths, settings: &crate::store::Settings, gesprek: i64, opdracht: &str, map: Option<&str>) -> Result<Uitkomst, String> {
     zelf_mag(paths, gesprek, opdracht).map_err(|e| format!("Niet zelf uitgevoerd: {e}. Klik zelf op Uitvoeren als je dit wilt"))?;
@@ -349,7 +349,7 @@ mod tests {
     }
 
     #[test]
-    fn b541_vraagt_geen_invoer() {
+    fn b546_vraagt_geen_invoer() {
         let d = tempfile::tempdir().unwrap();
         let cmd = if cfg!(windows) { "Write-Output \"$env:CI/$env:npm_config_yes\"" } else { "echo \"$CI/$npm_config_yes\"" };
         let u = draai(cmd, d.path(), Duration::from_secs(30)).unwrap();
@@ -357,7 +357,7 @@ mod tests {
     }
 
     #[test]
-    fn b541_eigen_klik_voor_wissen_systeem_en_downloaden() {
+    fn b546_eigen_klik_voor_wissen_systeem_en_downloaden() {
         for o in [
             "Remove-Item C:\\Users\\Noah\\x -Recurse",
             "rm -rf build",
@@ -394,7 +394,7 @@ mod tests {
     }
 
     #[test]
-    fn b541_taakgoedkeuring_per_gesprek_met_limiet() {
+    fn b546_taakgoedkeuring_per_gesprek_met_limiet() {
         let d = tempfile::tempdir().unwrap();
         let paths = Paths { config_dir: d.path().join("cfg"), data_dir: d.path().join("data") };
         std::fs::create_dir_all(&paths.data_dir).unwrap();
@@ -416,7 +416,7 @@ mod tests {
     }
 
     #[test]
-    fn b541_noodstop_trekt_taakgoedkeuring_in() {
+    fn b546_noodstop_trekt_taakgoedkeuring_in() {
         let d = tempfile::tempdir().unwrap();
         let paths = Paths { config_dir: d.path().join("cfg"), data_dir: d.path().join("data") };
         std::fs::create_dir_all(&paths.data_dir).unwrap();

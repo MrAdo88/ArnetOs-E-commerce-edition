@@ -2514,7 +2514,7 @@ export function createMockBackend(
   let stop: EmergencyStop = { active: false, since: null, reason: null };
   /** B483: volledige toegang voor ARIA, alleen in het geheugen (tot de app sluit); de noodstop zet hem uit. */
   let demoFullAccess = false;
-  // B541: per gesprek de goedkeuring om terminalopdrachten zelf te draaien (een uur, hooguit 30).
+  // B546: per gesprek de goedkeuring om terminalopdrachten zelf te draaien (een uur, hooguit 30).
   const demoTerminalTaken = new Map<number, { since: number; used: number }>();
   // Assistent (B80): gesprekken in het geheugen van de demo.
   const conversations: { id: number; agent_id: string; title: string; created_at: string; updated_at: string; pinned: boolean; archived: boolean; model_provider: string; model_name: string; werkmap?: string }[] = [];
@@ -4851,7 +4851,7 @@ Map: ${folder ?? "~"}
 (demo: niets echt uitgevoerd)`;
     },
     async ariaTerminalTask(conversation, on) {
-      // Zelfde regels als de kern (B541): niet bij de noodstop; alleen in het geheugen.
+      // Zelfde regels als de kern (B546): niet bij de noodstop; alleen in het geheugen.
       if (on) {
         if (stop.active) throw "Noodstop actief: ARIA mag nu niets zelf uitvoeren";
         demoTerminalTaken.set(conversation, { since: Date.now(), used: 0 });

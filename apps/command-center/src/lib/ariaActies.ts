@@ -1750,7 +1750,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
         r = {
           step,
           outcome: "onbekend",
-          // B541: met een gesprek kan de gebruiker de hele taak goedkeuren; vraagt deze opdracht toch een klik, dan staat erbij waarom.
+          // B546: met een gesprek kan de gebruiker de hele taak goedkeuren; vraagt deze opdracht toch een klik, dan staat erbij waarom.
           message:
             `ARIA wil deze opdracht in de terminal uitvoeren${step.folder ? ` (map: ${step.folder})` : ""}:\n> ${step.command}\nWaarom: ${step.reason}\n` +
             (step.waitReason

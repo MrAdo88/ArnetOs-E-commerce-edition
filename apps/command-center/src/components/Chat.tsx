@@ -441,7 +441,7 @@ export function Chat({
     }
     if (r.confirm && r.confirm.kind !== "close" && r.confirm.kind !== "submit") {
       setConfirmed((c) => ({ ...c, [key]: true }));
-      // B541: een getypt "ja" op ARIA's terminalvoorstel keurt de hele taak goed, net als de standaardknop.
+      // B546: een getypt "ja" op ARIA's terminalvoorstel keurt de hele taak goed, net als de standaardknop.
       if (r.confirm.kind === "terminal" && r.confirm.conversation !== undefined && r.step.type === "terminalRun" && !r.step.waitReason) {
         await backend.ariaTerminalTask(r.confirm.conversation, true).catch(() => undefined);
       }
@@ -827,7 +827,7 @@ export function Chat({
     // B404: een voorgestelde terminalopdracht: eerst de exacte opdracht met "Uitvoeren" / "Niet doen"; er draait nog niets.
     const term = v.terminal_opdracht;
     if (term && agent === "aria") {
-      // B541: keurde de gebruiker de hele taak goed, dan draait ARIA de opdracht zelf (de kern beslist en controleert
+      // B546: keurde de gebruiker de hele taak goed, dan draait ARIA de opdracht zelf (de kern beslist en controleert
       // opnieuw). Los van dit antwoord, zodat een opdracht van twee minuten de chat niet vasthoudt.
       const conv = v.conversation.id;
       const nee = await backend.ariaTerminalSelfAllowed(conv, term.opdracht).catch((e) => errorText(e));
@@ -1032,7 +1032,7 @@ export function Chat({
     queueRecord(null, message, actId);
   };
 
-  /** De knop op een kaart (Uitvoeren, Toepassen, Bevestigen); B541: ook na "Hele taak goedkeuren". */
+  /** De knop op een kaart (Uitvoeren, Toepassen, Bevestigen); B546: ook na "Hele taak goedkeuren". */
   const confirmCard = async (a: (typeof acts)[number], i: number, r: AriaResult) => {
     const key = `${a.id}-${i}`;
     setConfirmed((c) => ({ ...c, [key]: true }));
@@ -1340,7 +1340,7 @@ export function Chat({
                       {t("aria.planRun")}
                     </button>
                   )}
-                  {/* B541: bij een terminalopdracht van ARIA eerst de hele taak goedkeuren (standaard), of alleen deze. */}
+                  {/* B546: bij een terminalopdracht van ARIA eerst de hele taak goedkeuren (standaard), of alleen deze. */}
                   {r.confirm?.kind === "terminal" && r.confirm.conversation !== undefined && r.step.type === "terminalRun" && !r.step.waitReason && !confirmed[`${a.id}-${i}`] && (
                     <button
                       className="btn small"
@@ -1373,7 +1373,7 @@ export function Chat({
                       onClick={() => {
                         const key = `${a.id}-${i}`;
                         setConfirmed((c) => ({ ...c, [key]: true }));
-                        // B541: "Niet doen" op een terminalopdracht trekt ook de goedkeuring voor de hele taak in.
+                        // B546: "Niet doen" op een terminalopdracht trekt ook de goedkeuring voor de hele taak in.
                         if (r.confirm?.kind === "terminal" && r.confirm.conversation !== undefined) void backend.ariaTerminalTask(r.confirm.conversation, false).catch(() => undefined);
                         noteResult(key, r.confirm?.kind === "terminal" || r.confirm?.kind === "website" ? t("aria.notRun") : t("aria.notApplied"), a.id);
                       }}

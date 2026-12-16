@@ -602,11 +602,11 @@ export interface Backend {
   ariaArnetSourceTest(target: "core" | "ui" | "tauri"): Promise<string>;
   /** B404: een terminalopdracht uitvoeren, alleen na de klik van de gebruiker op "Uitvoeren". */
   ariaTerminalRun(command: string, folder: string | null): Promise<string>;
-  /** B541: de hele taak goedkeuren (`on`) of intrekken, voor één gesprek: daarna draait ARIA terminalopdrachten zelf. */
+  /** B546: de hele taak goedkeuren (`on`) of intrekken, voor één gesprek: daarna draait ARIA terminalopdrachten zelf. */
   ariaTerminalTask(conversation: number, on: boolean): Promise<void>;
-  /** B541: mag ARIA deze opdracht nu zelf draaien? null = ja, anders de reden waarom hij op de knop wacht. */
+  /** B546: mag ARIA deze opdracht nu zelf draaien? null = ja, anders de reden waarom hij op de knop wacht. */
   ariaTerminalSelfAllowed(conversation: number, command: string): Promise<string | null>;
-  /** B541: ARIA draait de opdracht zelf onder de taakgoedkeuring (de kern controleert opnieuw). */
+  /** B546: ARIA draait de opdracht zelf onder de taakgoedkeuring (de kern controleert opnieuw). */
   ariaTerminalSelfRun(conversation: number, command: string, folder: string | null): Promise<string>;
   ariaLog(kind: "scherm" | "map" | "website" | "weergave" | "lezen" | "zoeken" | "bestand" | "app", target: string, outcome: "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen", detail: string): Promise<void>;
   /** B100: welke aanmeldmethoden het ARNET-account (Supabase) echt aanbiedt. */

@@ -2417,7 +2417,7 @@ pub fn promises_team(sentence: &str) -> bool {
     let aan_het_werk = (l.contains("aan het werk") || l.contains("in gang") || l.contains("to work on"))
         && [" zet ", " zetten ", " breng ", " put ", " set "].iter().any(|z| l.contains(z))
         && ![" niemand", " niet ", " geen ", " nog niet", " nobody", " not ", "n't"].iter().any(|n| l.contains(n));
-    // B541 (gesprek 16-12): "Ik laat een specialist de setup zelf uitvoeren", "De Creative Director opent PowerShell
+    // B546 (gesprek 16-12): "Ik laat een specialist de setup zelf uitvoeren", "De Creative Director opent PowerShell
     // en start de setup", "De uitkomst verschijnt later in dit gesprek": tegenwoordige tijd, zonder "zal" of "ga".
     let laat = [" ik laat ", " laat ik "].iter().any(|z| l.contains(z)) && TEAM.iter().any(|t| l.contains(t));
     const ROL: [&str; 9] = ["specialist", "creative director", "executive assistant", "growth commander", "director", "assistant", "commander", "de agent", "het team"];
@@ -3228,7 +3228,7 @@ pub fn read_code_edit(raw: &str) -> Option<CodeWijziging> {
     Some(CodeWijziging { bestand, oud, nieuw, reden })
 }
 
-/// B541: het feit over de terminal in dit gesprek: draait een terminal_opdracht meteen, of wacht hij op een klik?
+/// B546: het feit over de terminal in dit gesprek: draait een terminal_opdracht meteen, of wacht hij op een klik?
 pub fn terminal_feit(gesprek: i64) -> String {
     if crate::aria_terminal::taak_actief(gesprek) {
         "Terminal: de gebruiker keurde deze taak goed. Je terminal_opdracht draait meteen, zonder klik (behalve wissen, \
@@ -4428,7 +4428,7 @@ fn respond_inner(
     if let Some(map) = &werkmap {
         feiten = format!("{feiten}\n{}", crate::werkmap::feit(map));
     }
-    // B541: ARIA weet of haar terminalopdrachten meteen draaien of op een klik wachten, zodat ze dat eerlijk zegt.
+    // B546: ARIA weet of haar terminalopdrachten meteen draaien of op een klik wachten, zodat ze dat eerlijk zegt.
     if speaker == ARIA {
         feiten = format!("{feiten}\n{}", terminal_feit(id));
     }
@@ -7325,7 +7325,7 @@ mod tests {
         assert!(!promises_team("(Ik heb nog niemand van het team aan het werk gezet. Zeg het als je wilt dat het team dit oppakt.)"));
         assert!(!promises_team("Zal ik de Executive Assistant aan het werk zetten?"));
         assert!(!promises_team("Ik zet niemand aan het werk."));
-        // B541 (gesprek 16-12, REA installeren): niets gestart, toch beloofd in de tegenwoordige tijd.
+        // B546 (gesprek 16-12, REA installeren): niets gestart, toch beloofd in de tegenwoordige tijd.
         assert!(promises_team("Ik laat een specialist de setup zelf uitvoeren."));
         assert!(promises_team("De Creative Director opent PowerShell op je computer, start de REA-setup en beantwoordt de vragen die daarbij komen."));
         assert!(promises_team("De uitkomst verschijnt later in dit gesprek."));

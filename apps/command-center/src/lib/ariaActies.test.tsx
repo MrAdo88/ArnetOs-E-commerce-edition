@@ -1722,7 +1722,7 @@ describe("B404: ARIA leest zelf documenten en webpagina's en stelt terminalopdra
     expect(stopped.message).toContain("noodstop");
   });
 
-  it("B541: na Hele taak goedkeuren draait ARIA zelf, behalve wissen of systeem; de noodstop trekt het in", async () => {
+  it("B546: na Hele taak goedkeuren draait ARIA zelf, behalve wissen of systeem; de noodstop trekt het in", async () => {
     const backend = createMockBackend();
     await backend.patchSettings({ aria_beheren: true, revision: (await backend.getSettings()).revision ?? "" });
     const conv = 4242;

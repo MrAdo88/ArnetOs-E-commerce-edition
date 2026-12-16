@@ -1,4 +1,4 @@
-/** B541: zelfde regels als de kern (`aria_terminal::vraagt_eigen_klik`), voor de demo. Opdrachten die ook onder een
+/** B546: zelfde regels als de kern (`aria_terminal::vraagt_eigen_klik`), voor de demo. Opdrachten die ook onder een
  *  taakgoedkeuring altijd een eigen klik vragen; geeft de reden, of null. */
 export function vraagtEigenKlik(opdracht: string): string | null {
   const l = ` ${opdracht.toLowerCase().replace(/[\n\r\t;|&(){}]/g, " ")} `;
