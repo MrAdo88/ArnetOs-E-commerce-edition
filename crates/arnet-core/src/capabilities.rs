@@ -472,7 +472,11 @@ pub fn tool_registry(conn: &rusqlite::Connection, settings: &Settings) -> Result
             description: crate::werk::TOOLS.iter().find(|t| t.id == p.id).map(|t| t.description.to_string()).unwrap_or_default(),
             risk: p.risk.into(),
             external_write: p.external_write,
-            permission: format!("per agent: recht \"{} {}\"", p.category, p.op),
+            permission: if p.id == "rekenen.zakelijk" {
+                "voor elke agent (lokaal rekenen)".into()
+            } else {
+                format!("per agent: recht \"{} {}\"", p.category, p.op)
+            },
             available: true,
             verification: p.verification.into(),
         })

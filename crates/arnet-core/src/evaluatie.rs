@@ -184,7 +184,7 @@ fn check_tools(conn: &Connection, agent_id: &str, tools: &str) -> Result<String,
         if !werk::proefrit_tool_allowed(t) {
             return Err(format!("{id} mag niet in een benchmark: alleen gratis lees-gereedschap binnen ARNET en je eigen koppelingen"));
         }
-        if !cfg.tools.get(t.category).is_some_and(|o| o.iter().any(|x| x == t.op)) {
+        if !werk::always_permitted(t) && !cfg.tools.get(t.category).is_some_and(|o| o.iter().any(|x| x == t.op)) {
             return Err(format!("Deze agent heeft geen recht op {id} ({} {}); geef dat recht eerst bij Instellingen", t.category, t.op));
         }
         if !out.contains(&t.id) {
