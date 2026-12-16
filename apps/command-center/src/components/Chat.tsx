@@ -903,7 +903,7 @@ export function Chat({
   // geen bericht van de gebruiker bij (de kern beantwoordt de laatste echte vraag met de uitkomst).
   const autoSteps = useRef(0);
   const questionSeq = useRef(0);
-  const followUp = async (onderzoek = false) => {
+  const followUp = async (onderzoek = false, vanGesprek?: number) => {
     const max = onderzoek ? MAX_AUTO_ONDERZOEK : MAX_AUTO;
     if (agent !== "aria" || autoSteps.current >= max || stop?.active) return;
     const question = questionSeq.current;
@@ -911,6 +911,8 @@ export function Chat({
     // Het antwoord dat deze handeling aanvroeg kan nog afronden: even wachten (hooguit 10 seconden), niet overslaan.
     for (let i = 0; sendingRef.current && i < 100; i++) await new Promise((r) => setTimeout(r, 100));
     const convId = activeConvIdRef.current;
+    // B547: intussen een ander gesprek open: geen vervolgstap, want die zou in het verkeerde gesprek belanden.
+    if (vanGesprek !== undefined && vanGesprek !== convId) return;
     // Intussen een nieuwe vraag gesteld: die gaat voor, geen vervolgstap op de oude.
     if (convId === null || sendingRef.current || stop?.active || autoSteps.current >= max || question !== questionSeq.current) return;
     autoSteps.current += 1;
@@ -994,11 +996,15 @@ export function Chat({
   // wacht hierop, zodat een vervolgvraag in hetzelfde gesprek terechtkomt.
   // Per kaart: hoeveel uitkomsten al bewaard zijn (na "Verder" komt de rest er later bij).
   const recordedActs = useRef(new Map<number, number>());
+  // B547: per kaart het gesprek waarin hij ontstond (vastgelegd zodra de kaart verschijnt).
+  const actConv = useRef(new Map<number, number>());
   const recordChain = useRef<Promise<void>>(Promise.resolve());
   /** In de rij zetten: bewaren in het gesprek van nu (niet van het moment dat de rij eraan toe is). */
   const queueRecord = (command: string | null, outcome: string, actId?: number) => {
     if (agent !== "aria" || !outcome.trim()) return;
-    const convId = activeConvIdRef.current;
+    // B547: de uitkomst hoort bij het gesprek waarin de kaart ontstond, niet bij het gesprek dat nu toevallig open staat.
+    const eigen = actId !== undefined ? actConv.current.get(actId) : undefined;
+    const convId = eigen ?? activeConvIdRef.current;
     recordChain.current = recordChain.current.then(async () => {
       const req = viewReqRef.current;
       try {
@@ -1018,6 +1024,7 @@ export function Chat({
   };
   useEffect(() => {
     for (const a of acts) {
+      if (!actConv.current.has(a.id) && activeConvIdRef.current !== null) actConv.current.set(a.id, activeConvIdRef.current);
       const done = recordedActs.current.get(a.id) ?? 0;
       if (a.running || !a.results || a.results.length <= done) continue;
       recordedActs.current.set(a.id, a.results.length);
@@ -1028,7 +1035,7 @@ export function Chat({
       // Ook na het terugkijken in eerdere gesprekken denkt ARIA zelf verder met de gevonden fragmenten.
       if (a.fromAi && done === 0 && !cancelled.current[a.id] && (a.steps ?? []).some((st) => st.type === "arnetSourceSearch" || st.type === "arnetSourceRead" || st.type === "werkmapList" || st.type === "werkmapRead" || st.type === "werkmapSearch" || st.type === "readNamedDoc" || st.type === "readUrl" || st.type === "webSearch" || st.type === "webResearch" || st.type === "searchPastConversations" || st.type === "readSession")) {
         const onderzoek = (a.steps ?? []).every((st) => st.type === "readUrl" || st.type === "webSearch" || st.type === "webResearch");
-        void followUpRef.current(onderzoek);
+        void followUpRef.current(onderzoek, actConv.current.get(a.id));
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
