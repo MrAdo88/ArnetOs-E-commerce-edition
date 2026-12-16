@@ -360,7 +360,7 @@ pub(crate) fn brein_feit(
     conn: &Connection, settings: &Settings, edition: &crate::edition::Edition, agent_id: &str, sessie: Option<&agentconfig::ModelChoice>,
 ) -> String {
     let telling = crate::geheugen::overzicht(conn).unwrap_or_default();
-    // B551: verlopen herinneringen (einddatum voorbij) zijn goedgekeurd, maar worden niet meer gebruikt: niet als actief tellen.
+    // B553: verlopen herinneringen (einddatum voorbij) zijn goedgekeurd, maar worden niet meer gebruikt: niet als actief tellen.
     let verlopen = crate::geheugen::aantal_verlopen(conn).unwrap_or(0);
     let goed: i64 = telling.iter().map(|t| t.goedgekeurd).sum::<i64>() - verlopen;
     let verlopen_zin = if verlopen > 0 { format!(" in gebruik (plus {verlopen} verlopen: einddatum voorbij, die krijg je niet meer mee)") } else { String::new() };

@@ -339,7 +339,7 @@ pub fn soort(text: &str) -> Soort {
 pub fn bronversie(conn: &Connection, settings: &Settings, agent_id: &str, instructies: &str, sessiemodel: &str) -> Result<String, String> {
     let kennis: String = conn
         .query_row(
-            // Fase C (B551): een herinnering verloopt zonder dat er iets wordt opgeslagen (de dag gaat voorbij). Het aantal
+            // Fase C (B553): een herinnering verloopt zonder dat er iets wordt opgeslagen (de dag gaat voorbij). Het aantal
             // verlopen herinneringen (lokale dag) hoort dus bij de bronversie, anders steunt een bewaard antwoord er nog op.
             "SELECT (SELECT COUNT(*) || '/' || TOTAL(id) || '/' || COALESCE(MAX(updated_at), '') || '/' || TOTAL(approved)
                         || '/' || TOTAL(geldig_tot IS NOT NULL AND geldig_tot < ?1) FROM agent_memories)
@@ -1156,7 +1156,7 @@ mod tests {
         assert!(zoek_op(&p, "wat is branding", "het Engels", "v", 1001).unwrap().is_none());
     }
 
-    /// B551 (review): een herinnering die verloopt (de dag gaat voorbij, er wordt niets opgeslagen) maakt een bewaard
+    /// B553 (review): een herinnering die verloopt (de dag gaat voorbij, er wordt niets opgeslagen) maakt een bewaard
     /// antwoord ongeldig; anders kon de cache nog antwoorden met wat op de verlopen herinnering steunde.
     #[test]
     fn verlopen_herinnering_maakt_het_bewaarde_antwoord_ongeldig() {

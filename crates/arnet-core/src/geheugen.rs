@@ -366,7 +366,7 @@ fn lees_datum(w: &[&str], mut i: usize, vandaag: chrono::NaiveDate) -> Option<Ei
         return Some(match (delen.len(), n.as_slice()) {
             (3, [Some(j), Some(m), Some(d)]) if delen[0].len() == 4 => maak_datum(Some(*j as i32), *m, *d, vandaag),
             (3, [Some(d), Some(m), Some(j)]) if delen[2].len() == 4 => maak_datum(Some(*j as i32), *m, *d, vandaag),
-            // Review B551: "tot 2-3 dagen", "tot 1/2 van de voorraad", "tot 10-20 %": een aantal of een deel, geen datum.
+            // Review B553: "tot 2-3 dagen", "tot 1/2 van de voorraad", "tot 10-20 %": een aantal of een deel, geen datum.
             (2, _) if w.get(i + 1).is_some_and(|x| EENHEDEN.contains(x)) => return None,
             (2, [Some(d), Some(m)]) => maak_datum(None, *m, *d, vandaag),
             _ => Einddatum::Twijfel,
@@ -1209,7 +1209,7 @@ pub fn save_connector_preference(
         .map_err(err)?;
     if let Some((id, was_approved)) = existing {
         let next_approved = was_approved || approved;
-        // Review B551: was deze voorkeur verlopen, dan zegt de gebruiker hem nu opnieuw. "Bijgewerkt" terwijl hij niet meer
+        // Review B553: was deze voorkeur verlopen, dan zegt de gebruiker hem nu opnieuw. "Bijgewerkt" terwijl hij niet meer
         // gebruikt wordt, zou niet kloppen: de verlopen einddatum gaat eraf (verlengd zonder einddatum), en dat staat in het logboek.
         let was_verlopen = get(conn, id)?.verlopen;
         conn.execute(
@@ -1408,7 +1408,7 @@ mod tests {
         }
     }
 
-    /// Review B551: "N-M" of "N/M" zonder jaar met een eenheid erachter, of een percentage/bedrag, is geen datum.
+    /// Review B553: "N-M" of "N/M" zonder jaar met een eenheid erachter, of een percentage/bedrag, is geen datum.
     #[test]
     fn aantallen_delen_en_percentages_zijn_geen_einddatum() {
         let v = dag("2026-12-16");
@@ -1428,7 +1428,7 @@ mod tests {
         assert_eq!(lees_einddatum("onthoud dat de actie loopt tot 2-3.", v), Einddatum::Datum(dag("2027-03-02")));
     }
 
-    /// Review B551: de einddatum staat altijd als JJJJ-MM-DD met voorloopnullen in de database (die vergelijkt als tekst).
+    /// Review B553: de einddatum staat altijd als JJJJ-MM-DD met voorloopnullen in de database (die vergelijkt als tekst).
     #[test]
     fn einddatum_zonder_voorloopnullen_wordt_geweigerd() {
         let (_d, p, conn) = setup();
@@ -1439,7 +1439,7 @@ mod tests {
         assert!(add(&conn, &p, &NewMemory { geldig_tot: Some("2099-01-05".into()), ..mem(None, "feit", "X", "Iets") }).is_ok());
     }
 
-    /// Review B551: een verlopen koppelingsvoorkeur opnieuw opslaan zegt niet "bijgewerkt" terwijl hij niet meer gebruikt wordt:
+    /// Review B553: een verlopen koppelingsvoorkeur opnieuw opslaan zegt niet "bijgewerkt" terwijl hij niet meer gebruikt wordt:
     /// de verlopen einddatum gaat eraf (de voorkeur geldt weer), en dat staat in het logboek.
     #[test]
     fn verlopen_koppelingsvoorkeur_opnieuw_opslaan_geldt_weer() {

@@ -18,7 +18,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## Afwijsreden overal, seintje vóór geheugenvoorstellen vervallen, einddatum bij een herinnering (B551, ARIA-interview ronde 3 fase C) (16-12)
+## Afwijsreden overal, seintje vóór geheugenvoorstellen vervallen, einddatum bij een herinnering (B553, ARIA-interview ronde 3 fase C) (16-12)
 
 ✅ Gebouwd en lokaal getest op de werktak `claude/aria-wensen-c` (nog niet samengevoegd), met de punten uit de review verwerkt. Database nu SCHEMA_V91.
 - **Afwijsreden overal:** de vraag "Waarom wijs je dit af? (optioneel)" staat nu ook bij *Afwijzen* in de rechterkolom ("Wacht op jou"), in de sessiekolom van het ARIA-gesprek (*Direct afwijzen*) en bij de afwijsknoppen in de chat. Overslaan mag, *Toch niet* gaat terug, en levert de afwijzing een geheugenvoorstel op, dan staat er "ARIA stelt voor dit te onthouden" met de knop *Bekijk bij Geheugen*. Vragen om toegang tot je computer houden de gewone knoppen.

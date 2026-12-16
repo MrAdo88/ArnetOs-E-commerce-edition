@@ -6779,7 +6779,7 @@ Map: ${folder ?? "~"}
         existing.content = cleanContent;
         existing.approved = true;
         existing.updated_at = now();
-        // Zelfde als de kern (B551): een verlopen voorkeur opnieuw opslaan haalt de einddatum weg, en dat staat in het logboek.
+        // Zelfde als de kern (B553): een verlopen voorkeur opnieuw opslaan haalt de einddatum weg, en dat staat in het logboek.
         const wasVerlopen = isVerlopen(existing.geldig_tot);
         if (wasVerlopen) existing.geldig_tot = null;
         append("Koppelingsvoorkeur bijgewerkt", `${project}: ${cleanTitle}${wasVerlopen ? " (was verlopen; einddatum verwijderd, geldt weer)" : ""}`);

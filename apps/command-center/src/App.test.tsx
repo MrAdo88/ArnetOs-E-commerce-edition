@@ -6306,7 +6306,7 @@ describe("ARIA's wensen ronde 3, fase C", () => {
     expect([v.status, v.reject_reason ?? null]).toEqual(["afgewezen", null]);
   }, 20000);
 
-  it("toegang tot de computer: in de sessiekolom en de chat direct afwijzen, zonder redenkeuze (review B551)", async () => {
+  it("toegang tot de computer: in de sessiekolom en de chat direct afwijzen, zonder redenkeuze (review B553)", async () => {
     const titel = "Toegang tot map /home/demo/Documenten: alleen lezen";
     // Sessiekolom.
     sessionStorage.setItem("arnet.hub", "1");

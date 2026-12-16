@@ -2643,7 +2643,7 @@ mod tests {
         let geldig_kolom: i64 = conn.query_row("SELECT COUNT(*) FROM pragma_table_info('agent_memories') WHERE name = 'geldig_tot'", [], |r| r.get(0)).unwrap();
         let met_einddatum: i64 = conn.query_row("SELECT COUNT(*) FROM agent_memories WHERE geldig_tot IS NOT NULL", [], |r| r.get(0)).unwrap();
         assert_eq!((geldig_kolom, met_einddatum), (1, 0), "V91: einddatum bij herinneringen");
-        // V90 → V91 met een herinnering erin (B551): een database van versie 90 (zonder de kolom) met een goedgekeurde
+        // V90 → V91 met een herinnering erin (B553): een database van versie 90 (zonder de kolom) met een goedgekeurde
         // herinnering; na de upgrade staat die er nog, zonder einddatum.
         let v90 = open_in_memory().unwrap();
         v90.execute(

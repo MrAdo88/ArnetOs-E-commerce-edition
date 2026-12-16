@@ -6079,7 +6079,7 @@ mod tests {
         // Het hoort bij het brein-feit dat ARIA krijgt als het over haarzelf of ARNET gaat.
         let f = brein_feit(&conn, &Settings::default(), &ecom, "ceo", None);
         assert!(f.contains("Concepten klaarzetten als routine"), "{f}");
-        // B551 (review): een verlopen herinnering telt niet als goedgekeurd en in gebruik.
+        // B553 (review): een verlopen herinnering telt niet als goedgekeurd en in gebruik.
         {
             let (_d2, p2, c2) = setup();
             let n = crate::geheugen::NewMemory { agent_id: None, kind: "feit".into(), project: String::new(), title: "Actie".into(), content: "De actie loopt".into(), source: "test".into(), checked_at: None, geldig_tot: None };

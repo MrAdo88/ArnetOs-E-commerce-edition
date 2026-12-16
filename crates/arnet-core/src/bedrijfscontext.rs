@@ -462,7 +462,7 @@ mod tests {
         assert!(!t.contains("Verzonnen doel") && !t.contains("Elke week een post") && !t.contains("Amazon"), "{t}");
     }
 
-    /// B551 (review): een winkeldoel met een einddatum die voorbij is, telt niet meer mee.
+    /// B553 (review): een winkeldoel met een einddatum die voorbij is, telt niet meer mee.
     #[test]
     fn verlopen_winkeldoel_telt_niet() {
         let (_d, p, conn) = setup();

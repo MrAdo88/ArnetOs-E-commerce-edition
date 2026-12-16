@@ -128,7 +128,7 @@ getallen, bedragen, links, data, beloftes of een weggevallen "niet" laat ARNET w
 herkent die controle niet, dus lees altijd zelf mee. Nog niet: concepten van vóór het aanzetten alsnog nakijken, en
 factuurherinneringen (die tekst maakt ARNET pas bij versturen). Dit komt naast de vaste controle van B520 (geen AI, altijd aan voor mails); de AI-ronde is optioneel.
 
-**Status fase C (B551, 16 december 2026): gebouwd op de werktak `claude/aria-wensen-c`, nog niet samengevoegd.** (1) De
+**Status fase C (B553, 16 december 2026): gebouwd op de werktak `claude/aria-wensen-c`, nog niet samengevoegd.** (1) De
 redenkeuze bij afwijzen staat nu overal: ook in de rechterkolom ("Wacht op jou"), in de sessiekolom en bij de afwijsknoppen in de
 chat, met dezelfde melding als ARIA iets voorstelt te onthouden. (2) Seintje vóór geheugenvoorstellen vervallen: één regel in de
 dagelijkse briefing als er voorstellen binnen 5 dagen vervallen ("zeg 'loop de geheugenvoorstellen door'"); ARIA weet het ook.
