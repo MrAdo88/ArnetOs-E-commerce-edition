@@ -59,7 +59,7 @@ export function Sessions({ embedded = false }: { embedded?: boolean } = {}) {
     setReloadKey((k) => k + 1);
   };
   const agents = usePolled(useCallback(() => backend.listAgents(), [backend]), 30_000);
-  // B511: de status van elke sessie (draaiend icoontje, blauw of oranje stipje), vaak ververst want hij verandert snel.
+  // B514: de status van elke sessie (draaiend icoontje, blauw of oranje stipje), vaak ververst want hij verandert snel.
   const { t } = useT();
   const statusPoll = usePolled(useCallback(() => backend.sessieStatussen(), [backend]), 2_000);
   const statusVan = new Map<number, SessieStatus>((statusPoll.data ?? []).map((s) => [s.id, s]));
@@ -102,7 +102,7 @@ export function Sessions({ embedded = false }: { embedded?: boolean } = {}) {
       setView(v);
       if (v && v.conversation.id !== selected) setSelected(v.conversation.id);
       if (v) void reload();
-      // B511: wat je nu ziet, is gelezen (het blauwe stipje gaat weg).
+      // B514: wat je nu ziet, is gelezen (het blauwe stipje gaat weg).
       if (v) markRead(v.conversation.id);
     },
     [selected, reload, markRead],
@@ -167,7 +167,7 @@ export function Sessions({ embedded = false }: { embedded?: boolean } = {}) {
     }
   }, [running.length, waiting.length, panel]);
 
-  // B511: het teken naast de sessienaam. Bij de open sessie geen stipje (je ziet hem al), wel het draaiende icoontje.
+  // B514: het teken naast de sessienaam. Bij de open sessie geen stipje (je ziet hem al), wel het draaiende icoontje.
   const indicator = (c: AssistantConversation) => {
     const st = statusVan.get(c.id);
     if (!st || st.status === "stil") return null;

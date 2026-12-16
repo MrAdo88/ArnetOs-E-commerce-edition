@@ -599,7 +599,7 @@ export const ar: Record<Key, string> = {
   "reject.reasonLabel": "سبب الرفض",
   "reject.done": "مرفوض: {title}",
   "reject.doneReason": "مرفوض ({reason}): {title}",
-  // B511: status naast elke sessienaam.
+  // B514: status naast elke sessienaam.
   "sessie.status.bezig": "ARIA تعمل الآن",
   "sessie.status.goedkeuring": "بانتظار موافقتك أو نقرتك",
   "sessie.status.goedkeuringWat": "بانتظار نقرتك: {wat}",

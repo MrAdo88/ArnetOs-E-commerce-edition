@@ -1,4 +1,4 @@
-//! B511: sessies die van elkaar weten. Elke ARIA-sessie heeft een kort, gedeeld sessiegeheugen: de titel, waar hij
+//! B514: sessies die van elkaar weten. Elke ARIA-sessie heeft een kort, gedeeld sessiegeheugen: de titel, waar hij
 //! mee bezig is (de laatste vraag), de laatste stap (het laatste antwoord of de klik waar hij op wacht) en de status.
 //! Elke andere sessie kan dat lezen, zodat ARIA weet welke sessie waarmee bezig is, en kan met de handeling
 //! `sessie_lezen` het verloop van een andere sessie opvragen. **Alleen lezen**: niets hier schrijft in een andere

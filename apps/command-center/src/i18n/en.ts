@@ -598,7 +598,7 @@ export const en: Record<Key, string> = {
   "reject.reasonLabel": "Reason for rejecting",
   "reject.done": "Rejected: {title}",
   "reject.doneReason": "Rejected ({reason}): {title}",
-  // B511: status naast elke sessienaam.
+  // B514: status naast elke sessienaam.
   "sessie.status.bezig": "ARIA is working",
   "sessie.status.goedkeuring": "Waiting for your approval or click",
   "sessie.status.goedkeuringWat": "Waiting for your click: {wat}",

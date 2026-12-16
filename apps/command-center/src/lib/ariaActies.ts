@@ -73,7 +73,7 @@ export type AriaStep =
   | { type: "webResearch"; query: string }
   /** Terugkijken en zoeken in eerdere gesprekken en uitkomsten (alleen lezen binnen ARNET). */
   | { type: "searchPastConversations"; query: string }
-  /** B511: het verloop van een andere sessie lezen (alleen lezen; ARIA schrijft of doet daar nooit iets). */
+  /** B514: het verloop van een andere sessie lezen (alleen lezen; ARIA schrijft of doet daar nooit iets). */
   | { type: "readSession"; id: number }
   /** B245: hardware-detectie opvragen via ARIA. */
   | { type: "hardware" }
@@ -364,7 +364,7 @@ export function pageMessage(page: AriaPageRead, url: string): string {
 const RESEARCH_RE = /^zoek bronnen op internet over (.{2,200})$/i;
 /** De opdrachtzin van de kern voor eerdere_gesprekken_zoeken (`assistent::EERDERE_GESPREKKEN_ZOEKEN`). */
 const PAST_CONV_RE = /^zoek in eerdere gesprekken over (.{2,120})$/i;
-/** B511: de opdrachtzin van de kern voor sessie_lezen (`assistent::SESSIE_LEZEN`), alleen met een nummer. */
+/** B514: de opdrachtzin van de kern voor sessie_lezen (`assistent::SESSIE_LEZEN`), alleen met een nummer. */
 const READ_SESSION_RE = /^lees sessie #?(\d{1,9})$/i;
 
 /** B455: de opdrachtzin van de kern voor map_openen (`assistent::map_zin`), met de vaste naam (id) van de map. */
@@ -1704,7 +1704,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           };
         }
       } else if (step.type === "readSession") {
-        // B511: alleen lezen: het gedeelde geheugen en de laatste berichten van een andere sessie. Er gaat niets naar die sessie.
+        // B514: alleen lezen: het gedeelde geheugen en de laatste berichten van een andere sessie. Er gaat niets naar die sessie.
         const tekst = await d.backend.sessieLezen(step.id, d.conversationId ?? null);
         const en = d.lang === "en";
         r = {

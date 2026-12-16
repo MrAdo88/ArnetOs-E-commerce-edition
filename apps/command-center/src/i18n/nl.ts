@@ -604,7 +604,7 @@ export const nl = {
   "reject.reasonLabel": "Reden van afwijzen",
   "reject.done": "Afgewezen: {title}",
   "reject.doneReason": "Afgewezen ({reason}): {title}",
-  // B511: status naast elke sessienaam.
+  // B514: status naast elke sessienaam.
   "sessie.status.bezig": "ARIA is bezig",
   "sessie.status.goedkeuring": "Wacht op jouw goedkeuring of klik",
   "sessie.status.goedkeuringWat": "Wacht op jouw klik: {wat}",

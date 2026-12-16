@@ -1059,7 +1059,7 @@ export function Chat({
   onConversationRef.current = onConversation;
   useEffect(() => onConversationRef.current?.(view), [view]);
 
-  // B511: de status van deze sessie voor de linkerkolom. Het scherm meldt of het nog stappen uitvoert (draaiend icoontje)
+  // B514: de status van deze sessie voor de linkerkolom. Het scherm meldt of het nog stappen uitvoert (draaiend icoontje)
   // en waar de sessie op jouw klik wacht (oranje stipje). Alleen voor de sessie die hier echt open staat: tijdens het
   // wisselen (gekozen sessie ≠ getoonde sessie) zegt dit scherm niets, zodat een andere sessie zijn stipje houdt.
   const wachtOpKlik = useMemo(() => {

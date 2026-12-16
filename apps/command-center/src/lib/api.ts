@@ -1012,15 +1012,15 @@ export interface Backend {
   assistantSetWerkmap(id: number, map: string): Promise<AssistantConversation>;
   /** B420: waar nieuwe werkmappen komen. */
   werkmapBasis(): Promise<string>;
-  /** B511: de status van alle sessies (stipjes in de linkerkolom). */
+  /** B514: de status van alle sessies (stipjes in de linkerkolom). */
   sessieStatussen(): Promise<SessieStatus[]>;
-  /** B511: het scherm meldt wat het voor een sessie doet: nog stappen uitvoeren (`bezig`), wachten op een klik (`wacht`, leeg = niet). */
+  /** B514: het scherm meldt wat het voor een sessie doet: nog stappen uitvoeren (`bezig`), wachten op een klik (`wacht`, leeg = niet). */
   sessieMelden(id: number, bezig: boolean, wacht: string): Promise<SessieStatus>;
-  /** B511: de sessie staat open: het nieuwe antwoord is gelezen. */
+  /** B514: de sessie staat open: het nieuwe antwoord is gelezen. */
   sessieGelezen(id: number): Promise<SessieStatus>;
-  /** B511: het gedeelde sessiegeheugen van de andere sessies (zonder `behalve`). */
+  /** B514: het gedeelde sessiegeheugen van de andere sessies (zonder `behalve`). */
   sessieGeheugenOverzicht(behalve: number | null): Promise<SessieGeheugen[]>;
-  /** B511: het verloop van een andere sessie lezen (alleen lezen; tekst voor ARIA, nooit een opdracht). */
+  /** B514: het verloop van een andere sessie lezen (alleen lezen; tekst voor ARIA, nooit een opdracht). */
   sessieLezen(id: number, eigen: number | null): Promise<string>;
   /** B420: een map kiezen met het systeemvenster (`null` = geannuleerd). */
   werkmapKiezen(): Promise<string | null>;

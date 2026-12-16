@@ -2527,7 +2527,7 @@ export function createMockBackend(
     return pad;
   };
   let conversationSeq = 0;
-  // B511: status per sessie in de demo (zelfde regels als `sessiegeheugen.rs`): gelezen tot, wacht op klik, scherm bezig.
+  // B514: status per sessie in de demo (zelfde regels als `sessiegeheugen.rs`): gelezen tot, wacht op klik, scherm bezig.
   const sessieStatus = new Map<number, { gelezen_tot: number; wacht: string; bezig: boolean }>();
   function sessieStatusVan(id: number): SessieStatus {
     const s = sessieStatus.get(id) ?? { gelezen_tot: 0, wacht: "", bezig: false };

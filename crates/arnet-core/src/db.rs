@@ -2367,7 +2367,7 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(&format!("{SCHEMA_V87} PRAGMA user_version = 87;")).map_err(err)?;
     }
     if version < 88 {
-        // B511: status per sessie (stipjes in de linkerkolom) en wat je al gelezen hebt; bestaande sessies gelden als gelezen.
+        // B514: status per sessie (stipjes in de linkerkolom) en wat je al gelezen hebt; bestaande sessies gelden als gelezen.
         conn.execute_batch(&format!("{} PRAGMA user_version = 88;", crate::sessiegeheugen::SCHEMA)).map_err(err)?;
     }
     Ok(())

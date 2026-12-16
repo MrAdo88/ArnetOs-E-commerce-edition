@@ -401,7 +401,7 @@ const ARIA_HANDELINGEN: [Handeling; 27] = [
     h("openstaande_opdracht_hervatten", "Een opdracht die bij jou lag weer door het team laten oppakken"),
     // Terugkijken en zoeken in eerdere gesprekken en uitkomsten (alleen lezen, binnen ARNET).
     h("eerdere_gesprekken_zoeken", "Terugkijken en zoeken in eerdere gesprekken en uitkomsten (alleen lezen)"),
-    // B511: het verloop van een andere sessie lezen (alleen lezen; nooit schrijven of iets uitvoeren in die sessie).
+    // B514: het verloop van een andere sessie lezen (alleen lezen; nooit schrijven of iets uitvoeren in die sessie).
     h("sessie_lezen", "Het verloop van een andere sessie lezen (alleen lezen; schrijft niets in die sessie)"),
     Handeling {
         soort: "arnet_code_testen",

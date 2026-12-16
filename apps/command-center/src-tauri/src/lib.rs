@@ -2327,35 +2327,35 @@ async fn assistant_set_werkmap(id: i64, map: String) -> Result<arnet_core::assis
     .await
 }
 
-/// B511: de status van alle sessies (stipjes in de linkerkolom: bezig, wacht op klik, ongelezen).
+/// B514: de status van alle sessies (stipjes in de linkerkolom: bezig, wacht op klik, ongelezen).
 #[tauri::command]
 async fn sessie_statussen() -> Result<Vec<arnet_core::sessiegeheugen::SessieStatus>, String> {
     let p = paths()?;
     blocking(move || arnet_core::sessiegeheugen::statussen(&db::open(&p)?)).await
 }
 
-/// B511: het scherm meldt wat het voor een sessie doet (nog stappen uitvoeren, wachten op jouw klik).
+/// B514: het scherm meldt wat het voor een sessie doet (nog stappen uitvoeren, wachten op jouw klik).
 #[tauri::command]
 async fn sessie_melden(id: i64, bezig: bool, wacht: String) -> Result<arnet_core::sessiegeheugen::SessieStatus, String> {
     let p = paths()?;
     blocking(move || arnet_core::sessiegeheugen::melden(&db::open(&p)?, id, bezig, &wacht)).await
 }
 
-/// B511: je hebt de sessie open: het nieuwe antwoord is gelezen.
+/// B514: je hebt de sessie open: het nieuwe antwoord is gelezen.
 #[tauri::command]
 async fn sessie_gelezen(id: i64) -> Result<arnet_core::sessiegeheugen::SessieStatus, String> {
     let p = paths()?;
     blocking(move || arnet_core::sessiegeheugen::gelezen(&db::open(&p)?, id)).await
 }
 
-/// B511: het gedeelde sessiegeheugen van de andere sessies (titel, waar ze mee bezig zijn, laatste stap, status).
+/// B514: het gedeelde sessiegeheugen van de andere sessies (titel, waar ze mee bezig zijn, laatste stap, status).
 #[tauri::command]
 async fn sessie_geheugen_overzicht(behalve: Option<i64>) -> Result<Vec<arnet_core::sessiegeheugen::SessieGeheugen>, String> {
     let p = paths()?;
     blocking(move || arnet_core::sessiegeheugen::overzicht(&db::open(&p)?, behalve, 20)).await
 }
 
-/// B511: ARIA leest het verloop van een andere sessie (handeling `sessie_lezen`). Alleen lezen, met een regel in het logboek.
+/// B514: ARIA leest het verloop van een andere sessie (handeling `sessie_lezen`). Alleen lezen, met een regel in het logboek.
 #[tauri::command]
 async fn sessie_lezen(id: i64, eigen: Option<i64>) -> Result<String, String> {
     let p = paths()?;

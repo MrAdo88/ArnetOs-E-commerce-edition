@@ -4139,7 +4139,7 @@ html[data-kleur="licht"] .ses-item:not(.on) { border-color: rgba(15, 27, 46, 0.2
 .ses-open { display: flex; align-items: baseline; gap: 6px; flex: 1; min-width: 0; background: none; border: 0; color: var(--text); text-align: left; cursor: pointer; padding: 5px 0; }
 .ses-title { font-weight: 500; font-size: 0.86rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
 .ses-item.on .ses-title { font-weight: 600; }
-/* B511: status naast de sessienaam, zoals in de Claude-app: draaiend = bezig, blauw = nieuw antwoord, oranje = wacht op jouw klik. */
+/* B514: status naast de sessienaam, zoals in de Claude-app: draaiend = bezig, blauw = nieuw antwoord, oranje = wacht op jouw klik. */
 .ses-status { display: inline-block; flex: none; vertical-align: middle; margin-right: 2px; }
 span.ses-status { width: 8px; height: 8px; border-radius: 50%; }
 .ses-status.ongelezen { background: #3b82f6; box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.25); }

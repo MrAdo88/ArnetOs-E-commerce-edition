@@ -1,4 +1,4 @@
-// B511: sessies die van elkaar weten (gedeeld sessiegeheugen, alleen lezen) en de status naast elke sessienaam,
+// B514: sessies die van elkaar weten (gedeeld sessiegeheugen, alleen lezen) en de status naast elke sessienaam,
 // tegen de demo-backend (zelfde regels als sessiegeheugen.rs).
 import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -36,7 +36,7 @@ async function tweeSessies(backend: Backend) {
 
 const status = async (backend: Backend, id: number) => (await backend.sessieStatussen()).find((s) => s.id === id)?.status;
 
-describe("Sessies werken samen en tonen hun status (B511)", () => {
+describe("Sessies werken samen en tonen hun status (B514)", () => {
   it("blauw na een nieuw antwoord, weg na openen; oranje bij een klik; draaiend als het scherm nog bezig is", async () => {
     const backend = createMockBackend();
     const { a, b } = await tweeSessies(backend);

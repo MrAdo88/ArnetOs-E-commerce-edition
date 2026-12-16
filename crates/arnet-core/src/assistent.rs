@@ -3029,7 +3029,7 @@ pub fn read_action(raw: &str) -> Option<String> {
 pub const OPZOEKEN: &str = "zoek bronnen op internet over ";
 /// Begin van de opdrachtzin voor `eerdere_gesprekken_zoeken` (de interface zoekt in eerdere gesprekken en geeft ARIA een vervolgbeurt).
 pub const EERDERE_GESPREKKEN_ZOEKEN: &str = "zoek in eerdere gesprekken over ";
-/// B511: begin van de opdrachtzin voor `sessie_lezen` (de interface leest een andere sessie en geeft ARIA een vervolgbeurt).
+/// B514: begin van de opdrachtzin voor `sessie_lezen` (de interface leest een andere sessie en geeft ARIA een vervolgbeurt).
 pub const SESSIE_LEZEN: &str = "lees sessie ";
 
 /// Review B382: alleen de broncode-handelingen uit een opdrachtzin (voor een vervolgstap); de rest valt weg.
@@ -3462,7 +3462,7 @@ fn one_action(h: &serde_json::Value) -> Option<String> {
                 .filter(|q| q.chars().count() >= 2)
                 .map(|q| format!("{EERDERE_GESPREKKEN_ZOEKEN}{q}"))
         }
-        // B511: het verloop van een andere sessie lezen (alleen lezen; ARIA krijgt een vervolgbeurt). Alleen een nummer.
+        // B514: het verloop van een andere sessie lezen (alleen lezen; ARIA krijgt een vervolgbeurt). Alleen een nummer.
         "sessie_lezen" => {
             let v = [&h["sessie"], &h["id"], &h["nummer"]].into_iter().find(|v| !v.is_null())?;
             let n = v.as_i64().or_else(|| v.as_str().map(|s| s.trim().trim_start_matches('#')).and_then(|s| s.parse().ok()))?;
@@ -3874,7 +3874,7 @@ fn respond_inner(
             conn.last_insert_rowid()
         }
     };
-    // B511: zolang dit antwoord geschreven wordt, toont de linkerkolom een draaiend icoontje bij deze sessie.
+    // B514: zolang dit antwoord geschreven wordt, toont de linkerkolom een draaiend icoontje bij deze sessie.
     let _bezig = crate::sessiegeheugen::Bezig::start(id);
     let vervolg_tekst;
     let (text, vervolg_uitkomst) = if vervolg_beurt {
@@ -4228,7 +4228,7 @@ fn respond_inner(
     if let Some(map) = &werkmap {
         feiten = format!("{feiten}\n{}", crate::werkmap::feit(map));
     }
-    // B511: ARIA weet welke andere sessies er zijn en waar ze mee bezig zijn (gedeeld sessiegeheugen, alleen lezen).
+    // B514: ARIA weet welke andere sessies er zijn en waar ze mee bezig zijn (gedeeld sessiegeheugen, alleen lezen).
     if speaker == ARIA {
         if let Some(andere) = crate::sessiegeheugen::feit(conn, id) {
             feiten = format!("{feiten}\n{andere}");
