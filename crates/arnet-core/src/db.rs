@@ -1962,8 +1962,40 @@ ALTER TABLE app_actions_new RENAME TO app_actions;
 /// concept zolang de verbeterde versie in gebruik is, zodat terugzetten kan).
 pub const SCHEMA_V90: &str = "";
 
+/// V91 (B551, GitHub-software fase 2): wat ARNET van GitHub downloadde en installeerde, met repository, versie,
+/// bestand, adres, grootte, verwachte en gemeten SHA-256, pad, status, wie het vroeg en waarom, en de goedkeuring.
+pub const SCHEMA_V91: &str = "
+CREATE TABLE IF NOT EXISTS github_installaties (
+    id               INTEGER PRIMARY KEY,
+    repo             TEXT NOT NULL,
+    tag              TEXT NOT NULL,
+    bestand          TEXT NOT NULL,
+    url              TEXT NOT NULL,
+    grootte          INTEGER NOT NULL,
+    sha256_verwacht  TEXT,
+    controlesom_url  TEXT,
+    controlesom_naam TEXT,
+    sha256           TEXT,
+    controle         TEXT NOT NULL DEFAULT '',
+    soort            TEXT NOT NULL,
+    os               TEXT NOT NULL,
+    status           TEXT NOT NULL CHECK (status IN ('wacht_op_goedkeuring', 'afgewezen', 'wachtrij', 'downloaden', 'gedownload', 'geopend', 'geinstalleerd', 'mislukt', 'geannuleerd')),
+    gedaan           INTEGER NOT NULL DEFAULT 0,
+    pad              TEXT,
+    app              TEXT,
+    apps_voor        TEXT,
+    fout             TEXT,
+    wie              TEXT NOT NULL,
+    waarom           TEXT NOT NULL DEFAULT '',
+    approval_id      INTEGER NOT NULL UNIQUE REFERENCES approvals(id),
+    task_id          INTEGER NOT NULL REFERENCES tasks(id),
+    created_at       TEXT NOT NULL,
+    updated_at       TEXT NOT NULL
+);
+";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 90;
+pub const LATEST: i64 = 91;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2413,6 +2445,10 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
         add_column_once(conn, "approvals", "concept_origineel", "TEXT")?;
         conn.execute_batch(&format!("{SCHEMA_V90} PRAGMA user_version = 90;")).map_err(err)?;
     }
+    if version < 91 {
+        // B551: GitHub-installaties (fase 2).
+        conn.execute_batch(&format!("{SCHEMA_V91} PRAGMA user_version = 91;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -2629,6 +2665,9 @@ mod tests {
             "SELECT nakijk_status, nakijk_ai, concept_origineel FROM approvals WHERE title = 'Oude goedkeuring'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         ).unwrap();
         assert_eq!((nakijk, st, ai, orig), (5, None, 0, None), "V90: nakijkkolommen bij goedkeuringen");
+        // V91 (B551): GitHub-installaties bestaan en zijn leeg; de oude taak is er nog.
+        let gh: i64 = conn.query_row("SELECT COUNT(*) FROM github_installaties", [], |r| r.get(0)).unwrap();
+        assert_eq!(gh, 0, "V91: tabel voor GitHub-installaties");
         // V86 (fase A): bestaande testgevallen blijven antwoordgevallen.
         let mode_col: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('eval_cases') WHERE name = 'mode')", [], |r| r.get(0)).unwrap();
         assert!(mode_col, "eval_cases.mode ontbreekt na de upgrade");

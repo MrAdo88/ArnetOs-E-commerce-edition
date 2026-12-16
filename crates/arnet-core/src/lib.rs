@@ -62,6 +62,7 @@ pub mod fastpath_lokaal;
 pub mod geheugen;
 pub mod github;
 pub mod github_software;
+pub mod github_install;
 pub mod gitwerk;
 pub mod snel;
 pub mod software;

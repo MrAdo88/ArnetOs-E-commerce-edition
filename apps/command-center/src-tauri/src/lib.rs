@@ -1152,6 +1152,44 @@ async fn github_kaart(repo: String) -> Result<arnet_core::github_software::Kaart
     blocking(move || arnet_core::github_software::kaart_hier(&paths()?, arnet_core::github::API_URL, &repo)).await
 }
 
+/// GitHub-software (B551, fase 2): installeren áánvragen. Maakt alleen een goedkeuring met de kaart; downloaden gebeurt
+/// pas na goedkeuring, door de agent-runtime.
+#[tauri::command]
+async fn github_installeren_aanvragen(repo: String, waarom: String, groot_bevestigd: bool) -> Result<arnet_core::github_install::Installatie, String> {
+    blocking(move || {
+        let a = arnet_core::github_install::Aanvraag { repo: &repo, agent_id: "assistent", wie: "gebruiker", waarom: &waarom, groot_bevestigd };
+        arnet_core::github_install::aanvragen_hier(&conn()?, &paths()?, arnet_core::github::API_URL, &a)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn github_installaties() -> Result<Vec<arnet_core::github_install::Installatie>, String> {
+    blocking(|| arnet_core::github_install::lijst(&conn()?, 50)).await
+}
+
+#[tauri::command]
+async fn github_installatie_annuleren(id: i64) -> Result<arnet_core::github_install::Installatie, String> {
+    blocking(move || arnet_core::github_install::annuleren(&conn()?, &paths()?, id)).await
+}
+
+/// Het installatieprogramma openen gebeurt alleen op een klik van de gebruiker, via het gewone systeem (met de
+/// waarschuwingen van Windows SmartScreen of macOS Gatekeeper). Vlak ervoor controleert de kern de SHA-256 opnieuw.
+#[tauri::command]
+async fn github_installatieprogramma_openen(id: i64) -> Result<(), String> {
+    blocking(move || {
+        let pad = arnet_core::github_install::voor_openen(&conn()?, &paths()?, id, &arnet_core::desktop_apps::installed())?;
+        crate::openen::open(&pad).map_err(|e| format!("Openen lukte niet: {e}"))
+    })
+    .await
+}
+
+/// Na het installeren: staat er een nieuw programma in Apps? Pas dan "geïnstalleerd".
+#[tauri::command]
+async fn github_installatie_controleren(id: i64) -> Result<arnet_core::github_install::Installatie, String> {
+    blocking(move || arnet_core::github_install::controleren(&conn()?, &paths()?, id, &arnet_core::desktop_apps::installed())).await
+}
+
 /// Softwareregister (B161): alle software die ARNET kent, met de echte stand. Alleen lezen: het
 /// register installeert of koppelt niets. Leest alleen óf een sleutel bestaat, nooit de waarde.
 #[tauri::command]
@@ -3572,6 +3610,11 @@ pub fn run() {
             software_registry,
             github_zoeken,
             github_kaart,
+            github_installeren_aanvragen,
+            github_installaties,
+            github_installatie_annuleren,
+            github_installatieprogramma_openen,
+            github_installatie_controleren,
             serverpakket_status,
             serverpakket_start,
             serverpakket_stop,

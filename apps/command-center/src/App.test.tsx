@@ -5663,7 +5663,7 @@ describe("GitHub-software, fase 1 (B550)", () => {
     await screen.findByRole("navigation", { name: "Hoofdmenu" });
     nav("GitHub");
     const page = within(await screen.findByRole("region", { name: "GitHub" }));
-    expect(page.getByText(/hier wordt niets gedownload of geïnstalleerd/)).toBeTruthy();
+    expect(page.getByText(/Installeren kan alleen na jouw goedkeuring/)).toBeTruthy();
     fireEvent.change(page.getByRole("textbox", { name: "Zoeken op GitHub" }), { target: { value: "demo" } });
     fireEvent.click(page.getByRole("button", { name: "Zoeken" }));
     const results = within(await page.findByRole("list", { name: "Zoekresultaten" }));
@@ -5672,10 +5672,10 @@ describe("GitHub-software, fase 1 (B550)", () => {
     // Gezonde release: bestand voor deze computer, controlesom, geen waarschuwingen.
     fireEvent.click(within(results.getByRole("listitem", { name: "demo-studio/fotobewerker" })).getByRole("button", { name: "Bekijken" }));
     let kaart = within(await page.findByRole("region", { name: "Kaart demo-studio/fotobewerker" }));
-    expect(kaart.getByText(/fotobewerker-3.2.0.x86_64.AppImage/)).toBeTruthy();
+    expect(kaart.getAllByText(/fotobewerker-3.2.0.x86_64.AppImage/).length).toBeGreaterThan(0);
     expect(kaart.getByText(/GitHub bewaart een SHA-256/)).toBeTruthy();
     expect(kaart.getByText("Geen waarschuwingen gevonden.")).toBeTruthy();
-    expect(kaart.queryByRole("button", { name: /Installeren|Downloaden/ })).toBeNull();
+    expect(kaart.queryByRole("button", { name: /Downloaden/ })).toBeNull();
     // Alleen Windows, geen licentie, oud, kleine maker: alles eerlijk gemeld.
     fireEvent.click(within(results.getByRole("listitem", { name: "kleine-maker/notitie-app" })).getByRole("button", { name: "Bekijken" }));
     kaart = within(await page.findByRole("region", { name: "Kaart kleine-maker/notitie-app" }));
@@ -5690,6 +5690,54 @@ describe("GitHub-software, fase 1 (B550)", () => {
     await backend.setEmergencyStop(true, "test");
     await expect(backend.githubZoeken("demo", "")).rejects.toMatch(/noodstop/);
     await expect(backend.githubKaart("demo-studio/fotobewerker")).rejects.toMatch(/noodstop/);
+  });
+});
+
+describe("GitHub-software, fase 2: installeren met goedkeuring (B551)", () => {
+  it("aanvragen maakt alleen een goedkeuring; afwijzen of de demo installeert niets; geen bestand = geen knop", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByRole("navigation", { name: "Hoofdmenu" });
+    nav("GitHub");
+    const page = within(await screen.findByRole("region", { name: "GitHub" }));
+    fireEvent.change(page.getByRole("textbox", { name: "Zoeken op GitHub" }), { target: { value: "demo" } });
+    fireEvent.click(page.getByRole("button", { name: "Zoeken" }));
+    const results = within(await page.findByRole("list", { name: "Zoekresultaten" }));
+    fireEvent.click(within(results.getByRole("listitem", { name: "demo-studio/fotobewerker" })).getByRole("button", { name: "Bekijken" }));
+    const kaart = within(await page.findByRole("region", { name: "Kaart demo-studio/fotobewerker" }));
+    expect(kaart.getByText(/het programma start niet vanzelf/)).toBeTruthy();
+    fireEvent.change(kaart.getByRole("textbox", { name: /Waarvoor heb je het nodig/ }), { target: { value: "foto's bijsnijden" } });
+    fireEvent.click(kaart.getByRole("button", { name: "Installeren aanvragen" }));
+    expect((await kaart.findByRole("status")).textContent).toMatch(/Goedkeuringen .*Er is nog niets gedownload/);
+    // De goedkeuring heeft de kaart erbij, met waarom en bron.
+    const wacht = (await backend.listApprovals("wacht", 50)).find((a) => a.title.startsWith("Van GitHub installeren: demo-studio/fotobewerker"))!;
+    expect(wacht.detail).toMatch(/Controlesom: .*SHA-256/);
+    expect(wacht.detail).toMatch(/Waarom: foto's bijsnijden/);
+    expect(wacht.detail).toMatch(/Bron: https:\/\/github\.com\/demo-studio\/fotobewerker\/releases\/download\//);
+    const lijst = within(await page.findByRole("region", { name: "Installaties" }));
+    expect(lijst.getByText("Wacht op jouw goedkeuring")).toBeTruthy();
+    // Goedkeuren in de demo: eerlijk dat er niets echt gebeurt, nooit "geïnstalleerd".
+    await backend.decideApproval(wacht.id, true, null, null);
+    const [i] = await backend.githubInstallaties();
+    expect(i.status).toBe("mislukt");
+    expect(i.fout).toMatch(/Voorbeeldweergave: hier wordt niets echt gedownload of geïnstalleerd/);
+    await expect(backend.githubInstallatieprogrammaOpenen(i.id)).rejects.toMatch(/geen installatieprogramma dat klaarstaat/);
+    // Annuleren van een wachtende aanvraag = afwijzen. Ook te zien (en te annuleren) op het scherm Downloads.
+    const j = await backend.githubInstallerenAanvragen("demo-studio/fotobewerker", "", false);
+    nav("Downloads");
+    fireEvent.click(await screen.findByRole("tab", { name: /Wachtrij \(\d+\)/ }, { timeout: 4000 }));
+    const dl = within(await screen.findByRole("listitem", { name: "demo-studio/fotobewerker v3.2.0 (GitHub)" }, { timeout: 4000 }));
+    expect(dl.getByRole("button", { name: /annuleren/ })).toBeTruthy();
+    expect(dl.getByText("Wacht op jouw goedkeuring")).toBeTruthy();
+    expect((await backend.githubInstallatieAnnuleren(j.id)).status).toBe("afgewezen");
+    // Hooguit 3 open aanvragen.
+    for (let n = 0; n < 3; n++) await backend.githubInstallerenAanvragen("demo-studio/fotobewerker", "", false);
+    await expect(backend.githubInstallerenAanvragen("demo-studio/fotobewerker", "", false)).rejects.toMatch(/al 3/);
+    // Geen bestand voor deze computer: niets aan te vragen.
+    await expect(backend.githubInstallerenAanvragen("kleine-maker/notitie-app", "", false)).rejects.toMatch(/geen installatiebestand/);
+    // Noodstop.
+    await backend.setEmergencyStop(true, "test");
+    await expect(backend.githubInstallerenAanvragen("demo-studio/fotobewerker", "", false)).rejects.toMatch(/noodstop/);
   });
 });
 

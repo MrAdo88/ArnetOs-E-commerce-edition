@@ -78,10 +78,11 @@ const validDone = (n: number): number | null => Number.isFinite(n) && n >= 0 ? n
 
 async function collect(backend: Backend): Promise<DlTask[]> {
   const out: DlTask[] = [];
-  const [jobs, pulls, llm] = await Promise.all([
+  const [jobs, pulls, llm, gh] = await Promise.all([
     backend.creativeJobs(40).catch(() => []),
     backend.ollamaPullProgress().catch(() => []),
     backend.arnetLlmCatalogProgress().catch(() => null),
+    backend.githubInstallaties().catch(() => []),
   ]);
   for (const j of jobs) {
     if (j.kind !== "motor" && j.kind !== "model") continue;
@@ -136,6 +137,41 @@ async function collect(backend: Backend): Promise<DlTask[]> {
       page: "aiconnect",
       resumable: true,
       cancel: state === "bezig" ? () => backend.arnetLlmCatalogCancel() : undefined,
+    });
+  }
+  // GitHub-software (B551): alleen na goedkeuring gedownload; "klaar" pas met gecontroleerd bestand.
+  for (const i of gh) {
+    if (i.status === "afgewezen") continue;
+    const state: DlState =
+      i.status === "downloaden" ? "bezig"
+      : i.status === "mislukt" ? "mislukt"
+      : i.status === "geannuleerd" ? "geannuleerd"
+      : i.status === "wacht_op_goedkeuring" || i.status === "wachtrij" ? "wachtrij"
+      : "klaar";
+    const total = validTotal(i.grootte);
+    const done = validDone(i.gedaan);
+    const stage =
+      i.status === "wacht_op_goedkeuring" ? "Wacht op jouw goedkeuring"
+      : i.status === "wachtrij" ? "Goedgekeurd; de download start zo"
+      : i.status === "downloaden" ? "Downloaden…"
+      : i.status === "geinstalleerd" ? `Geïnstalleerd: staat in Apps${i.app ? ` als ${i.app}` : ""}`
+      : i.status === "geopend" ? "Installatieprogramma geopend; nog niet gecontroleerd"
+      : i.status === "gedownload" ? (i.controle === "gecontroleerd" ? "Gedownload en gecontroleerd; open het installatieprogramma op het scherm GitHub" : "Gedownload, niet te controleren (geen controlesom); open het op het scherm GitHub")
+      : i.status === "geannuleerd" ? "Geannuleerd"
+      : "Mislukt";
+    out.push({
+      id: `github:${i.id}`,
+      title: `${i.repo} ${i.tag} (GitHub)`,
+      brand: "github",
+      state,
+      done: total !== null && state === "bezig" ? done : null,
+      total: state === "bezig" ? total : null,
+      fraction: verifiedFraction(total !== null && done !== null && state === "bezig" ? done / total : null, state),
+      stage,
+      error: i.status === "mislukt" || i.status === "geannuleerd" ? i.fout : null,
+      page: "github",
+      resumable: false,
+      cancel: ["wacht_op_goedkeuring", "wachtrij", "downloaden"].includes(i.status) ? () => backend.githubInstallatieAnnuleren(i.id) : undefined,
     });
   }
   out.push(...tracked.values());

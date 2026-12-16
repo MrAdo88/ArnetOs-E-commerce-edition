@@ -2,7 +2,7 @@
 // en de weergave. Wie een regel in de kern verandert, past die hier ook aan (CLAUDE.md).
 import type { GithubAsset, GithubKaart, GithubRelease, GithubRepo } from "./types";
 
-const GROOT = 500 * 1024 * 1024;
+export const GROOT = 500 * 1024 * 1024;
 const WEINIG_STERREN = 50;
 const BEKENDE_MAKER = 1000;
 const INSTALLEERBAAR = ["msi", "exe", "msix", "dmg", "pkg", "appimage", "deb", "rpm", "flatpak", "snap", "tar", "zip"];

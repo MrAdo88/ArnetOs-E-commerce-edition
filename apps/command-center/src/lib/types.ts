@@ -4799,3 +4799,33 @@ export interface GithubKaart {
   waarschuwingen: { code: string; tekst: string }[];
   opgehaald: string;
 }
+
+/** GitHub-software (B551, fase 2): een installatie-aanvraag en hoe ver die is. */
+export type GithubInstallatieStatus = "wacht_op_goedkeuring" | "afgewezen" | "wachtrij" | "downloaden" | "gedownload" | "geopend" | "geinstalleerd" | "mislukt" | "geannuleerd";
+
+export interface GithubInstallatie {
+  id: number;
+  repo: string;
+  tag: string;
+  bestand: string;
+  url: string;
+  grootte: number;
+  sha256_verwacht: string | null;
+  sha256: string | null;
+  /** "gecontroleerd", "niet_te_controleren" of leeg (nog niet gedownload). */
+  controle: string;
+  soort: string;
+  os: string;
+  status: GithubInstallatieStatus;
+  /** Gedownloade bytes (echt gemeten). */
+  gedaan: number;
+  pad: string | null;
+  app: string | null;
+  fout: string | null;
+  wie: string;
+  waarom: string;
+  approval_id: number;
+  task_id: number;
+  created_at: string;
+  updated_at: string;
+}

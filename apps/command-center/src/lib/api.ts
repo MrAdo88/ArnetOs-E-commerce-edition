@@ -62,6 +62,7 @@ import type {
   SoftwareRegistry,
   GithubRepo,
   GithubKaart,
+  GithubInstallatie,
   PastConversationHit,
   SessieGeheugen,
   SessieStatus,
@@ -684,6 +685,14 @@ export interface Backend {
   githubZoeken(query: string, taal: string): Promise<GithubRepo[]>;
   /** GitHub-software (B550, fase 1): beoordelingskaart voor deze computer. Installeert niets. */
   githubKaart(repo: string): Promise<GithubKaart>;
+  /** GitHub-software (B551, fase 2): installeren aanvragen. Maakt alleen een goedkeuring; downloaden pas daarna. */
+  githubInstallerenAanvragen(repo: string, waarom: string, grootBevestigd: boolean): Promise<GithubInstallatie>;
+  githubInstallaties(): Promise<GithubInstallatie[]>;
+  githubInstallatieAnnuleren(id: number): Promise<GithubInstallatie>;
+  /** Opent het installatieprogramma via het systeem (met de gewone waarschuwingen), alleen na een klik. */
+  githubInstallatieprogrammaOpenen(id: number): Promise<void>;
+  /** Staat er een nieuw programma in Apps? Pas dan "geïnstalleerd". */
+  githubInstallatieControleren(id: number): Promise<GithubInstallatie>;
   /** Universal Software Connector (B165): MCP-servers, tools en een recht per tool. */
   connectorsList(): Promise<ConnectorServer[]>;
   /** ARNET Server-pakket (B176): alleen op een knop van de gebruiker; installeren downloadt. */
@@ -1523,6 +1532,11 @@ export const tauriBackend: Backend = {
   softwareRegistry: () => invoke("software_registry"),
   githubZoeken: (query, taal) => invoke("github_zoeken", { query, taal }),
   githubKaart: (repo) => invoke("github_kaart", { repo }),
+  githubInstallerenAanvragen: (repo, waarom, grootBevestigd) => invoke("github_installeren_aanvragen", { repo, waarom, grootBevestigd }),
+  githubInstallaties: () => invoke("github_installaties"),
+  githubInstallatieAnnuleren: (id) => invoke("github_installatie_annuleren", { id }),
+  githubInstallatieprogrammaOpenen: (id) => invoke("github_installatieprogramma_openen", { id }),
+  githubInstallatieControleren: (id) => invoke("github_installatie_controleren", { id }),
   connectorsList: () => invoke("connectors_list"),
   serverPackStatus: () => invoke("serverpakket_status"),
   serverPackStart: (id) => invoke("serverpakket_start", { id }),

@@ -5,8 +5,8 @@ import type { Backend } from "./api";
 import { announceSecretsChanged } from "./events";
 import { formatCents } from "./format";
 import { MCP_TOOLS_BY_SCOPE, mcpClientConfigs } from "./mcpClients";
-import { asset as ghAsset, beoordeel as ghBeoordeel } from "./githubSoftware";
-import type { GithubRelease, GithubRepo } from "./types";
+import { asset as ghAsset, beoordeel as ghBeoordeel, GROOT as GH_GROOT, grootteTekst as ghGrootte } from "./githubSoftware";
+import type { GithubInstallatie, GithubRelease, GithubRepo } from "./types";
 // Zelfde takenlijst als de kern (arnet-core/data/snelle-taken.json, B69).
 import QUICK_TASKS from "../../../../crates/arnet-core/data/snelle-taken.json";
 import PUBLIC_KNOWLEDGE from "../../../../crates/arnet-core/data/brain-public-knowledge-v62.json";
@@ -1827,6 +1827,8 @@ const GH_DEMO: { repo: GithubRepo; maker: string; type: string; spdx: string; re
     maker: "oud-project", type: "Organization", spdx: "GPL-3.0", releases: [],
   },
 ];
+// Echte vorm van een GitHub-downloadadres, zodat de demo dezelfde adrescontrole doorloopt als github_install.rs.
+for (const d of GH_DEMO) for (const r of d.releases) for (const a of r.assets) a.url = `https://github.com/${d.repo.full_name}/releases/download/${r.tag}/${a.naam}`;
 
 export function createMockBackend(
   editionId = "e-commerce",
@@ -2540,6 +2542,8 @@ export function createMockBackend(
   let account: Account | null = null;
   const mockOrganizations = (): AccountOrganization[] => [{ id: "demo-org", name: "Voorbeeld Winkel", role: "owner" }];
   let stop: EmergencyStop = { active: false, since: null, reason: null };
+  // GitHub-installaties (B551). Demo: er wordt nooit echt iets gedownload of geïnstalleerd.
+  const ghInstallaties: GithubInstallatie[] = [];
   /** B483: volledige toegang voor ARIA, alleen in het geheugen (tot de app sluit); de noodstop zet hem uit. */
   let demoFullAccess = false;
   // Assistent (B80): gesprekken in het geheugen van de demo.
@@ -7248,6 +7252,78 @@ Map: ${folder ?? "~"}
       if (!d) throw "GitHub: niet gevonden (bestaat niet of is privé)";
       return ghBeoordeel(d.repo, d.maker, d.type, d.spdx, d.releases, "linux", "x64", new Date());
     },
+    // B551, zelfde regels als github_install::aanvragen: alleen een goedkeuring, altijd wachten op de gebruiker.
+    async githubInstallerenAanvragen(repo, waarom, grootBevestigd) {
+      const k = await api.githubKaart(repo);
+      const keuze = k.keuze;
+      if (!keuze) throw `Er is geen installatiebestand voor ${k.systeem}; ARNET kan dit niet installeren`;
+      // Zelfde adrescontrole als github_install::check_download_url.
+      const pad = keuze.url.startsWith("https://github.com/") ? keuze.url.slice("https://github.com".length) : null;
+      if (!pad) throw "Het downloadadres is geen https://github.com-adres; ARNET downloadt dit niet";
+      if (!pad.toLowerCase().startsWith(`/${k.repo.full_name.toLowerCase()}/releases/download/`) || pad.includes("..")) throw "Het downloadadres hoort niet bij deze repository; ARNET downloadt dit niet";
+      if (keuze.grootte <= 0) throw "GitHub geeft de grootte van dit bestand niet op; ARNET downloadt alleen bestanden met een bekende grootte";
+      if (keuze.grootte > 2 * 1024 * 1024 * 1024) throw `Dit bestand is te groot (${ghGrootte(keuze.grootte)}; hooguit 2 GB)`;
+      if (keuze.grootte > GH_GROOT && !grootBevestigd) throw `Dit is een grote download (${ghGrootte(keuze.grootte)}). Bevestig eerst dat dat mag`;
+      const open = ghInstallaties.filter((i) => ["wacht_op_goedkeuring", "wachtrij", "downloaden"].includes(i.status)).length;
+      if (open >= 3) throw `Er staan al ${open} GitHub-installaties open; rond die eerst af`;
+      const tag = k.release?.tag ?? "";
+      const titel = `Van GitHub installeren: ${k.repo.full_name} ${tag || "(versie onbekend)"}`;
+      const d = [
+        `gebruiker vraagt om ${keuze.naam} (${ghGrootte(keuze.grootte)}) te downloaden van GitHub en te installeren.`,
+        `Maker: ${k.maker || "onbekend"} (${k.maker_soort}). Licentie: ${k.repo.license || "geen/onbekend"} (${k.licentie_soort}).`,
+        `Controlesom: ${k.controlesom}`,
+        `Ondertekening: ${k.ondertekening}`,
+        k.waarschuwingen.length ? `Waarschuwingen: ${k.waarschuwingen.map((w) => w.tekst).join(" ")}` : "Waarschuwingen: geen gevonden.",
+        ...(waarom.trim() ? [`Waarom: ${waarom.trim().slice(0, 300)}`] : []),
+        keuze.soort === "appimage"
+          ? "Na je akkoord downloadt en controleert ARNET het bestand en zet het in je Apps; het programma start niet vanzelf."
+          : keuze.soort === "zip" || keuze.soort === "tar"
+            ? "Na je akkoord downloadt en controleert ARNET het archief; ARNET pakt het niet uit en voert niets uit."
+            : "Na je akkoord downloadt en controleert ARNET het bestand. Het installatieprogramma opent pas als jij daarop klikt, met de gewone waarschuwingen van je systeem.",
+        `Bron: ${keuze.url}`,
+        "Voorbeeldweergave: hier wordt niets echt gedownload of geïnstalleerd.",
+      ].join("\n");
+      const ts = now();
+      const agent = agents.find((a) => a.id === "assistent")!;
+      const task: Task = { id: tasks.length ? Math.max(...tasks.map((x) => x.id)) + 1 : 1, agent_id: agent.id, agent_name: agent.name, title: titel, detail: d, status: "nieuw", demo: false, result: null, created_at: ts, updated_at: ts };
+      tasks.push(task);
+      const approvalId = approvals.length ? Math.max(...approvals.map((x) => x.id)) + 1 : 1;
+      approvals.push({ id: approvalId, task_id: task.id, agent_id: agent.id, agent_name: agent.name, kind: "actie", title: titel, detail: d, amount_cents: null, platform: null, platform_label: null, status: "wacht", reason: null, created_at: ts, decided_at: null, decided_by: null, executed_at: null, demo: false });
+      const i: GithubInstallatie = {
+        id: ghInstallaties.length ? Math.max(...ghInstallaties.map((x) => x.id)) + 1 : 1, repo: k.repo.full_name, tag, bestand: keuze.naam, url: keuze.url, grootte: keuze.grootte,
+        sha256_verwacht: keuze.sha256, sha256: null, controle: "", soort: keuze.soort, os: keuze.os, status: "wacht_op_goedkeuring", gedaan: 0, pad: null, app: null, fout: null,
+        wie: "gebruiker", waarom: waarom.trim().slice(0, 300), approval_id: approvalId, task_id: task.id, created_at: ts, updated_at: ts,
+      };
+      ghInstallaties.push(i);
+      append("GitHub-installatie aangevraagd (wacht op goedkeuring)", `${i.repo} ${i.tag} — ${i.bestand} (${ghGrootte(i.grootte)}) — waarom: ${i.waarom || "niet opgegeven"}`);
+      return { ...i };
+    },
+    async githubInstallaties() {
+      return ghInstallaties.map((i) => ({ ...i })).reverse();
+    },
+    async githubInstallatieAnnuleren(id) {
+      const i = ghInstallaties.find((x) => x.id === id);
+      if (!i) throw `GitHub-installatie ${id} bestaat niet`;
+      const a = approvals.find((x) => x.id === i.approval_id);
+      if (i.status === "wacht_op_goedkeuring" && a?.status === "wacht") {
+        await api.decideApproval(a.id, false, null, null);
+      } else if (["wacht_op_goedkeuring", "wachtrij", "downloaden"].includes(i.status)) {
+        Object.assign(i, { status: "geannuleerd", fout: "Geannuleerd door de gebruiker", updated_at: now() });
+        append("GitHub-download geannuleerd", `${i.repo} ${i.tag} — ${i.bestand}`);
+      } else throw `Deze installatie is al ${i.status}; annuleren kan niet meer`;
+      return { ...i };
+    },
+    async githubInstallatieprogrammaOpenen(id) {
+      if (stop.active) throw "De noodstop staat aan: ARNET opent nu niets";
+      const i = ghInstallaties.find((x) => x.id === id);
+      if (!i || !["gedownload", "geopend"].includes(i.status)) throw "Dit bestand is geen installatieprogramma dat klaarstaat";
+      throw "Voorbeeldweergave: hier wordt niets echt geopend";
+    },
+    async githubInstallatieControleren(id) {
+      const i = ghInstallaties.find((x) => x.id === id);
+      if (!i) throw `GitHub-installatie ${id} bestaat niet`;
+      return { ...i };
+    },
     // Zelfde regels als software::build in de kern (B161). Demo: geen echte computer, dus niets "gevonden".
     async softwareRegistry() {
       const team = await api.listAgents();
@@ -7481,6 +7557,14 @@ Map: ${folder ?? "~"}
           sm.replied_at = now();
           append("Antwoord verstuurd", `Antwoord verstuurd aan ${sm.from_addr} — Re: ${sm.subject}`, "Klantenservice");
         } else sm.error = "Versturen afgewezen";
+      }
+      const ghi = ghInstallaties.find((x) => x.approval_id === a.id);
+      if (ghi) {
+        // Demo: de echte app downloadt via de agent-runtime en controleert de SHA-256; hier gebeurt niets echt.
+        Object.assign(ghi, approve
+          ? { status: "mislukt", fout: "Voorbeeldweergave: hier wordt niets echt gedownload of geïnstalleerd", updated_at: now() }
+          : { status: "afgewezen", updated_at: now() });
+        if (t) t.status = approve ? "mislukt" : "afgewezen";
       }
       const act = appActions.find((x) => x.approval_id === a.id);
       if (act) {

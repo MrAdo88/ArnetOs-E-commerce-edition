@@ -138,7 +138,7 @@ pub fn tool_profiles() -> Vec<ToolProfile> {
     TOOLS.iter().map(profile).collect()
 }
 
-pub const TOOLS: [Tool; 102] = [
+pub const TOOLS: [Tool; 103] = [
     Tool {
         id: "computer.software_zoeken",
         category: "bestanden",
@@ -526,6 +526,13 @@ pub const TOOLS: [Tool; 102] = [
         op: "lezen",
         description: "Beoordelingskaart van GitHub-software (B550): maker, licentie, laatste release, het installatiebestand voor deze computer, controlesom en eerlijke waarschuwingen. Installeert niets",
         input: r#"{"repo": "eigenaar/naam"}"#,
+    },
+    Tool {
+        id: "github.installeren",
+        category: "web",
+        op: "lezen",
+        description: "Software van een GitHub-release laten installeren (B551): maakt alleen een aanvraag met de beoordelingskaart. De gebruiker keurt altijd zelf goed (ook bij een goedgekeurde opdracht); pas daarna downloadt ARNET, met controlesom. Voert nooit scripts uit en bouwt niets",
+        input: r#"{"repo": "eigenaar/naam", "waarom": "waarvoor de gebruiker het nodig heeft"}"#,
     },
     Tool {
         id: "github.vergelijken",
@@ -3552,6 +3559,13 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
         "github.commits" => crate::github::commits_text(&endpoints.github, text(input, "repo"), input["aantal"].as_i64().unwrap_or(10)),
         "github.issues" => crate::github::issues_text(&endpoints.github, text(input, "repo")),
         "github.kaart" => crate::github_software::kaart_hier(paths, &endpoints.github, text(input, "repo")).map(|k| crate::github_software::kaart_text(&k)),
+        "github.installeren" => crate::github_install::aanvragen_hier(
+            conn,
+            paths,
+            &endpoints.github,
+            &crate::github_install::Aanvraag { repo: text(input, "repo"), agent_id: &item.agent_id, wie: &item.agent_name, waarom: text(input, "waarom"), groot_bevestigd: false },
+        )
+        .map(|i| crate::github_install::aanvraag_resultaat(&i)),
         "github.vergelijken" => {
             let names: Vec<String> = input["repos"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
             crate::github::compare_text(&endpoints.github, &names, chrono::Utc::now())
@@ -5300,6 +5314,38 @@ mod tests {
         let item2 = create(&conn, &p, &work("eng_architect", "Nog eens", "")).unwrap();
         step(&conn, &p, &ai(vec![json!({"actie": "gereedschap", "naam": "github.zoeken", "invoer": {"tekst": "json"}}), json!({"actie": "blokkeren", "reden": "geen recht"})]), &Endpoints::default()).unwrap();
         assert!(steps(&conn, item2.id).unwrap().iter().any(|s| s.output.contains("Geen recht: web lezen")));
+    }
+
+    /// B551: ARIA mag installeren alleen áánvragen. Ook als de gebruiker de hele opdracht al goedkeurde, wacht de
+    /// installatie op een eigen goedkeuring, en er wordt niets gedownload.
+    #[test]
+    fn aria_vraagt_github_installatie_aan_en_die_wacht_altijd_op_de_gebruiker() {
+        let (_d, p, conn) = setup();
+        let repo = json!({"full_name": "acme/tool", "stargazers_count": 5000, "license": {"spdx_id": "MIT"}, "pushed_at": "2026-12-01T00:00:00Z", "html_url": "https://github.com/acme/tool", "owner": {"login": "acme", "type": "Organization"}});
+        let assets: Vec<Value> = ["tool-3.0.0-x64.msi", "tool_3.0.0_amd64.deb", "tool-3.0.0-universal.dmg", "tool_3.0.0_arm64.deb", "tool-3.0.0-arm64.msi"]
+            .iter()
+            .map(|n| json!({"name": n, "size": 1000, "browser_download_url": format!("https://github.com/acme/tool/releases/download/v3.0.0/{n}")}))
+            .collect();
+        let rel = json!([{"tag_name": "v3.0.0", "published_at": "2026-12-01T00:00:00Z", "assets": assets}]);
+        let (url, seen) = crate::youtube::tests::server(vec![("200 OK", vec![], repo.to_string()), ("200 OK", vec![], rel.to_string())]);
+        let ep = Endpoints { github: url, ..Default::default() };
+        let item = create(&conn, &p, &work("eng_architect", "Installeer acme/tool", "")).unwrap();
+        add_step(&conn, item.id, "goedkeuring", Some(HELE_OPDRACHT), None, "Hele opdracht goedgekeurd door de gebruiker (test)", true).unwrap();
+        assert!(opdracht_goedgekeurd(&conn, &p, item.root_id));
+        let voor = approvals::pending_count(&conn).unwrap();
+        let s = ai(vec![
+            json!({"actie": "gereedschap", "naam": "github.installeren", "invoer": {"repo": "acme/tool", "waarom": "tekeningen maken"}}),
+            json!({"actie": "klaar", "resultaat": "Aangevraagd", "bewijs": ["github.installeren"]}),
+        ]);
+        step(&conn, &p, &s, &ep).unwrap();
+        let out = steps(&conn, item.id).unwrap().into_iter().find(|s| s.tool.as_deref() == Some("github.installeren")).unwrap().output;
+        assert!(out.contains("Wacht op goedkeuring") && out.contains("nog niets gedownload"), "{out}");
+        assert_eq!(approvals::pending_count(&conn).unwrap(), voor + 1);
+        let a = approvals::list(&conn, Some(approvals::WACHT), 10).unwrap().into_iter().find(|a| a.detail.contains("acme/tool")).unwrap();
+        assert!(a.detail.contains("Waarom: tekeningen maken") && !a.hele_opdracht, "{}", a.detail);
+        let i = crate::github_install::lijst(&conn, 10).unwrap().remove(0);
+        assert_eq!((i.status.as_str(), i.approval_id), ("wacht_op_goedkeuring", a.id));
+        assert_eq!(seen.lock().unwrap().len(), 2, "alleen gelezen, niets gedownload");
     }
 
     #[test]
