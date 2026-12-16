@@ -3354,6 +3354,8 @@ struct DoorzetStand {
     antwoorden: usize,
     herkansingen: usize,
     seconden: i64,
+    /// B536: de berichten waarin ARIA verder zocht ("Nog niet voldoende bewezen (ronde N): … Nieuwe aanpak: …").
+    herkansing_teksten: Vec<String>,
 }
 
 fn doorzet_stand(conn: &Connection, id: i64) -> Result<Option<DoorzetStand>, String> {
@@ -3365,12 +3367,13 @@ fn doorzet_stand(conn: &Connection, id: i64) -> Result<Option<DoorzetStand>, Str
         return Ok(None);
     }
     let antwoorden: Vec<&Message> = na.iter().filter(|m| m.role == "assistent" && m.soort != OPDRACHT).collect();
-    let herkansingen = antwoorden.iter().filter(|m| m.content.starts_with(crate::brain_core::bewijs::HERKANSING_KOP)).count();
+    let herkansing_teksten: Vec<String> = antwoorden.iter().filter(|m| m.content.starts_with(crate::brain_core::bewijs::HERKANSING_KOP)).map(|m| m.content.clone()).collect();
+    let herkansingen = herkansing_teksten.len();
     let begin = chrono::DateTime::parse_from_rfc3339(&all[pos].created_at)
         .map(|t| t.with_timezone(&chrono::Utc))
         .or_else(|_| chrono::NaiveDateTime::parse_from_str(&all[pos].created_at, "%Y-%m-%d %H:%M:%S").map(|t| t.and_utc()));
     let seconden = begin.map(|b| (chrono::Utc::now() - b).num_seconds()).unwrap_or(0);
-    Ok(Some(DoorzetStand { alles, antwoorden: antwoorden.len(), herkansingen, seconden }))
+    Ok(Some(DoorzetStand { alles, antwoorden: antwoorden.len(), herkansingen, seconden, herkansing_teksten }))
 }
 
 /// B535: alleen een nieuwe onderzoeksstap uit een opdrachtzin: opnieuw opzoeken of zoeken met een zoekvraag die nog niet
@@ -4403,6 +4406,16 @@ fn respond_inner(
     if let Some(map) = &werkmap {
         feiten = format!("{feiten}\n{}", crate::werkmap::feit(map));
     }
+    // B536: een geleerde onderzoeksaanpak die de gebruiker aanzette en op deze vraag lijkt, gaat mee als ervaring.
+    if speaker == ARIA {
+        let recepten = crate::brain_core::recepten::passend(conn, text).unwrap_or_default();
+        for r in &recepten {
+            feiten = format!("{feiten}\n{}", crate::brain_core::recepten::feit(r));
+        }
+        if !recepten.is_empty() && !vervolg_beurt {
+            crate::ai::stage("bewijs", &format!("Geleerde aanpak gebruikt: {}", recepten.iter().map(|r| r.naam.as_str()).collect::<Vec<_>>().join(", ")));
+        }
+    }
     // B514: ARIA weet welke andere sessies er zijn en waar ze mee bezig zijn (gedeeld sessiegeheugen, alleen lezen).
     if speaker == ARIA {
         if let Some(andere) = crate::sessiegeheugen::feit(conn, id) {
@@ -4601,6 +4614,28 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
         if oordeel.voldoende {
             crate::ai::stage("bewijs", &format!("Voldoende bewezen: {}", oordeel.label().to_lowercase()));
             bewijs_label = Some(oordeel.label());
+            // B536: lukte het pas na een herkansing, dan onthoudt ARNET de aanpak die werkte (alleen lezen, nog niet actief).
+            if stand.herkansingen > 0 {
+                let laatste = stand.herkansing_teksten.last().map(String::as_str).unwrap_or("");
+                let eerste = stand.herkansing_teksten.first().map(String::as_str).unwrap_or("");
+                let recept = crate::brain_core::recepten::Recept {
+                    vraag: text.to_string(),
+                    ontbrak: eerste.lines().next().and_then(|l| l.split_once("): ")).map(|(_, r)| r.trim_end_matches('.').to_string()).unwrap_or_default(),
+                    aanpak: laatste.lines().find_map(|l| l.strip_prefix("Nieuwe aanpak: ")).unwrap_or("").to_string(),
+                    zoekvragen: bewijs::geprobeerd(&stand.alles),
+                    sites: oordeel.site_namen.clone(),
+                    bewijs: oordeel.label(),
+                    rondes: ronde,
+                };
+                match crate::brain_core::recepten::bewaar(conn, paths, &recept) {
+                    Ok(Some(naam)) => {
+                        crate::ai::stage("bewijs", &format!("Nieuwe onderzoeksaanpak geleerd: {naam} (wacht op activeren)"));
+                        bewijs_noot = Some(crate::brain_core::recepten::geleerd_noot(&naam, ronde));
+                    }
+                    Ok(None) => {}
+                    Err(e) => crate::ai::stage("bewijs", &format!("Aanpak niet bewaard: {e}")),
+                }
+            }
         } else {
             // Aanroepen tot nu toe: elk antwoord (ook dit) één, een herkansing één extra.
             let aanroepen = stand.antwoorden + stand.herkansingen + 1;
@@ -6379,11 +6414,43 @@ mod tests {
         record_action(&conn, &p, ARIA, Some(id), None, &b535_onderzoek("iPhone 17 price Netherlands official apple", &[("iPhone 17", "https://tweakers.net/iphone-17", "De iPhone 17 kost € 969."), ("Apple iPhone 17", "https://www.apple.com/nl/iphone-17/", "Vanaf € 969.")])).unwrap();
         let w = ask(&conn, &p, &s, &e, Some(id), VERVOLG).unwrap();
         let m = w.messages.last().unwrap();
-        assert_eq!(m.content, "De iPhone 17 kost in Nederland € 969 [1][2].");
+        // B536: na een geslaagde herkansing staat de geleerde aanpak eronder.
+        assert!(m.content.starts_with("De iPhone 17 kost in Nederland € 969 [1][2].\n\n(Nieuwe aanpak geleerd"), "{}", m.content);
         assert!(w.action.is_none());
         let label = &m.sources.as_ref().expect("bronnen").short_line;
         assert!(label.contains("Bewezen met 2 bronnen van 2 websites"), "{label}");
         assert_eq!(seen.lock().unwrap().len(), 4, "geen extra AI-aanroep bij een bewezen antwoord");
+    }
+
+    #[test]
+    fn b536_geslaagde_herkansing_wordt_een_recept_dat_pas_na_activeren_meegaat() {
+        let (_d, p, conn) = setup();
+        let (s, seen) = ai(vec![
+            json!({"antwoord": "Ik zoek het op.", "handeling": {"soort": "internet_opzoeken", "vraag": "prijs iphone 17 nederland"}}).to_string(),
+            json!({"antwoord": "De iPhone 17 kost € 1.049 [1]."}).to_string(),
+            json!({"antwoord": "Ik zoek nu op de officiële site van Apple.", "handeling": {"soort": "internet_opzoeken", "vraag": "iPhone 17 price Netherlands official apple"}}).to_string(),
+            json!({"antwoord": "De iPhone 17 kost in Nederland € 969 [1][2]."}).to_string(),
+            json!({"antwoord": "Ik zoek het op.", "handeling": {"soort": "internet_opzoeken", "vraag": "prijs iphone 17 pro belgie"}}).to_string(),
+        ]);
+        let e = Endpoints::default();
+        let v = ask(&conn, &p, &s, &e, None, "Wat kost de iPhone 17 in Nederland?").unwrap();
+        let id = v.conversation.id;
+        record_action(&conn, &p, ARIA, Some(id), None, &b535_onderzoek("prijs iphone 17 nederland", &[("iPhone 17", "https://tweakers.net/iphone-17", "De iPhone 17 kost € 969.")])).unwrap();
+        ask(&conn, &p, &s, &e, Some(id), VERVOLG).unwrap();
+        record_action(&conn, &p, ARIA, Some(id), None, &b535_onderzoek("iPhone 17 price Netherlands official apple", &[("iPhone 17", "https://tweakers.net/iphone-17", "De iPhone 17 kost € 969."), ("Apple iPhone 17", "https://www.apple.com/nl/iphone-17/", "Vanaf € 969.")])).unwrap();
+        let w = ask(&conn, &p, &s, &e, Some(id), VERVOLG).unwrap();
+        let a = &w.messages.last().unwrap().content;
+        assert!(a.starts_with("De iPhone 17 kost in Nederland € 969 [1][2].") && a.contains("Nieuwe aanpak geleerd: \"onderzoek-kost-iphone-nederland\""), "{a}");
+        let r = crate::vaardigheden::list(&conn).unwrap().into_iter().find(|v| v.naam == "onderzoek-kost-iphone-nederland").expect("recept");
+        assert_eq!(r.status, "geslaagd");
+        assert_eq!(r.test["recept"]["zoekvraag"], "iphone 17 price netherlands official apple");
+        assert!(r.test["recept"]["aanpak"].as_str().unwrap().contains("officiële site"));
+        // Nog niet aangezet: een nieuwe, soortgelijke vraag krijgt het recept niet mee.
+        let req = |n: usize| seen.lock().unwrap()[n].2.clone();
+        crate::vaardigheden::activate(&conn, &p, "gebruiker", &r.naam, None).unwrap();
+        ask(&conn, &p, &s, &e, None, "Wat kost de iPhone 17 Pro in Belgie?").unwrap();
+        let q = req(4);
+        assert!(q.contains("Geleerde onderzoeksaanpak") && q.contains("iphone 17 price netherlands official apple"), "het recept gaat mee als ervaring");
     }
 
     #[test]
