@@ -39,6 +39,10 @@ pub struct Memory {
     /// `None` = niet opgehaald (alleen `list` vult dit); `Some(leeg)` = nog door geen enkele agent gebruikt.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gebruik: Option<Vec<Gebruik>>,
+    /// Review M2: deze herinnering bestond al voordat ARNET gebruik telde (UTC-moment van de upgrade naar V92). Dan is
+    /// van daarvóór niets bekend: "nog niet gebruikt sinds …" in plaats van "nog door geen enkele agent gebruikt".
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gebruik_sinds: Option<String>,
 }
 
 /// Fase D (ronde 3): één agent die een herinnering gebruikte. Licht gehouden: per herinnering en agent één regel met een
@@ -90,6 +94,7 @@ fn row(r: &Row) -> rusqlite::Result<Memory> {
         verlopen: is_verlopen(r.get::<_, Option<String>>(12)?.as_deref(), vandaag()),
         geldig_tot: r.get(12)?,
         gebruik: None,
+        gebruik_sinds: None,
     })
 }
 
@@ -645,10 +650,12 @@ pub fn list(conn: &Connection, agent_id: Option<&str>) -> Result<Vec<Memory>, St
         .map_err(err)?;
     let rows: Vec<Memory> = stmt.query_map([agent_id], row).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
     let mut per = gebruik_per_herinnering(conn)?;
+    let sinds: Option<String> = conn.query_row("SELECT sinds FROM geheugen_gebruik_sinds WHERE id = 1", [], |r| r.get(0)).optional().map_err(err)?;
     Ok(rows
         .into_iter()
         .map(|mut m| {
             m.gebruik = Some(per.remove(&m.id).unwrap_or_default());
+            m.gebruik_sinds = sinds.clone().filter(|s| m.created_at.as_str() < s.as_str());
             m
         })
         .collect())
@@ -1349,7 +1356,8 @@ pub fn context_met_ids(conn: &Connection, agent_id: &str, query: &str) -> Result
         };
         return Ok((tekst, ids));
     }
-    ids.extend(found.iter().map(|m| m.id));
+    // Review K2: een verlopen regel gaat alleen als waarschuwing mee (zonder inhoud): dat is geen gebruik.
+    ids.extend(found.iter().filter(|m| !(m.checked_at.is_some() && rule_stale(m))).map(|m| m.id));
     let pool: Vec<Memory> = list(conn, Some(agent_id))?.into_iter().filter(|m| m.approved && !m.verlopen).collect();
     let lines: Vec<String> = found
         .iter()
@@ -1392,6 +1400,18 @@ mod tests {
 
     fn regel(title: &str, content: &str, source: &str, day: &str) -> NewMemory {
         NewMemory { agent_id: None, kind: "feit".into(), project: String::new(), title: title.into(), content: content.into(), source: source.into(), checked_at: Some(day.into()), geldig_tot: None }
+    }
+
+    /// Review K2 (fase D): een verlopen regel gaat alleen als waarschuwing mee, zonder inhoud; die telt niet als gebruikt.
+    #[test]
+    fn verlopen_regel_telt_niet_als_gebruikt() {
+        let (_d, p, conn) = setup();
+        let oud = (chrono::Local::now().date_naive() - chrono::Duration::days(RULE_STALE_DAYS + 5)).format("%Y-%m-%d").to_string();
+        let r = add(&conn, &p, &regel("Btw-tarief kleding", "Kleding valt onder 21% btw", "https://www.belastingdienst.nl/btw", &oud)).unwrap();
+        let f = add(&conn, &p, &mem(None, "feit", "Retour kleding", "Kleding retour binnen 30 dagen")).unwrap();
+        let (tekst, ids) = context_met_ids(&conn, "ceo", "btw tarief kleding retour").unwrap();
+        assert!(tekst.contains("Btw-tarief kleding"), "de waarschuwing staat er wel: {tekst}");
+        assert_eq!(ids, vec![f.id], "alleen de geldige herinnering, niet de verlopen regel #{}", r.id);
     }
 
     fn dag(s: &str) -> chrono::NaiveDate {

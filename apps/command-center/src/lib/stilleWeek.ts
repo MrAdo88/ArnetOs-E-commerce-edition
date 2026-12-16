@@ -16,9 +16,8 @@ export type WeekStand =
   | { soort: "geen_gegevens" }
   | { soort: "gewoon" }
   | { soort: "koppeling"; winkel: string; reden: string }
-  | { soort: "stil"; winkel: string; perWeek: number; laatst: string };
+  | { soort: "stil"; winkel: string; perWeekTiende: number; laatst: string };
 
-const NIET_GETELD = ["PENDING", "VOIDED", "EXPIRED", "REFUNDED"];
 const dagTerug = (vandaag: string, n: number) => {
   const [j, m, d] = vandaag.split("-").map(Number);
   return localDay(new Date(j, m - 1, d - n, 12));
@@ -37,11 +36,14 @@ export function weekStand(
   nuMs = Date.now(),
 ): WeekStand {
   if (!sync.last_sync) return { soort: "geen_gegevens" };
-  const geteld = orders.filter((o) => !o.cancelled && !NIET_GETELD.includes((o.financial_status ?? "").toUpperCase())).map((o) => localDay(new Date(o.created_at)));
+  // Review M5: elke niet-geannuleerde bestelling telt (ook nog niet betaald of terugbetaald).
+  const geteld = orders.filter((o) => !o.cancelled).map((o) => localDay(new Date(o.created_at)));
   const tel = (van: string, tot: string) => geteld.filter((d) => d >= van && d <= tot).length;
-  const recent = tel(dagTerug(vandaag, 7), vandaag);
-  const ervoor = tel(dagTerug(vandaag, 35), dagTerug(vandaag, 8));
-  if (ervoor < STILLE_WEEK_MIN_PER_WEEK * 4) return { soort: "geen_gegevens" };
+  // Review K4: vandaag en de 6 dagen ervoor; review K5: bestellingen in minstens 3 van de 4 weken daarvoor.
+  const recent = tel(dagTerug(vandaag, 6), vandaag);
+  const ervoor = tel(dagTerug(vandaag, 34), dagTerug(vandaag, 7));
+  const wekenMet = [0, 1, 2, 3].filter((w) => tel(dagTerug(vandaag, 13 + 7 * w), dagTerug(vandaag, 7 + 7 * w)) > 0).length;
+  if (ervoor < STILLE_WEEK_MIN_PER_WEEK * 4 || wekenMet < 3) return { soort: "geen_gegevens" };
   if (recent > 0) return { soort: "gewoon" };
   const winkel = sync.shop_name?.trim() || "je Shopify-winkel";
   const gelukt = Date.parse(sync.last_sync);
@@ -51,7 +53,8 @@ export function weekStand(
   else if (Number.isNaN(gelukt)) reden = "heeft geen leesbaar tijdstip van de laatste synchronisatie";
   else if ((nuMs - gelukt) / 3_600_000 >= KOPPELING_VEROUDERD_UUR) reden = `is voor het laatst bijgewerkt op ${lokaal(sync.last_sync)}`;
   if (reden) return { soort: "koppeling", winkel, reden };
-  return { soort: "stil", winkel, perWeek: ervoor / 4, laatst: lokaal(sync.last_sync) };
+  // Review K6: in tienden, half naar boven (zelfde als de kern).
+  return { soort: "stil", winkel, perWeekTiende: Math.floor((ervoor * 10 + 2) / 4), laatst: lokaal(sync.last_sync) };
 }
 
 export function weekRegel(stand: WeekStand): { sleutel: string; regel: string } | null {
@@ -61,7 +64,8 @@ export function weekRegel(stand: WeekStand): { sleutel: string; regel: string } 
       regel: `Koppeling controleren: ${stand.winkel} toont de afgelopen 7 dagen geen nieuwe bestellingen, maar de winkelkoppeling ${stand.reden}. Dat zegt dus niets over je verkoop; zeg 'controleer mijn koppelingen'`,
     };
   if (stand.soort === "stil") {
-    const n = stand.perWeek.toFixed(1).replace(/\.0$/, "").replace(".", ",");
+    const t = stand.perWeekTiende;
+    const n = t % 10 === 0 ? String(t / 10) : `${Math.floor(t / 10)},${t % 10}`;
     return {
       sleutel: "stille_week",
       regel: `Stille week bij ${stand.winkel}: de afgelopen 7 dagen geen bestellingen, terwijl er de 4 weken daarvoor gemiddeld ${n} per week waren (koppeling werkt, laatst bijgewerkt ${stand.laatst})`,

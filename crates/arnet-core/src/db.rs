@@ -1970,6 +1970,7 @@ pub const SCHEMA_V91: &str = "";
 /// V92 (ARIA's wensen ronde 3, fase D): (1) welke agent een herinnering gebruikte: per herinnering en agent één regel met
 /// een teller en het laatste moment (UTC), geen logboek van elke keer; weg met de herinnering. (2) Meldingen in de
 /// briefing die hooguit één keer per week mogen komen (stille week): per soort de lokale dag van de laatste melding.
+/// (3) Review M2: vanaf wanneer ARNET gebruik telt (UTC); van daarvóór is niets bekend, dus "nog niet gebruikt sinds …".
 pub const SCHEMA_V92: &str = "
 CREATE TABLE IF NOT EXISTS geheugen_gebruik (
     memory_id       INTEGER NOT NULL REFERENCES agent_memories(id) ON DELETE CASCADE,
@@ -1982,6 +1983,11 @@ CREATE TABLE IF NOT EXISTS briefing_meldingen (
     sleutel     TEXT PRIMARY KEY,
     dag         TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS geheugen_gebruik_sinds (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    sinds       TEXT NOT NULL
+);
+INSERT OR IGNORE INTO geheugen_gebruik_sinds (id, sinds) VALUES (1, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));
 ";
 
 /// Nieuwste databaseversie.
@@ -2701,6 +2707,11 @@ mod tests {
             )
             .unwrap();
         assert_eq!((oud.as_str(), gebruik, meldingen, versie), ("Altijd tutoyeren", 0, 0, LATEST), "V92: herinnering blijft, nog niet gebruikt");
+        // Review M2: de oude herinnering is van vóór het tellen: Geheugen zegt "nog niet gebruikt sinds <moment>", geen 0.
+        let m = crate::geheugen::list(&v91, None).unwrap().into_iter().find(|m| m.title == "Oude voorkeur").unwrap();
+        let sinds: String = v91.query_row("SELECT sinds FROM geheugen_gebruik_sinds", [], |r| r.get(0)).unwrap();
+        assert!(sinds.ends_with('Z') && sinds.as_str() > "2026-10-20", "{sinds}");
+        assert_eq!((m.gebruik, m.gebruik_sinds), (Some(Vec::new()), Some(sinds)));
         let gebruik_fase3: i64 = conn.query_row("SELECT COUNT(*) FROM geheugen_gebruik", [], |r| r.get(0)).unwrap();
         assert_eq!(gebruik_fase3, 0, "V92: tabel bestaat ook na upgrade vanaf fase 3");
         // V86 (fase A): bestaande testgevallen blijven antwoordgevallen.

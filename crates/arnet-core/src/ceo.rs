@@ -330,7 +330,8 @@ fn facts(conn: &Connection, paths: &Paths, settings: &Settings) -> Result<Vec<St
         lines.push(regel);
     }
     // Fase D (ronde 3): een stille week opmerken, of eerst de koppeling als die stuk of verouderd is. Eén keer per week.
-    if let Some(regel) = stille_week_regel(conn, settings, chrono::Local::now().date_naive())? {
+    // Review K7: lukt dit niet, dan gaat de briefing gewoon door zonder deze regel.
+    if let Ok(Some(regel)) = stille_week_regel(conn, settings, chrono::Local::now().date_naive()) {
         lines.push(regel);
     }
     Ok(lines)
@@ -594,6 +595,25 @@ mod tests {
         assert!(!facts(&conn, &p, &settings).unwrap().iter().any(|l| l.contains("geheugenvoorstel")));
     }
 
+    /// Review K5: tien bestellingen in één week (bijv. één actie) is geen "normaal"; dan is een week zonder geen stille week.
+    #[test]
+    fn stille_week_vraagt_bestellingen_in_meerdere_weken() {
+        let (_d, _p, conn) = setup();
+        let vandaag = chrono::Local::now().date_naive();
+        let t = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        conn.execute("INSERT INTO shopify_sync (id, shop_name, currency, last_sync) VALUES (1, 'Testwinkel', 'EUR', ?1)", [&t]).unwrap();
+        for nr in 0..10 {
+            let dag = (vandaag - chrono::Duration::days(20)).format("%Y-%m-%d").to_string();
+            conn.execute(
+                "INSERT INTO shopify_orders (id, name, created_at, day, financial_status, cancelled, total_cents) VALUES (?1, ?1, ?2, ?2, 'PAID', 0, 1000)",
+                params![format!("o{nr}"), dag],
+            )
+            .unwrap();
+        }
+        let stand = crate::shopify::week_stand(&conn, true, vandaag, chrono::Utc::now()).unwrap();
+        assert_eq!(stand, crate::shopify::WeekStand::GeenGegevens);
+    }
+
     /// Fase D (ronde 3): een stille week opmerken. Eerst de koppeling (stuk, verouderd, niet ingesteld), dan pas "stille week";
     /// geen gegevens of te weinig bestellingen is geen stille week; hooguit één keer per week; de AI laat de regel niet weg.
     #[test]
@@ -661,6 +681,17 @@ mod tests {
         sync(1, None);
         let niet = Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
         assert!(regel(&conn, &niet, vandaag).is_some_and(|r| r.contains("staat niet meer ingesteld")));
+        // Review M5: een nog niet betaalde bestelling deze week is wél een bestelling: geen stille week.
+        conn.execute("DELETE FROM briefing_meldingen", []).unwrap();
+        bestelling(101, 3, false);
+        conn.execute("UPDATE shopify_orders SET financial_status = 'PENDING' WHERE id = 'o101'", []).unwrap();
+        assert_eq!(regel(&conn, &ingesteld, vandaag), None, "PENDING telt als binnengekomen");
+        conn.execute("DELETE FROM shopify_orders WHERE id = 'o101'", []).unwrap();
+        // Review K4: een bestelling van 7 dagen geleden valt buiten "de afgelopen 7 dagen" (vandaag + 6 dagen ervoor).
+        bestelling(102, 7, false);
+        assert!(regel(&conn, &ingesteld, vandaag).is_some_and(|r| r.contains("gemiddeld 3,3 per week")), "13 in 4 weken = 3,25 → 3,3 (review K6)");
+        conn.execute("DELETE FROM shopify_orders WHERE id = 'o102'", []).unwrap();
+        conn.execute("DELETE FROM briefing_meldingen", []).unwrap();
         // Een bestelling deze week: geen melding meer.
         conn.execute("DELETE FROM briefing_meldingen", []).unwrap();
         bestelling(100, 0, false);

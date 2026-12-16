@@ -18,6 +18,24 @@ use crate::geheugen::{looks_secret, NewMemory};
 
 /// "Kort na elkaar": zo lang mag de vorige vraag geleden zijn voor "opnieuw gevraagd".
 pub const KORT_MINUTEN: i64 = 10;
+/// Review M4: zo lang na de vorige vraag telt "ik bedoelde …" nog als correctie daarvan.
+pub const CORRECTIE_MINUTEN: i64 = 30;
+
+/// Review M4: woorden waarmee een nieuwe vraag begint. "Ik bedoel, hoeveel omzet had ik?" is een nieuwe vraag, geen correctie.
+const VRAAGWOORDEN: &[&str] = &[
+    "wat", "hoe", "hoeveel", "waar", "wanneer", "waarom", "welke", "welk", "wie", "kun", "kan", "kunnen", "wil", "mag", "moet", "is", "zijn",
+    "heb", "heeft", "hebben", "what", "how", "where", "when", "why", "which", "who", "can", "could", "would", "will", "do", "does", "did",
+    "is", "are", "should", "shall", "may",
+];
+
+/// Review K9: eigennamen in de vraag (klant, persoon) horen niet in een voorstel. Alleen deze namen met een hoofdletter
+/// (kanalen en tijdsaanduidingen) zijn geen persoonsgegevens.
+const NAMEN_TOEGESTAAN: &[&str] = &[
+    "instagram", "facebook", "tiktok", "shopify", "whatsapp", "youtube", "pinterest", "google", "linkedin", "bol", "bol.com", "amazon",
+    "woocommerce", "etsy", "meta", "aria", "arnet", "x", "i", "ik", "nederland", "belgië", "belgie", "europa", "january", "february",
+    "march", "april", "may", "june", "july", "august", "september", "october", "november", "december", "monday", "tuesday",
+    "wednesday", "thursday", "friday", "saturday", "sunday", "black", "friday", "cyber", "monday", "kerst", "pasen", "sinterklaas",
+];
 
 /// Wat ARIA in het bericht herkent.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,7 +102,23 @@ fn gevoelig(s: &str) -> bool {
             cijfers = 0;
         }
     }
-    s.contains('@') || looks_secret(s)
+    s.contains('@') || looks_secret(s) || eigennaam(s)
+}
+
+/// Review K9: staat er een woord met een hoofdletter dat niet aan het begin van een zin staat en geen bekend kanaal of
+/// tijdsaanduiding is? Dan kan het een naam van een klant of persoon zijn: geen voorstel.
+fn eigennaam(s: &str) -> bool {
+    let mut zinsbegin = true;
+    for w in s.split_whitespace() {
+        let schoon = w.trim_matches(|c: char| !c.is_alphanumeric() && c != '.');
+        let schoon = schoon.trim_end_matches('.');
+        let hoofdletter = schoon.chars().next().is_some_and(char::is_uppercase);
+        if hoofdletter && !zinsbegin && !NAMEN_TOEGESTAAN.contains(&schoon.to_lowercase().as_str()) {
+            return true;
+        }
+        zinsbegin = w.ends_with(['.', '!', '?', ':']) || w.trim_matches(|c: char| !c.is_alphanumeric()).is_empty();
+    }
+    false
 }
 
 /// "Ik bedoelde …": wat er bedoeld werd, of `None` als het geen correctie is of er niets bruikbaars staat.
@@ -102,8 +136,13 @@ pub fn correctie(text: &str) -> Option<String> {
         .trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '.' | '!' | '?' | '…'))
         .trim_matches(|c: char| matches!(c, '"' | '\'' | '“' | '”'))
         .trim();
-    // Een hele lap tekst is een nieuwe opdracht, geen bijsturing.
-    if inhoud(bedoeld).is_empty() || bedoeld.chars().count() > 160 || bedoeld.contains('\n') {
+    // Een hele lap tekst is een nieuwe opdracht, geen bijsturing. Review M4: een vraag ook ("I mean, can you also …?").
+    let ws = woorden(bedoeld);
+    let eerste = ws.first().cloned().unwrap_or_default();
+    // "Ik bedoelde wat korter" is geen vraag: "wat" + een vergrotende trap.
+    let wat_korter = eerste == "wat" && ws.get(1).is_some_and(|w| w.ends_with("er"));
+    let vraag = text.trim_end().ends_with('?') || (VRAAGWOORDEN.contains(&eerste.as_str()) && !wat_korter);
+    if inhoud(bedoeld).is_empty() || bedoeld.chars().count() > 160 || bedoeld.contains('\n') || vraag {
         return None;
     }
     Some(bedoeld.to_string())
@@ -126,8 +165,9 @@ pub fn herhaling(vorige: &str, nu: &str) -> Option<Vec<String>> {
     if getallen(vorige) != getallen(nu) || ontkend(vorige) != ontkend(nu) {
         return None;
     }
-    // Minstens 80% van de vorige vraag staat er weer in.
-    if a.intersection(&b).count() * 10 < a.len() * 8 {
+    // Review M3: alle inhoudswoorden van de vorige vraag staan er weer in; er komt alleen iets bij. Een vervangen woord
+    // ("blauwe" → "rode", "Instagram" → "Facebook") is een andere vraag, geen aanvulling.
+    if !a.is_subset(&b) {
         return None;
     }
     let mut erbij: Vec<String> = Vec::new();
@@ -139,19 +179,21 @@ pub fn herhaling(vorige: &str, nu: &str) -> Option<Vec<String>> {
     (!erbij.is_empty() && erbij.len() <= 4).then_some(erbij)
 }
 
-/// Wat het bericht aan bijsturing van de vorige vraag bevat. `minuten`: hoe lang de vorige vraag geleden is.
-pub fn herken(vorige: &str, nu: &str, minuten: i64) -> Option<Bijsturing> {
-    if gevoelig(vorige) || gevoelig(nu) {
+/// Wat het bericht aan bijsturing van de vorige vraag bevat. `seconden`: hoe lang de vorige vraag geleden is (review K12:
+/// in seconden, zodat 10 minuten en 59 seconden niet als "10 minuten" telt).
+pub fn herken(vorige: &str, nu: &str, seconden: i64) -> Option<Bijsturing> {
+    if gevoelig(vorige) || gevoelig(nu) || seconden < 0 {
         return None;
     }
     if let Some(b) = correctie(nu) {
-        return Some(Bijsturing::Correctie(b));
+        // Review M4: een correctie slaat alleen op een vraag van kort daarvoor.
+        return (seconden <= CORRECTIE_MINUTEN * 60).then_some(Bijsturing::Correctie(b));
     }
     // Een bericht dat met "ik bedoel" begint maar niets bruikbaars zegt, is nooit een herhaling.
     if correctie_kop(nu) {
         return None;
     }
-    if (0..=KORT_MINUTEN).contains(&minuten) {
+    if seconden <= KORT_MINUTEN * 60 {
         return herhaling(vorige, nu).map(Bijsturing::Herhaling);
     }
     None
@@ -177,7 +219,7 @@ fn kort(s: &str, max: usize) -> String {
 /// `geheugen::propose` en wacht op de gebruiker. `agent_id`: leeg bij ARIA (gedeeld, zoals de andere chatvoorstellen),
 /// anders de agent met wie de gebruiker praat. `vorige_tijd` is UTC (`store::now()`).
 pub fn voorstel(vorige: &str, vorige_tijd: &str, nu: &str, agent_id: Option<&str>, door: &str, gesprek: i64, en: bool) -> Option<NewMemory> {
-    let geleden = chrono::DateTime::parse_from_rfc3339(vorige_tijd).ok().map(|t| (chrono::Utc::now() - t.with_timezone(&chrono::Utc)).num_minutes())?;
+    let geleden = chrono::DateTime::parse_from_rfc3339(vorige_tijd).ok().map(|t| (chrono::Utc::now() - t.with_timezone(&chrono::Utc)).num_seconds())?;
     // De vraag staat in de titel (komt mee in de context en helpt bij het zoeken), wat bedoeld werd in de inhoud: zo zijn
     // twee verschillende bijsturingen bij dezelfde vraag nooit "dubbel" (`geheugen::lijkt_op` vergelijkt de inhoud).
     let vraag = kort(vorige, 80);
@@ -220,6 +262,7 @@ mod tests {
             ("I meant the newsletter for January!", "the newsletter for January"),
             ("No, I mean shorter sentences", "shorter sentences"),
             ("wat ik bedoelde was een overzicht per week", "een overzicht per week"),
+            ("ik bedoelde wat korter", "wat korter"),
         ] {
             assert_eq!(correctie(tekst).as_deref(), Some(verwacht), "{tekst}");
         }
@@ -264,6 +307,9 @@ mod tests {
         assert_eq!(herhaling("toon de bestellingen van week 49", "toon de bestellingen van week 50 per land"), None);
         // Een "niet" erbij draait de vraag om.
         assert_eq!(herhaling("stuur de nieuwsbrief naar alle klanten", "stuur de nieuwsbrief niet naar alle klanten"), None);
+        // Review M3: een vervangen woord is geen aanvulling.
+        assert_eq!(herhaling("maak een post over de yogamat voor Instagram", "maak een post over de yogamat voor Facebook"), None);
+        assert_eq!(herhaling("maak een post over de blauwe yogamat", "maak een korte post over de rode yogamat"), None);
         // Te weinig overlap of te kort.
         assert_eq!(herhaling("hoe gaat het", "hoe gaat het met de winkel"), None);
         assert_eq!(herhaling("maak een post over de yogamat", "wat is de btw op schoenen in België"), None);
@@ -275,10 +321,20 @@ mod tests {
     fn herken_let_op_tijd_en_gevoelige_gegevens() {
         let vorige = "maak een post over de nieuwe yogamat";
         let nu = "maak een korte post over de nieuwe yogamat";
-        assert!(matches!(herken(vorige, nu, 2), Some(Bijsturing::Herhaling(_))));
-        assert_eq!(herken(vorige, nu, KORT_MINUTEN + 1), None, "te lang geleden");
-        // Een correctie mag ook later.
-        assert!(matches!(herken(vorige, "ik bedoelde voor Instagram", 60), Some(Bijsturing::Correctie(_))));
+        assert!(matches!(herken(vorige, nu, 120), Some(Bijsturing::Herhaling(_))));
+        assert!(matches!(herken(vorige, nu, KORT_MINUTEN * 60), Some(Bijsturing::Herhaling(_))), "precies op de grens");
+        assert_eq!(herken(vorige, nu, KORT_MINUTEN * 60 + 59), None, "10 min 59 s is te lang (review K12)");
+        // Een correctie mag tot 30 minuten later, daarna niet meer (review M4).
+        assert!(matches!(herken(vorige, "ik bedoelde voor Instagram", 25 * 60), Some(Bijsturing::Correctie(_))));
+        assert_eq!(herken(vorige, "ik bedoelde voor Instagram", CORRECTIE_MINUTEN * 60 + 1), None);
+        // Review M4: een nieuwe vraag na "ik bedoel," is geen correctie.
+        assert_eq!(herken(vorige, "I mean, can you also check the stock levels?", 30), None);
+        assert_eq!(herken(vorige, "ik bedoel, hoeveel omzet had ik vandaag?", 30), None);
+        assert_eq!(herken(vorige, "ik bedoelde welke kleur het best verkoopt", 30), None);
+        // Review K9: een naam van een klant of persoon: geen voorstel; kanalen wel.
+        assert_eq!(herken("schrijf een mail aan de klant", "ik bedoelde de mail aan Jan de Vries", 30), None);
+        assert_eq!(herken("Stuur Petra een bedankje voor haar bestelling", "Stuur Petra een kort bedankje voor haar bestelling", 30), None);
+        assert!(herken(vorige, "Nee, ik bedoelde voor Instagram en TikTok", 30).is_some());
         // E-mailadres, lang nummer of sleutel: nooit.
         assert_eq!(herken(vorige, "ik bedoelde jan@voorbeeld.nl", 1), None);
         assert_eq!(herken(vorige, "ik bedoelde 06 1234 5678", 1), None);
@@ -315,6 +371,7 @@ mod tests {
         // Niets bruikbaars, te lang geleden of een onleesbare tijd: geen voorstel.
         assert!(voorstel("maak een post over de nieuwe yogamat", &net_geleden(1), "ik bedoelde het niet zo", None, "ARIA", 7, false).is_none());
         assert!(voorstel("maak een post over de nieuwe yogamat", &net_geleden(30), "maak een korte post over de nieuwe yogamat", None, "ARIA", 7, false).is_none());
+        assert!(voorstel("maak een post over de nieuwe yogamat", &net_geleden(45), "ik bedoelde voor Instagram", None, "ARIA", 7, false).is_none(), "correctie te laat");
         assert!(voorstel("maak een post over de nieuwe yogamat", "gisteren", "ik bedoelde voor Instagram", None, "ARIA", 7, false).is_none());
     }
 }

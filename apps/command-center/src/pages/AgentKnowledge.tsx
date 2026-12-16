@@ -144,7 +144,9 @@ export function MemoryTab({ agent }: { agent: Agent }) {
       {m.approved && m.gebruik && (
         <div className="card-note" title={t("memory.usedHint")}>
           {m.gebruik.length === 0
-            ? t("memory.usedNever")
+            ? m.gebruik_sinds
+              ? t("memory.usedNeverSince", { date: formatDateTime(m.gebruik_sinds) })
+              : t("memory.usedNever")
             : t("memory.usedBy", {
                 list: m.gebruik.map((g) => t("memory.usedItem", { name: g.naam, count: String(g.aantal), when: formatDateTime(g.laatst_gebruikt) })).join(", "),
               })}

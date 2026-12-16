@@ -673,11 +673,14 @@ pub enum WeekStand {
     /// Geen bestellingen, maar de koppeling is stuk of verouderd: dan zegt de momentopname niets over de verkoop.
     KoppelingControleren { winkel: String, reden: String },
     /// Geen bestellingen terwijl de koppeling werkt en er normaal wel zijn.
-    Stil { winkel: String, per_week: f64, laatst: String },
+    /// `per_week_tiende`: gemiddeld per week in tienden, half naar boven afgerond (review K6: zelfde als de demo).
+    Stil { winkel: String, per_week_tiende: i64, laatst: String },
 }
 
-/// Fase D (ronde 3): een stille week opmerken. "Afgelopen week" = de 7 lokale dagen vóór vandaag plus vandaag; "normaal" =
-/// de 4 weken daarvóór (lokale dagen, `shopify_orders.day`). Eerst de koppeling: is die stuk (fout bij de laatste poging,
+/// Fase D (ronde 3): een stille week opmerken. "Afgelopen 7 dagen" = vandaag en de 6 lokale dagen ervoor (review K4);
+/// "normaal" = de 4 weken daarvóór (lokale dagen, `shopify_orders.day`), met bestellingen in minstens 3 van die 4 weken
+/// (review K5) en gemiddeld `STILLE_WEEK_MIN_PER_WEEK` per week. Review M5: elke niet-geannuleerde bestelling telt (ook
+/// nog niet betaald of terugbetaald): de vraag is of er iets binnenkwam, niet hoeveel omzet. Eerst de koppeling: is die stuk (fout bij de laatste poging,
 /// niet meer ingesteld) of langer dan `KOPPELING_VEROUDERD_UUR` uur niet gelukt, dan `KoppelingControleren`.
 pub fn week_stand(conn: &Connection, ingesteld: bool, vandaag: chrono::NaiveDate, nu: chrono::DateTime<chrono::Utc>) -> Result<WeekStand, String> {
     let (naam, last_sync, last_error): (Option<String>, Option<String>, Option<String>) = conn
@@ -688,16 +691,13 @@ pub fn week_stand(conn: &Connection, ingesteld: bool, vandaag: chrono::NaiveDate
     let Some(last_sync) = last_sync else { return Ok(WeekStand::GeenGegevens) };
     let dag = |terug: i64| (vandaag - chrono::Duration::days(terug)).format("%Y-%m-%d").to_string();
     let tel = |van: &str, tot: &str| -> Result<i64, String> {
-        conn.query_row(
-            &format!("SELECT COUNT(*) FROM shopify_orders WHERE day >= ?1 AND day <= ?2 AND {COUNTED_ORDER_SQL}"),
-            params![van, tot],
-            |r| r.get(0),
-        )
-        .map_err(err)
+        conn.query_row("SELECT COUNT(*) FROM shopify_orders WHERE day >= ?1 AND day <= ?2 AND cancelled = 0", params![van, tot], |r| r.get(0))
+            .map_err(err)
     };
-    let recent = tel(&dag(7), &dag(0))?;
-    let ervoor = tel(&dag(35), &dag(8))?;
-    if ervoor < STILLE_WEEK_MIN_PER_WEEK * 4 {
+    let recent = tel(&dag(6), &dag(0))?;
+    let ervoor = tel(&dag(34), &dag(7))?;
+    let weken_met = (0..4).map(|w| tel(&dag(13 + 7 * w), &dag(7 + 7 * w))).collect::<Result<Vec<_>, _>>()?.into_iter().filter(|n| *n > 0).count();
+    if ervoor < STILLE_WEEK_MIN_PER_WEEK * 4 || weken_met < 3 {
         return Ok(WeekStand::GeenGegevens);
     }
     if recent > 0 {
@@ -720,7 +720,7 @@ pub fn week_stand(conn: &Connection, ingesteld: bool, vandaag: chrono::NaiveDate
     };
     Ok(match (reden, gelukt) {
         (Some(reden), _) => WeekStand::KoppelingControleren { winkel, reden },
-        (None, Some(t)) => WeekStand::Stil { winkel, per_week: ervoor as f64 / 4.0, laatst: lokaal(t) },
+        (None, Some(t)) => WeekStand::Stil { winkel, per_week_tiende: (ervoor * 10 + 2) / 4, laatst: lokaal(t) },
         (None, None) => WeekStand::GeenGegevens,
     })
 }
@@ -734,11 +734,11 @@ pub fn week_regel(stand: &WeekStand) -> Option<(&'static str, String)> {
             "stille_week_koppeling",
             format!("Koppeling controleren: {winkel} toont de afgelopen 7 dagen geen nieuwe bestellingen, maar de winkelkoppeling {reden}. Dat zegt dus niets over je verkoop; zeg 'controleer mijn koppelingen'"),
         )),
-        WeekStand::Stil { winkel, per_week, laatst } => Some((
+        WeekStand::Stil { winkel, per_week_tiende, laatst } => Some((
             "stille_week",
             format!(
                 "Stille week bij {winkel}: de afgelopen 7 dagen geen bestellingen, terwijl er de 4 weken daarvoor gemiddeld {} per week waren (koppeling werkt, laatst bijgewerkt {laatst})",
-                format!("{per_week:.1}").trim_end_matches(".0").replace('.', ",")
+                if per_week_tiende % 10 == 0 { format!("{}", per_week_tiende / 10) } else { format!("{},{}", per_week_tiende / 10, per_week_tiende % 10) }
             ),
         )),
     }

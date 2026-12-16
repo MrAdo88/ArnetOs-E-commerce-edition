@@ -6420,7 +6420,8 @@ describe("ARIA's wensen ronde 3, fase C", () => {
   it("fase D: in Geheugen staat per herinnering welke agents haar gebruikten, of eerlijk dat niemand dat deed", async () => {
     const basis = createMockBackend();
     const gebruikt = await basis.memoryAdd({ agent_id: "marketing", kind: "voorkeur", project: "", title: "Toon", content: "Schrijf vriendelijk en kort", source: "" });
-    await basis.memoryAdd({ agent_id: "marketing", kind: "feit", project: "", title: "Nieuw feit", content: "De winkel heet Zonnig", source: "" });
+    const oud = await basis.memoryAdd({ agent_id: "marketing", kind: "feit", project: "", title: "Nieuw feit", content: "De winkel heet Zonnig", source: "" });
+    await basis.memoryAdd({ agent_id: "marketing", kind: "feit", project: "", title: "Nog een feit", content: "Verzending duurt twee dagen", source: "" });
     // De demo heeft geen echte AI: niets is gebruikt (lege lijst, geen verzonnen teller).
     expect((await basis.memoryList("marketing")).find((m) => m.id === gebruikt.id)!.gebruik).toEqual([]);
     // Zoals de kern het teruggeeft na echt gebruik door twee agents.
@@ -6430,7 +6431,9 @@ describe("ARIA's wensen ronde 3, fase C", () => {
         (await basis.memoryList(agentId)).map((m) =>
           m.id === gebruikt.id
             ? { ...m, gebruik: [{ agent_id: "marketing", naam: "Marketing", aantal: 3, laatst_gebruikt: "2026-12-16T09:30:00Z" }, { agent_id: "ceo", naam: "CEO", aantal: 1, laatst_gebruikt: "2026-12-15T08:00:00Z" }] }
-            : m,
+            : m.id === oud.id
+              ? { ...m, gebruik: [], gebruik_sinds: "2026-12-10T12:00:00Z" }
+              : m,
         ),
     };
     render(<App backend={backend} />);
@@ -6441,6 +6444,8 @@ describe("ARIA's wensen ronde 3, fase C", () => {
     fireEvent.click(await p.findByRole("tab", { name: "Geheugen" }));
     expect(await p.findByText(/Gebruikt door: Marketing \(3×, laatst .+\), CEO \(1×, laatst .+\)/)).toBeTruthy();
     expect(p.getAllByText("Nog door geen enkele agent gebruikt.").length).toBeGreaterThan(0);
+    // Review M2: een herinnering van vóór de telling zegt sinds wanneer er geteld wordt, niet "nooit gebruikt".
+    expect(p.getByText(/^Nog niet gebruikt sinds .+ \(toen begon ARNET het gebruik bij te houden\)\.$/)).toBeTruthy();
   });
 
   it("fase D: demo volgt de kern bij bijsturen ('ik bedoelde …', opnieuw gevraagd), met negatieve voorbeelden", async () => {
@@ -6452,8 +6457,22 @@ describe("ARIA's wensen ronde 3, fase C", () => {
     expect(herhaling("maak een post over de nieuwe yogamat", "Maak een post over de nieuwe yogamat!")).toBeNull();
     expect(herhaling("wat was mijn omzet in november 2026", "wat was mijn omzet in oktober 2026")).toBeNull();
     expect(herhaling("stuur de nieuwsbrief naar alle klanten", "stuur de nieuwsbrief niet naar alle klanten")).toBeNull();
-    expect(herken("maak een post over de nieuwe yogamat", "maak een korte post over de nieuwe yogamat", 11)).toBeNull();
-    expect(herken("maak een post over de nieuwe yogamat", "ik bedoelde jan@voorbeeld.nl", 1)).toBeNull();
+    // Review M3: een vervangen woord is een andere vraag, geen aanvulling.
+    expect(herhaling("maak een korte post over de yogamat voor Instagram", "maak een korte post over de yogamat voor Facebook")).toBeNull();
+    expect(herhaling("maak een post over de blauwe yogamat", "maak een post over de rode yogamat met prijs")).toBeNull();
+    // Review K12: in seconden; 10 minuten en 59 seconden is te laat voor een herhaling.
+    expect(herken("maak een post over de nieuwe yogamat", "maak een korte post over de nieuwe yogamat", 600)).toEqual({ soort: "herhaling", erbij: ["korte"] });
+    expect(herken("maak een post over de nieuwe yogamat", "maak een korte post over de nieuwe yogamat", 659)).toBeNull();
+    expect(herken("maak een post over de nieuwe yogamat", "ik bedoelde jan@voorbeeld.nl", 60)).toBeNull();
+    // Review M4: een vraag na "ik bedoel" is een nieuwe vraag; een correctie geldt hooguit 30 minuten.
+    expect(correctie("I mean, can you also check the stock levels?")).toBeNull();
+    expect(correctie("ik bedoel, hoeveel omzet had ik vandaag?")).toBeNull();
+    expect(correctie("ik bedoelde wat korter")).toBe("wat korter");
+    expect(herken("maak een post over de yogamat", "ik bedoelde voor Instagram", 30 * 60)).toEqual({ soort: "correctie", bedoeld: "voor Instagram" });
+    expect(herken("maak een post over de yogamat", "ik bedoelde voor Instagram", 30 * 60 + 1)).toBeNull();
+    // Review K9: een mogelijke naam van een klant of persoon komt nooit in een voorstel.
+    expect(herken("stuur een bedankje naar Jan de Vries", "ik bedoelde een korte mail", 60)).toBeNull();
+    expect(herken("maak een post over de yogamat", "ik bedoelde voor Petra", 60)).toBeNull();
     // In de demo-chat: zelfde vraag niets, aanvulling en correctie elk één voorstel, dat wacht; niet dubbel.
     const backend = createMockBackend();
     const laatste = (v: { messages: { content: string }[] }) => v.messages.at(-1)!.content;
@@ -6485,8 +6504,15 @@ describe("ARIA's wensen ronde 3, fase C", () => {
     expect(weekStand([], { shop_name: null, last_sync: null, last_error: null }, false, vandaag).soort).toBe("geen_gegevens");
     expect(weekStand([], vers, true, vandaag).soort).toBe("geen_gegevens");
     expect(weekStand([order(9), order(15), order(22), order(30)], vers, true, vandaag).soort).toBe("geen_gegevens");
-    // Een bestelling deze week: gewoon. Een geannuleerde telt niet.
+    // Een bestelling deze week: gewoon. Een geannuleerde telt niet; een nog niet betaalde (PENDING) wel (review M5).
     expect(weekStand([...normaal, order(1)], vers, true, vandaag).soort).toBe("gewoon");
+    expect(weekStand([...normaal, { ...order(1), financial_status: "PENDING" }], vers, true, vandaag).soort).toBe("gewoon");
+    // Review K4: dag 6 hoort bij "de afgelopen 7 dagen", dag 7 niet meer.
+    expect(weekStand([...normaal, order(6)], vers, true, vandaag).soort).toBe("gewoon");
+    // Review K5: alle bestellingen in één week is geen vast ritme.
+    expect(weekStand([8, 9, 10, 11, 12, 13, 8, 9].map((n) => order(n)), vers, true, vandaag).soort).toBe("geen_gegevens");
+    // Review K6: zelfde afronding als de kern (13 in 4 weken = 3,3 per week).
+    expect(weekRegel(weekStand([...normaal, order(10)], vers, true, vandaag))!.regel).toContain("gemiddeld 3,3 per week");
     const stil = weekRegel(weekStand([...normaal, order(2, true)], vers, true, vandaag))!;
     expect(stil.regel).toMatch(/^Stille week bij Testwinkel: de afgelopen 7 dagen geen bestellingen, terwijl er de 4 weken daarvoor gemiddeld 3 per week waren/);
     // Koppeling stuk, verouderd of niet ingesteld: eerst de koppeling, niet "geen verkopen".

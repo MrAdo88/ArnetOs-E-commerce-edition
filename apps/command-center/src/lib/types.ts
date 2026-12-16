@@ -2891,6 +2891,8 @@ export interface Memory {
   /** Fase D: welke agents deze herinnering meekregen naar hun taalmodel (`geheugen::Gebruik`). Ontbreekt = niet opgehaald;
    * lege lijst = nog door geen enkele agent gebruikt. */
   gebruik?: MemoryGebruik[];
+  /** Review M2: voor herinneringen van vóór de telling (SCHEMA_V92): sinds wanneer er geteld wordt. */
+  gebruik_sinds?: string | null;
 }
 
 /** Fase D: één agent die een herinnering gebruikte: hoe vaak en wanneer laatst (UTC). */

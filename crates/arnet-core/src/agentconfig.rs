@@ -1317,7 +1317,8 @@ pub fn generate_json_schema(
 pub fn generate_json_schema_about(
     conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str, schema: &serde_json::Value, about: &str,
 ) -> Result<String, String> {
-    generate_with(conn, settings, endpoints, agent_id, task_system, prompt, true, Some(about), Some(schema)).map(|m| m.text)
+    // Fase D (review M1): nakijken is geen gebruik; de herinneringen gaan wel mee, maar tellen niet in Geheugen.
+    generate_met(conn, settings, endpoints, agent_id, task_system, prompt, true, Some(about), Some(schema), false).map(|m| m.text)
 }
 
 pub(crate) fn generate_json_with_metrics(
@@ -1339,6 +1340,15 @@ pub fn generate_json_about(
 fn generate_with(
     conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str, json: bool, about: Option<&str>, schema: Option<&serde_json::Value>,
 ) -> Result<CallMetrics, String> {
+    generate_met(conn, settings, endpoints, agent_id, task_system, prompt, json, about, schema, true)
+}
+
+/// `tel_gebruik`: na een echt antwoord de meegegeven herinneringen als gebruikt registreren (fase D). Uit voor nakijken.
+#[allow(clippy::too_many_arguments)]
+fn generate_met(
+    conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str, json: bool, about: Option<&str>, schema: Option<&serde_json::Value>,
+    tel_gebruik: bool,
+) -> Result<CallMetrics, String> {
     let agent = agents::get(conn, agent_id)?;
     let cfg = get(conn, agent_id)?.config;
     if !cfg.tools.get("ai").is_some_and(|o| o.iter().any(|x| x == "uitvoeren")) {
@@ -1346,7 +1356,7 @@ fn generate_with(
     }
     let started = std::time::Instant::now();
     if cfg.model.primary.provider == "arnet_llm" {
-        let text = generate_native_task(conn, &Paths::for_user()?, agent_id, task_system, prompt)?;
+        let text = native_task(conn, &Paths::for_user()?, agent_id, task_system, prompt, tel_gebruik)?;
         LAST_CALL.with(|l| *l.borrow_mut() = Some(("arnet_llm".into(), cfg.model.primary.model.clone())));
         let duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
         return Ok(CallMetrics { text, input_tokens: 0, output_tokens: 0, cost_millicents: Some(0), duration_ms });
@@ -1364,8 +1374,10 @@ fn generate_with(
     let (eigen_vraag, vraag_met_kennis) = (prompt, format!("{prompt}{}", kennis.openbaar_blok()));
     let prompt = vraag_met_kennis.as_str();
     let (provider, c) = run_metered_format_about(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak", json, schema, about)?;
-    // Fase D: het taalmodel antwoordde, dus deze herinneringen zijn echt gebruikt.
-    crate::brain_core::gebruikt(conn, agent_id, &kennis.herinneringen);
+    // Fase D: het taalmodel antwoordde, dus deze herinneringen zijn echt gebruikt (niet bij nakijken).
+    if tel_gebruik {
+        crate::brain_core::gebruikt(conn, agent_id, &kennis.herinneringen);
+    }
     let duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
     let cost_millicents = recorded_cost(&provider, &cfg.budget, &c);
     // Vaste nacontrole (B293): geen tarief, termijn of bedrag uit het taalmodel zelf bij regels die veranderen.
@@ -1386,6 +1398,12 @@ fn generate_with(
 /// lookups can call Ollama, so they are excluded from this offline route.
 pub fn generate_native_task(
     conn: &Connection, paths: &Paths, agent_id: &str, task_system: &str, prompt: &str,
+) -> Result<String, String> {
+    native_task(conn, paths, agent_id, task_system, prompt, true)
+}
+
+fn native_task(
+    conn: &Connection, paths: &Paths, agent_id: &str, task_system: &str, prompt: &str, tel_gebruik: bool,
 ) -> Result<String, String> {
     // B313: ARNET LLM kent geen beurten; het eerdere gesprek gaat als tekst in de opdracht.
     let with_history = ai::prompt_with_history(prompt);
@@ -1419,7 +1437,9 @@ pub fn generate_native_task(
         paths, &cfg.model.primary.model, &system, prompt,
         cfg.model.max_output_tokens.unwrap_or(64),
     )?;
-    crate::brain_core::gebruikt(conn, agent_id, &memory.herinneringen);
+    if tel_gebruik {
+        crate::brain_core::gebruikt(conn, agent_id, &memory.herinneringen);
+    }
     append_log(paths, USER, "ARNET LLM-agenttaak",
         &format!("{}: lokaal {} (tokens niet gemeten; geen cloud-fallback)", agent.name, result.model))?;
     Ok(crate::geheugen::guard_output(prompt, &format!("{system}\n\n{prompt}"), &result.text, false))

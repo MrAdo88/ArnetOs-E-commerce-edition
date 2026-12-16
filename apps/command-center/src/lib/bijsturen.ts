@@ -3,6 +3,20 @@
 // KORT_MINUTEN minuten met een paar woorden erbij. Alleen een voorstel (wacht op ja); niets verzonnen.
 
 export const KORT_MINUTEN = 10;
+/** Review M4: zo lang na de vorige vraag telt "ik bedoelde …" nog als correctie. */
+export const CORRECTIE_MINUTEN = 30;
+const VRAAGWOORDEN = new Set([
+  "wat", "hoe", "hoeveel", "waar", "wanneer", "waarom", "welke", "welk", "wie", "kun", "kan", "kunnen", "wil", "mag", "moet", "is", "zijn",
+  "heb", "heeft", "hebben", "what", "how", "where", "when", "why", "which", "who", "can", "could", "would", "will", "do", "does", "did",
+  "are", "should", "shall", "may",
+]);
+// Review K9: alleen deze woorden met een hoofdletter midden in een zin zijn geen mogelijke naam van een klant of persoon.
+const NAMEN_TOEGESTAAN = new Set([
+  "instagram", "facebook", "tiktok", "shopify", "whatsapp", "youtube", "pinterest", "google", "linkedin", "bol", "bol.com", "amazon",
+  "woocommerce", "etsy", "meta", "aria", "arnet", "x", "i", "ik", "nederland", "belgië", "belgie", "europa", "january", "february",
+  "march", "april", "may", "june", "july", "august", "september", "october", "november", "december", "monday", "tuesday",
+  "wednesday", "thursday", "friday", "saturday", "sunday", "black", "cyber", "kerst", "pasen", "sinterklaas",
+]);
 
 export type Bijsturing = { soort: "correctie"; bedoeld: string } | { soort: "herhaling"; erbij: string[] };
 
@@ -39,7 +53,19 @@ function gevoelig(s: string): boolean {
     } else if (!" .-".includes(c)) cijfers = 0;
   }
   const l = s.toLowerCase();
-  return s.includes("@") || GEHEIM.some((g) => l.includes(g));
+  return s.includes("@") || GEHEIM.some((g) => l.includes(g)) || eigennaam(s);
+}
+
+function eigennaam(s: string): boolean {
+  let zinsbegin = true;
+  for (const w of s.split(/\s+/).filter(Boolean)) {
+    const schoon = w.replace(/^[^\p{L}\p{N}.]+|[^\p{L}\p{N}.]+$/gu, "").replace(/\.+$/, "");
+    const eerste = [...schoon][0] ?? "";
+    const hoofdletter = eerste !== "" && eerste !== eerste.toLowerCase() && eerste === eerste.toUpperCase();
+    if (hoofdletter && !zinsbegin && !NAMEN_TOEGESTAAN.has(schoon.toLowerCase())) return true;
+    zinsbegin = /[.!?:]$/.test(w) || !/[\p{L}\p{N}]/u.test(w);
+  }
+  return false;
 }
 
 /** "Ik bedoelde …": wat er bedoeld werd, of null (geen correctie of niets bruikbaars). */
@@ -52,7 +78,10 @@ export function correctie(text: string): string | null {
   const rest = KOPPEN.map((k) => naKop(s, k)).find((r) => r !== null);
   if (rest === undefined || rest === null) return null;
   const bedoeld = rest.replace(/^[\s,:;\-…]+/, "").replace(/[\s.!?…]+$/, "").replace(/^["'“”]+|["'“”]+$/g, "").trim();
-  if (!inhoud(bedoeld).length || [...bedoeld].length > 160 || bedoeld.includes("\n")) return null;
+  const ws = woorden(bedoeld);
+  const watKorter = ws[0] === "wat" && (ws[1] ?? "").endsWith("er");
+  const vraag = text.trimEnd().endsWith("?") || (VRAAGWOORDEN.has(ws[0] ?? "") && !watKorter);
+  if (!inhoud(bedoeld).length || [...bedoeld].length > 160 || bedoeld.includes("\n") || vraag) return null;
   return bedoeld;
 }
 
@@ -69,22 +98,23 @@ export function herhaling(vorige: string, nu: string): string[] | null {
   const bLijst = inhoud(nu);
   const b = new Set(bLijst);
   if (a.size < 3) return null;
-  const getallen = (s: string) => woorden(s).filter((w) => /\d/.test(w)).sort().join(" ");
+  const getallen = (s: string) => [...new Set(woorden(s).filter((w) => /\d/.test(w)))].sort().join(" ");
   const ontkend = (s: string) => [...new Set(woorden(s).filter((w) => ONTKENNING.has(w)))].sort().join(" ");
   if (getallen(vorige) !== getallen(nu) || ontkend(vorige) !== ontkend(nu)) return null;
-  const samen = [...a].filter((w) => b.has(w)).length;
-  if (samen * 10 < a.size * 8) return null;
+  // Review M3: alle inhoudswoorden van de vorige vraag komen terug; alleen iets erbij (geen vervangen woord).
+  if (![...a].every((w) => b.has(w))) return null;
   const erbij: string[] = [];
   for (const w of bLijst) if (!a.has(w) && !erbij.includes(w)) erbij.push(w);
   return erbij.length > 0 && erbij.length <= 4 ? erbij : null;
 }
 
-export function herken(vorige: string, nu: string, minuten: number): Bijsturing | null {
-  if (gevoelig(vorige) || gevoelig(nu)) return null;
+/** `seconden`: hoe lang de vorige vraag geleden is (review K12: seconden, geen afgekapte minuten). */
+export function herken(vorige: string, nu: string, seconden: number): Bijsturing | null {
+  if (gevoelig(vorige) || gevoelig(nu) || seconden < 0) return null;
   const c = correctie(nu);
-  if (c !== null) return { soort: "correctie", bedoeld: c };
+  if (c !== null) return seconden <= CORRECTIE_MINUTEN * 60 ? { soort: "correctie", bedoeld: c } : null;
   if (correctieKop(nu)) return null;
-  if (minuten >= 0 && minuten <= KORT_MINUTEN) {
+  if (seconden <= KORT_MINUTEN * 60) {
     const h = herhaling(vorige, nu);
     if (h) return { soort: "herhaling", erbij: h };
   }
@@ -100,7 +130,7 @@ const kort = (s: string, max: number) => {
 export function bijsturingVoorstel(vorige: string, vorigeTijd: string, nu: string, en: boolean, nuMs = Date.now()): { title: string; content: string; hoe: string } | null {
   const t = Date.parse(vorigeTijd);
   if (Number.isNaN(t)) return null;
-  const b = herken(vorige, nu, Math.floor((nuMs - t) / 60_000));
+  const b = herken(vorige, nu, Math.floor((nuMs - t) / 1000));
   if (!b) return null;
   const vraag = kort(vorige, 80);
   if (b.soort === "correctie")

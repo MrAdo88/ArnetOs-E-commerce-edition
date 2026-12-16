@@ -144,3 +144,6 @@ opnieuw met een paar woorden erbij, dan stelt ARIA één voorkeur voor (wacht op
 een stille week op (geen bestellingen terwijl er normaal wel zijn), maar meldt eerst "koppeling controleren" als de
 winkelkoppeling stuk of verouderd is; één keer per week, alleen Shopify. Nog niet: leren van inkorten en automatisering
 voorstellen bij een patroon.
+Na de review (16-12) aangescherpt: nakijken telt niet als gebruik, oude herinneringen tonen "nog niet gebruikt sinds <datum>",
+een vervangen woord of een vraag na "ik bedoel" is geen bijsturing, correcties gelden 30 minuten, namen komen niet in een
+voorstel, en bij de stille week tellen alle niet-geannuleerde bestellingen (in minstens 3 van de 4 weken).
