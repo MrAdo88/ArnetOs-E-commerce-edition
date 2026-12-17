@@ -18,6 +18,15 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## ARIA als cockpit voor alle instellingen (B556) (17-12)
+
+✅ Gebouwd en getest. Audit en plan: [ARIA-INSTELLINGEN-COCKPIT.md](ARIA-INSTELLINGEN-COCKPIT.md). Database nu SCHEMA_V92.
+- **Zien:** "toon de rechten van de Shopify-agent" (of "toon instellingen systeem/modellen/koppelingen/workflows/brain/weergave/aria") geeft een tabel in de chat met de echte waarden uit ARNET, met schakelaars.
+- **Wijzigen:** elke schakelaar of vraag aan ARIA wordt eerst een voorstel (nu → straks, gevolg, risico). Pas na *Bevestigen* wordt het bewaard; daarna leest ARNET de waarde opnieuw en zegt eerlijk of het gelukt is. *Niet doen* of 15 minuten wachten: er gebeurt niets.
+- **Geschiedenis en terugzetten:** "wat is er gisteren gewijzigd?" toont wie, wanneer, oud → nieuw en de uitkomst, met de knop *Terugzetten* (weer een voorstel met Bevestigen).
+- **Grenzen:** ARIA verhoogt nooit haar eigen rechten; betalen, ruimere geldlimieten, meer zelfstandigheid, meer toegang voor andere AI-apps (MCP) en een veiligheidsinstelling uitzetten kan niet via de chat (dat doe je zelf in het venster). Geen sleutels of persoonlijke gegevens in de tabel. De noodstop houdt alles tegen.
+- **Fix:** alleen de ARNET Brain-toegang van een agent wijzigen werd niet bewaard; nu wel.
+
 ## Afwijsreden overal, seintje vóór geheugenvoorstellen vervallen, einddatum bij een herinnering (B553, ARIA-interview ronde 3 fase C) (16-12)
 
 ✅ Gebouwd en lokaal getest op de werktak `claude/aria-wensen-c` (nog niet samengevoegd), met de punten uit de review verwerkt. Database nu SCHEMA_V91.
