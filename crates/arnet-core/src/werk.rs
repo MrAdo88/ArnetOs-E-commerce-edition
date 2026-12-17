@@ -3378,6 +3378,45 @@ fn uncertain_write(error: &str) -> bool {
     error.starts_with(UNCERTAIN)
 }
 
+/// B556: heeft deze opdracht al een product met deze titel voorgesteld, dat nog loopt of gedaan is? Het aanmaken duurt
+/// soms een minuut; de agent zag het product dan nog niet in Shopify en stelde het opnieuw voor, met een dubbel product
+/// als gevolg. Een afgewezen of mislukt voorstel telt niet: dan mag het opnieuw.
+fn product_al_voorgesteld(conn: &Connection, root_id: i64, titel: &str) -> Result<Option<crate::apps::Action>, String> {
+    let gewoon = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let titel = gewoon(titel);
+    if titel.is_empty() {
+        return Ok(None);
+    }
+    let Some(sinds) = conn.query_row("SELECT created_at FROM work_items WHERE id = ?1", [root_id], |r| r.get::<_, String>(0)).optional().map_err(err)? else {
+        return Ok(None);
+    };
+    let ids: Vec<i64> = conn
+        .prepare("SELECT id FROM app_actions WHERE app = ?1 AND kind = ?2 AND created_at >= ?3 AND status NOT IN ('afgewezen', 'mislukt') ORDER BY id DESC")
+        .and_then(|mut s| s.query_map(params![crate::shopify_schrijven::APP, crate::shopify_schrijven::KIND, sinds], |r| r.get(0))?.collect())
+        .map_err(err)?;
+    for id in ids {
+        let a = crate::apps::get_action(conn, id)?;
+        if a.payload["title"].as_str().is_some_and(|t| gewoon(t) == titel) {
+            return Ok(Some(a));
+        }
+    }
+    Ok(None)
+}
+
+fn product_al_voorgesteld_tekst(a: &crate::apps::Action) -> String {
+    let stand = match a.status.as_str() {
+        "gedaan" => format!("is al aangemaakt{}", a.result.as_deref().map(|r| format!(": {r}")).unwrap_or_default()),
+        "wacht_op_goedkeuring" => format!("wacht op goedkeuring (goedkeuring #{})", a.approval_id),
+        "onzeker" => "is misschien al aangemaakt (Shopify gaf geen duidelijk antwoord); kijk in Shopify voordat je iets anders doet".into(),
+        _ => "wordt nu aangemaakt; dat kan een minuut duren, ook als je het in Shopify nog niet ziet".into(),
+    };
+    format!(
+        "Er is GEEN nieuw voorstel gemaakt: deze opdracht heeft product \"{}\" al voorgesteld (actie #{}), en dat {stand}. Stel het niet nog eens voor; anders komt het product dubbel in de winkel. Wil de gebruiker echt een tweede, vraag dat dan eerst en geef het een andere titel",
+        a.payload["title"].as_str().unwrap_or_default(),
+        a.id
+    )
+}
+
 /// Zoals `run_tool`, met een webpagina die al (tegelijk met andere) is opgehaald (B146). Alle controles
 /// (noodstop, herstel, rechten), het logboek en de scanner gelden hetzelfde.
 #[allow(clippy::too_many_arguments)]
@@ -3482,7 +3521,10 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
             Ok(format!("Voorstel \"{}\" wacht op goedkeuring (goedkeuring #{}); er is nog niets verstuurd", a.title, a.approval_id))
         }
         "shopify.product_concept" => {
-            let list = |k: &str| input[k].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect::<Vec<_>>()).unwrap_or_default();
+            if let Some(eerder) = product_al_voorgesteld(conn, item.root_id, text(input, "titel"))? {
+                return Ok(product_al_voorgesteld_tekst(&eerder));
+            }
+            let list =|k: &str| input[k].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect::<Vec<_>>()).unwrap_or_default();
             let price = input["prijs"].as_str().map(str::to_string).or_else(|| input["prijs"].as_f64().map(|f| format!("{f:.2}"))).unwrap_or_default();
             let a = crate::shopify_schrijven::propose_product(conn, paths, settings, &item.agent_id, text(input, "titel"), text(input, "beschrijving"), &price, &list("fotos"), &list("labels"))?;
             let missing = crate::winkelrechten::bekend_ontbrekend(conn, crate::winkelrechten::shopify_nodig(crate::shopify_schrijven::KIND))?;
@@ -4098,6 +4140,41 @@ mod tests {
         let item = create(&conn, &p, &work("shopify", "Advies voor mijn winkels", "")).unwrap();
         let out = run_tool(&conn, &p, &Settings::default(), &Endpoints::default(), &item, "winkel.overzicht", &json!({})).unwrap();
         assert!(out.contains("nog geen winkel gekoppeld"), "{out}");
+    }
+
+    /// B556: binnen één opdracht wordt hetzelfde product niet twee keer voorgesteld (dubbel testproduct, 17-12).
+    #[test]
+    fn b556_zelfde_product_niet_twee_keer_in_een_opdracht() {
+        let (_d, p, conn) = setup();
+        let s = Settings { shopify_shop: "arnet-test.myshopify.com".into(), ..Settings::default() };
+        let item = create(&conn, &p, &work("shopify", "Testproduct maken", "")).unwrap();
+        let invoer = json!({"titel": "TEST - ARNET testproduct", "beschrijving": "Testproduct", "prijs": "1,00"});
+        let eerste = run_tool(&conn, &p, &s, &Endpoints::default(), &item, "shopify.product_concept", &invoer).unwrap();
+        assert!(eerste.contains("wacht op goedkeuring"), "{eerste}");
+        let tel = || conn.query_row("SELECT COUNT(*) FROM app_actions WHERE kind = 'product_concept'", [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(tel(), 1);
+        // Zelfde titel, andere hoofdletters en spaties: geen tweede voorstel.
+        let tweede = run_tool(&conn, &p, &s, &Endpoints::default(), &item, "shopify.product_concept", &json!({"titel": " test -  arnet TESTPRODUCT ", "prijs": "1"})).unwrap();
+        assert!(tweede.starts_with("Er is GEEN nieuw voorstel gemaakt") && tweede.contains("wacht op goedkeuring"), "{tweede}");
+        assert_eq!(tel(), 1);
+        // Al uitgevoerd: de agent hoort dat het er al is, met de link.
+        conn.execute("UPDATE app_actions SET status = 'gedaan', result = 'https://arnet-test.myshopify.com/admin/products/1'", []).unwrap();
+        // (Net andere invoer, zoals de agent op 17-12 deed; precies dezelfde invoer vangt B230 al af.)
+        let derde = run_tool(&conn, &p, &s, &Endpoints::default(), &item, "shopify.product_concept", &json!({"titel": "TEST - ARNET testproduct", "beschrijving": "Testproduct, niet te koop."})).unwrap();
+        assert!(derde.contains("is al aangemaakt: https://arnet-test.myshopify.com/admin/products/1"), "{derde}");
+        assert_eq!(tel(), 1);
+        // Een ander product mag wel.
+        run_tool(&conn, &p, &s, &Endpoints::default(), &item, "shopify.product_concept", &json!({"titel": "TEST - tweede product"})).unwrap();
+        assert_eq!(tel(), 2);
+        // Afgewezen telt niet: dan mag hetzelfde product opnieuw.
+        conn.execute("UPDATE app_actions SET status = 'afgewezen'", []).unwrap();
+        run_tool(&conn, &p, &s, &Endpoints::default(), &item, "shopify.product_concept", &json!({"titel": "TEST - ARNET testproduct", "prijs": "2,00"})).unwrap();
+        assert_eq!(tel(), 3);
+        // Een andere, latere opdracht ziet de voorstellen van een oudere opdracht niet als dubbel.
+        conn.execute("UPDATE app_actions SET status = 'gedaan', created_at = '2000-01-01T00:00:00Z'", []).unwrap();
+        let nieuw = create(&conn, &p, &work("shopify", "Nog een testproduct", "")).unwrap();
+        run_tool(&conn, &p, &s, &Endpoints::default(), &nieuw, "shopify.product_concept", &invoer).unwrap();
+        assert_eq!(tel(), 4);
     }
 
     #[test]
