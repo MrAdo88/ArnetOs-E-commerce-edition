@@ -250,8 +250,19 @@ pub fn aanvraag_tekst(wie: &str, app: &str, stappen: &[Stap]) -> (String, String
 /// (bestellen). Het betalen zelf (bank, iDEAL, PayPal, kaart) blijft altijd bij de gebruiker.
 const AFREKENEN: [&str; 4] = ["afrekenen", "checkout", "check-out", "kassa"];
 
+/// B554: een titel zoals hij te lezen is. Edge zet een onzichtbare spatie in zijn naam ("Microsoft\u{200b} Edge");
+/// daardoor herkende ARNET het Edge-venster niet en kwam het nooit naar voren. Onzichtbare tekens gaan eruit, een
+/// harde spatie wordt een gewone. Zo glipt er ook geen "sign\u{200b}in" of "check\u{200b}out" langs de controles.
+pub fn leesbaar(tekst: &str) -> String {
+    tekst
+        .chars()
+        .filter(|c| !matches!(c, '\u{00AD}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{FEFF}'))
+        .map(|c| if matches!(c, '\u{00A0}' | '\u{202F}' | '\u{2007}') { ' ' } else { c })
+        .collect()
+}
+
 fn afrekenvenster(v: &Venster) -> bool {
-    let titel = v.titel.to_lowercase();
+    let titel = leesbaar(&v.titel).to_lowercase();
     AFREKENEN.iter().any(|w| titel.contains(w))
 }
 
@@ -263,7 +274,7 @@ pub const INLOGGEN: &str = "Inloggen nodig";
 /// Vensters die een agent nooit bedient: ARNET zelf (anders keurt hij zichzelf goed) en vragen om een
 /// wachtwoord of beheerdersrechten.
 fn verboden_venster(v: &Venster) -> Option<&'static str> {
-    let (app, titel) = (v.app.to_lowercase(), v.titel.to_lowercase());
+    let (app, titel) = (leesbaar(&v.app).to_lowercase(), leesbaar(&v.titel).to_lowercase());
     if app.contains("arnet") || titel.contains("arnet") {
         return Some("ARNET zelf wordt nooit door een agent bediend");
     }
@@ -320,7 +331,7 @@ fn geld_venster(titel: &str) -> Option<&'static str> {
 /// woord kloppen: Kladblok (notepad) is geen Notepad++ en WordPad is geen Word.
 fn hoort_bij(v: &Venster, app: &str) -> bool {
     let naam = app.trim().to_lowercase();
-    let (prog, titel) = (v.app.trim().to_lowercase(), v.titel.trim().to_lowercase());
+    let (prog, titel) = (leesbaar(&v.app).trim().to_lowercase(), leesbaar(&v.titel).trim().to_lowercase());
     !naam.is_empty() && (prog.chars().count() >= 3 && (woord_in(&prog, &naam, false) || woord_in(&naam, &prog, true)) || titel.ends_with(&naam))
 }
 
@@ -982,6 +993,21 @@ pub(crate) mod tests {
         assert_eq!(*nep.venster.lock().unwrap(), Venster::default());
         assert!(nep.gedaan.lock().unwrap().is_empty() && *nep.beelden.lock().unwrap() == 0, "alleen naar voren, verder niets");
         sluit_aan(None);
+    }
+
+    /// B554: de echte titel van Edge, met de onzichtbare spatie die Edge zelf in zijn naam zet.
+    #[test]
+    fn b554_edge_met_onzichtbare_spatie_wordt_herkend() {
+        let edge = |titel: &str| Venster { app: "msedge".into(), titel: titel.into() };
+        assert!(hoort_bij(&edge("Nieuw tabblad - Persoonlijk - Microsoft\u{200b} Edge"), "Microsoft Edge"));
+        assert!(hoort_bij(&edge("Shopify\u{a0}Dev Docs - Microsoft\u{feff} Edge "), "Microsoft Edge"));
+        assert!(!hoort_bij(&edge("Nieuw tabblad - Opera"), "Microsoft Edge"));
+        // Onzichtbare tekens verbergen geen inlog-, ARNET- of afrekenvenster.
+        assert!(verboden_venster(&edge("Sign\u{200b} in - Microsoft\u{200b} Edge")).is_some());
+        assert!(verboden_venster(&edge("Log\u{200b}in - Microsoft\u{200b} Edge")).is_some());
+        assert!(verboden_venster(&edge("AR\u{200b}NET - Microsoft\u{200b} Edge")).is_some());
+        assert!(afrekenvenster(&edge("Check\u{200d}out - Microsoft\u{200b} Edge")));
+        assert_eq!(leesbaar("a\u{200b}b\u{a0}c\u{ad}"), "ab c");
     }
 
     #[test]
