@@ -595,7 +595,7 @@ const fn s(soort: &'static str, deur: &'static [&'static str], bevestigen: bool,
     AriaStap { soort, deur, bevestigen, bij_noodstop }
 }
 
-pub const ARIA_STAPPEN: [AriaStap; 78] = [
+pub const ARIA_STAPPEN: [AriaStap; 82] = [
     s("app", &["navigeren"], false, false),
     s("approvalDecide", &["arnet"], false, true),
     s("approvalList", &["arnet"], false, true),
@@ -615,6 +615,12 @@ pub const ARIA_STAPPEN: [AriaStap; 78] = [
     s("browserNav", &["navigeren"], false, false),
     s("businessPause", &["arnet"], true, false),
     s("agentSetting", &["arnet"], true, false),
+    // B556: instellingen tonen en de geschiedenis lezen alleen binnen ARNET; wijzigen en terugzetten pas na Bevestigen
+    // (en `instellingen_cockpit::bevestigen` weigert bij de noodstop).
+    s("instellingenTonen", &["arnet"], false, true),
+    s("instellingenGeschiedenis", &["arnet"], false, true),
+    s("instellingWijzigen", &["arnet"], true, false),
+    s("instellingTerugzetten", &["arnet"], true, false),
     s("shopifyRights", &["opdrachten"], false, false),
     s("campaigns", &["arnet"], false, false),
     s("capabilities", &["arnet"], false, false),

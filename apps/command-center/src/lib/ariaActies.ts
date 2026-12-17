@@ -119,7 +119,7 @@ export type AriaStep =
   | { type: "instellingenTonen"; onderwerp: string }
   | { type: "instellingWijzigen"; sleutel: string; waarde: string; door?: "ARIA" | "gebruiker" }
   | { type: "instellingenGeschiedenis"; periode: string }
-  | { type: "instellingTerugzetten"; id: number }
+  | { type: "instellingTerugzetten"; id: number; door?: "ARIA" | "gebruiker" }
   /** B517 stap 3: een agent zet een ontbrekend Shopify-recht aan in het Dev Dashboard. */
   | { type: "shopifyRights"; rights: string[] }
   /** B391 (eerder B341): koppelingsvoorkeuren onthouden/bekijken en proactieve voorstellen voor terugkerende taken. */
@@ -1312,10 +1312,11 @@ export function instellingStep(raw: string): AriaStep | null {
   if (m) return { type: "instellingWijzigen", sleutel: m[1].toLowerCase(), waarde: m[2].trim(), door: "ARIA" };
   m = /^zet\s+instelling\s+terug\s+#?(\d{1,9})$/i.exec(t);
   if (m) return { type: "instellingTerugzetten", id: Number(m[1]) };
-  m = /^toon\s+instellingen(?:\s+([\p{L}\p{N} _-]{1,60}))?$/iu.exec(t);
-  if (m) return { type: "instellingenTonen", onderwerp: (m[1] ?? "").trim().toLowerCase() };
-  m = /^(?:toon|laat\s+zien|wat\s+zijn)\s+(?:me\s+)?de\s+(?:rechten|instellingen)\s+van\s+(?:de\s+)?([\p{L}\p{N} _-]{1,40}?)(?:[\s-]*agent)?(?:\s+zien)?$/iu.exec(t);
-  if (m) return { type: "instellingenTonen", onderwerp: `agent ${m[1].trim().toLowerCase()}` };
+  // Alleen bekende onderwerpen of "agent …": gewoon "toon instellingen" (of "… privacy") blijft het scherm Instellingen openen.
+  m = /^toon\s+instellingen\s+(agents|team|systeem|modellen|model|ai|koppelingen|integraties|mcp|workflows|automatiseringen|brain|geheugen|weergave|aria|agent\s+[\p{L}\p{N} _-]{1,60})$/iu.exec(t);
+  if (m) return { type: "instellingenTonen", onderwerp: m[1].trim().toLowerCase() };
+  m = /^(?:toon|laat\s+zien|wat\s+zijn)\s+(?:me\s+)?de\s+rechten\s+van\s+(?:de\s+)?([\p{L}\p{N} _-]{1,40}?)(?:[\s-]*agent)?(?:\s+zien)?$/iu.exec(t);
+  if (m) return { type: "instellingenTonen", onderwerp: m[1].trim().toLowerCase() === "aria" ? "aria" : `agent ${m[1].trim().toLowerCase()}` };
   return null;
 }
 
@@ -1600,7 +1601,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
     }
     // Noodstop: alles buiten ARNET staat stil; een ARNET-scherm openen en goedkeuringen beoordelen blijft mogelijk
     // (goedgekeurde acties worden bij noodstop pas uitgevoerd na hervatten — afgedwongen in de kern).
-    if (d.stopActive && step.type !== "page" && step.type !== "stopAll" && step.type !== "approvalList" && step.type !== "approvalDecide" && step.type !== "userTasksList") {
+    if (d.stopActive && step.type !== "page" && step.type !== "stopAll" && step.type !== "approvalList" && step.type !== "approvalDecide" && step.type !== "userTasksList" && step.type !== "instellingenTonen" && step.type !== "instellingenGeschiedenis") {
       r = { step, outcome: "geblokkeerd", message: t("aria.stop") };
       out.push(r);
       await log(kindOf(step), "noodstop", "geblokkeerd");
@@ -1897,7 +1898,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
         }
       } else if (step.type === "instellingWijzigen" || step.type === "instellingTerugzetten") {
         try {
-          const w = step.type === "instellingWijzigen" ? await d.backend.ariaInstellingVoorstellen(step.sleutel, step.waarde, step.door ?? "ARIA") : await d.backend.ariaInstellingTerugzetten(step.id, "ARIA");
+          const w = step.type === "instellingWijzigen" ? await d.backend.ariaInstellingVoorstellen(step.sleutel, step.waarde, step.door ?? "ARIA") : await d.backend.ariaInstellingTerugzetten(step.id, step.door ?? "ARIA");
           r = instellingVoorstelResult(step, w);
         } catch (e) {
           r = { step, outcome: "geblokkeerd", message: String(e) };

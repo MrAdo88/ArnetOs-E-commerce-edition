@@ -3876,7 +3876,7 @@ export function createMockBackend(
   const cockpitTekst = (v: unknown): string =>
     v === true ? "aan" : v === false ? "uit" : v === null || v === undefined ? "geen" : Array.isArray(v) ? (v.length ? v.map(cockpitTekst).join(", ") : "geen") : v === "" ? "(leeg)" : String(v);
   const ruimer = (o: unknown, n: unknown) =>
-    (o === false && n === true) || (typeof o === "number" && typeof n === "number" && n > o) || (Array.isArray(o) && Array.isArray(n) && n.some((x) => !o.includes(x)));
+    (o === false && n === true) || (typeof o === "number" && typeof n === "number" && n > o) || (typeof o === "number" && n === null) || (Array.isArray(o) && Array.isArray(n) && n.some((x) => !o.includes(x)));
   type CockpitSleutel = { naam: string; label: string; regel: CockpitRegel; lees: () => unknown; schrijf: (v: unknown, note: string) => Promise<unknown>; waarde: (t: string, oud: unknown) => unknown; gevolg: (o: unknown, n: unknown) => [string, string] };
   const boolWaarde = (t: string) => {
     const x = t.trim().toLowerCase();

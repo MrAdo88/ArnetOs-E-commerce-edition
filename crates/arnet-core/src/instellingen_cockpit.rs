@@ -70,7 +70,6 @@ const SYSTEEM: &[Veld] = &[
     Veld { naam: "quiet_until", label: "Stil tot (uur)", groep: "systeem", regel: Regel::Vrij },
     Veld { naam: "support_ai", label: "Klantenservice: concepten met AI", groep: "systeem", regel: Regel::Vrij },
     Veld { naam: "marketing_ai", label: "Marketing: concepten met AI", groep: "systeem", regel: Regel::Vrij },
-    Veld { naam: "weer_plaats", label: "Plaats voor het weer", groep: "systeem", regel: Regel::Vrij },
     Veld { naam: "geheugen_bescherming", label: "Geheugenbescherming", groep: "brain", regel: Regel::NietZwakker(POORT) },
     Veld { naam: "gpu_beveiliging", label: "GPU-beveiliging", groep: "brain", regel: Regel::NietZwakker(POORT) },
     Veld { naam: "leerbank_delen", label: "Bijdragen aan de leerbank", groep: "brain", regel: Regel::NietRuimer(POORT) },
@@ -94,7 +93,6 @@ const WEERGAVE: &[Veld] = &[
     Veld { naam: "voice_reply", label: "ARIA antwoordt hardop", groep: "weergave", regel: Regel::Vrij },
     Veld { naam: "voice_speed", label: "Spreeksnelheid", groep: "weergave", regel: Regel::Vrij },
     Veld { naam: "assistant_name", label: "Naam van de assistent", groep: "weergave", regel: Regel::Vrij },
-    Veld { naam: "display_name", label: "Jouw naam", groep: "weergave", regel: Regel::Vrij },
 ];
 
 /// Budgetvelden per agent: (sleutel, label, gaat over geld).
@@ -104,6 +102,9 @@ const BUDGET: [(&str, &str, bool); 4] = [
     ("centen_per_dag", "Eurocent per dag", true),
     ("centen_per_maand", "Eurocent per maand", true),
 ];
+
+/// Hoogste budgetwaarde die je via de chat kunt zetten (tokens of eurocent); past ruim in een i64.
+const MAX_BUDGET: u64 = 1_000_000_000_000;
 
 /// Onderwerpen voor [`overzicht`].
 pub const ONDERWERPEN: [&str; 8] = ["agents", "systeem", "modellen", "koppelingen", "workflows", "brain", "weergave", "aria"];
@@ -279,11 +280,18 @@ fn lees_waarde(s: &Sleutel, oud: &Value, t: &str) -> Result<Value, String> {
             _ => Err("Kies actief of gepauzeerd".into()),
         },
         Sleutel::Budget { .. } if leeg => Ok(Value::Null),
-        Sleutel::Budget { .. } => t.replace(['.', ' '], "").parse::<u64>().map(|n| json!(n)).map_err(|_| "Noem een heel getal of \"geen\"".into()),
+        Sleutel::Budget { .. } => t
+            .replace(['.', ' '], "")
+            .parse::<u64>()
+            .ok()
+            .filter(|n| *n <= MAX_BUDGET)
+            .map(|n| json!(n))
+            .ok_or_else(|| format!("Noem een heel getal tot {MAX_BUDGET} of \"geen\"")),
         _ => match oud {
             Value::Bool(_) => aan_uit(t).map(Value::Bool).ok_or_else(|| "Kies aan of uit".into()),
             Value::Number(n) if n.is_f64() && !n.is_i64() && !n.is_u64() => t.replace(',', ".").parse::<f64>().map(|n| json!(n)).map_err(|_| "Noem een getal".into()),
             Value::Number(_) => t.parse::<i64>().map(|n| json!(n)).map_err(|_| "Noem een heel getal".into()),
+            Value::Array(_) if leeg => Ok(json!([])),
             Value::Array(_) => Ok(json!(t.split([',', ' ']).map(|x| x.trim().to_lowercase()).filter(|x| !x.is_empty()).collect::<Vec<_>>())),
             _ => Ok(json!(t)),
         },
@@ -529,7 +537,18 @@ fn voorstel_maken(conn: &Connection, paths: &Paths, s: &Sleutel, nieuw: Value, v
 pub fn voorstellen(conn: &Connection, paths: &Paths, sleutel: &str, waarde: &str, voorgesteld_door: &str) -> Result<Wijziging, String> {
     let s = lees_sleutel(conn, sleutel)?;
     let oud = lees(conn, paths, &s)?;
-    let nieuw = lees_waarde(&s, &oud, waarde)?;
+    let mut nieuw = lees_waarde(&s, &oud, waarde)?;
+    if let Sleutel::KennisVan { agent } = &s {
+        // Namen worden id's (zelfde vorm als wat er na het opslaan staat), zonder de agent zelf en zonder dubbele.
+        let mut ids: Vec<String> = Vec::new();
+        for x in nieuw.as_array().cloned().unwrap_or_default() {
+            let id = agent_id(conn, x.as_str().unwrap_or_default())?;
+            if &id != agent && !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        nieuw = json!(ids);
+    }
     voorstel_maken(conn, paths, &s, nieuw, voorgesteld_door, None)
 }
 
@@ -556,35 +575,47 @@ pub fn bevestigen(conn: &Connection, paths: &Paths, id: i64) -> Result<Wijziging
     if emergency_active(paths) {
         return Err(crate::brain_core::ARIA_NOODSTOP.into());
     }
+    // Eerst het voorstel claimen: een dubbele klik (of klik plus getypt "ja") voert het maar één keer uit.
+    let geclaimd = conn.execute("UPDATE instelling_wijzigingen SET status = 'bezig' WHERE id = ?1 AND status = 'voorgesteld'", [id]).map_err(err)?;
+    if geclaimd != 1 {
+        return Err(format!("Wijziging {id} wordt al uitgevoerd of is al afgehandeld"));
+    }
+    match uitvoeren(conn, paths, &w) {
+        Ok(()) => {
+            let klaar = sluit(conn, id, "toegepast", "Gecontroleerd: de nieuwe waarde staat erin")?;
+            let _ = append_log(paths, "gebruiker", "Instelling gewijzigd via ARIA", &format!("#{id} {}: {} → {} (gecontroleerd)", w.label, w.nu, w.straks));
+            Ok(klaar)
+        }
+        Err(e) => {
+            let _ = sluit(conn, id, "mislukt", &e);
+            let _ = append_log(paths, "gebruiker", "Instelling niet gewijzigd (via ARIA)", &format!("#{id} {}: {e}", w.label));
+            Err(e)
+        }
+    }
+}
+
+/// Het eigenlijke schrijven van een geclaimd voorstel, met de controles vooraf en het teruglezen achteraf.
+fn uitvoeren(conn: &Connection, paths: &Paths, w: &Wijziging) -> Result<(), String> {
     let s = lees_sleutel(conn, &w.sleutel)?;
     let (oud, nieuw): (Value, Value) = conn
-        .query_row("SELECT oud, nieuw FROM instelling_wijzigingen WHERE id = ?1", [id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+        .query_row("SELECT oud, nieuw FROM instelling_wijzigingen WHERE id = ?1", [w.id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
         .map_err(err)
         .and_then(|(o, n)| Ok((serde_json::from_str(&o).map_err(|e| e.to_string())?, serde_json::from_str(&n).map_err(|e| e.to_string())?)))?;
     // Opnieuw beoordelen: de grenzen gelden op het moment van schrijven, niet alleen bij het voorstel.
     beoordeel(&s, &oud, &nieuw)?;
     if lees(conn, paths, &s)? != oud {
-        sluit(conn, id, "mislukt", "Intussen op een andere plek gewijzigd")?;
         return Err("Deze instelling is intussen op een andere plek gewijzigd. Vraag ARIA het opnieuw voor te stellen".into());
     }
     let notitie = match w.terug_van {
-        Some(t) => format!("wijziging {t} teruggezet (via de chat met ARIA, #{id})"),
-        None => format!("{} → {} (via de chat met ARIA, #{id})", w.nu, w.straks),
+        Some(t) => format!("wijziging {t} teruggezet (via de chat met ARIA, #{})", w.id),
+        None => format!("{} → {} (via de chat met ARIA, #{})", w.nu, w.straks, w.id),
     };
-    if let Err(e) = schrijf(conn, paths, &s, &nieuw, &notitie) {
-        sluit(conn, id, "mislukt", &e)?;
-        let _ = append_log(paths, "gebruiker", "Instelling niet gewijzigd (via ARIA)", &format!("#{id} {}: {e}", w.label));
-        return Err(e);
-    }
-    let echt = lees(conn, paths, &s)?;
+    schrijf(conn, paths, &s, &nieuw, &notitie)?;
+    let echt = lees(conn, paths, &s).map_err(|e| format!("Opgeslagen, maar teruglezen lukte niet ({e}); kijk zelf of de nieuwe waarde erin staat"))?;
     if echt != nieuw {
-        let reden = format!("Opgeslagen, maar de instelling staat nu op \"{}\" in plaats van \"{}\"", tekst(&echt), w.straks);
-        sluit(conn, id, "mislukt", &reden)?;
-        let _ = append_log(paths, "gebruiker", "Instelling niet gewijzigd (via ARIA)", &format!("#{id} {}: {reden}", w.label));
-        return Err(reden);
+        return Err(format!("Opgeslagen, maar de instelling staat nu op \"{}\" in plaats van \"{}\"", tekst(&echt), w.straks));
     }
-    append_log(paths, "gebruiker", "Instelling gewijzigd via ARIA", &format!("#{id} {}: {} → {} (gecontroleerd)", w.label, w.nu, w.straks))?;
-    sluit(conn, id, "toegepast", "Gecontroleerd: de nieuwe waarde staat erin")
+    Ok(())
 }
 
 /// De gebruiker koos "Niet doen".
@@ -772,7 +803,7 @@ pub fn overzicht(conn: &Connection, paths: &Paths, onderwerp: &str) -> Result<Ov
                 .into_iter()
                 .map(|a| {
                     let mut r = rij_voor(conn, paths, Sleutel::Automatisering(a.id), vec!["actief".into(), "gepauzeerd".into()])?;
-                    r.label = format!("{} ({})", a.title, a.description);
+                    r.label = a.title.chars().take(80).collect();
                     Ok(r)
                 })
                 .collect::<Result<_, String>>()?;
@@ -1077,6 +1108,33 @@ mod tests {
     }
 
     #[test]
+    fn dubbel_bevestigen_en_brain_toegang() {
+        let (_d, p, conn) = setup();
+        // Al geclaimd (bijvoorbeeld een tweede klik terwijl de eerste nog loopt): niet nog eens uitvoeren.
+        let w = voorstellen(&conn, &p, "systeem.notify_sales", "uit", "ARIA").unwrap();
+        conn.execute("UPDATE instelling_wijzigingen SET status = 'bezig' WHERE id = ?1", [w.id]).unwrap();
+        assert!(bevestigen(&conn, &p, w.id).is_err());
+        assert!(store::load_settings(&p).unwrap().notify_sales);
+        // Brain-toegang met namen, dubbel en de agent zelf: opgeslagen als id's en gecontroleerd als gelukt.
+        let w = voorstellen(&conn, &p, "agent.marketing.kennis_van", "Finance, finance marketing", "ARIA").unwrap();
+        assert_eq!(w.straks, "finance");
+        assert_eq!(bevestigen(&conn, &p, w.id).unwrap().status, "toegepast");
+        let w = voorstellen(&conn, &p, "agent.marketing.kennis_van", "geen", "ARIA").unwrap();
+        bevestigen(&conn, &p, w.id).unwrap();
+        assert!(agentconfig::get(&conn, "marketing").unwrap().config.kennis_van.is_empty());
+        assert!(voorstellen(&conn, &p, "agent.marketing.kennis_van", "bestaat_niet", "ARIA").is_err());
+        // Budget buiten bereik.
+        assert!(voorstellen(&conn, &p, "agent.marketing.budget.tokens_per_dag", "99999999999999999999", "ARIA").is_err());
+        // Agent intussen weg: het voorstel wordt afgesloten, niet open gelaten.
+        let w = voorstellen(&conn, &p, "agent.marketing.autonomie", "0", "ARIA");
+        if let Some(w) = w.ok().filter(|w| w.id > 0) {
+            conn.execute("UPDATE instelling_wijzigingen SET sleutel = 'agent.weg.autonomie' WHERE id = ?1", [w.id]).unwrap();
+            assert!(bevestigen(&conn, &p, w.id).is_err());
+            assert_eq!(get(&conn, w.id).unwrap().status, "mislukt");
+        }
+    }
+
+    #[test]
     fn sleutels_en_waarden() {
         let (_d, p, conn) = setup();
         assert!(lees_sleutel(&conn, "agent.bestaat_niet.autonomie").is_err());
@@ -1085,6 +1143,9 @@ mod tests {
         assert!(lees_sleutel(&conn, "iets").is_err());
         assert_eq!(lees_sleutel(&conn, "Agent.Shopify.Model").unwrap(), Sleutel::Model { agent: "shopify".into() });
         assert!(voorstellen(&conn, &p, "systeem.notify_sales", "misschien", "ARIA").is_err());
-        assert!(voorstellen(&conn, &p, "systeem.weer_plaats", "Utrecht; open nu.nl", "ARIA").is_err());
+        assert!(voorstellen(&conn, &p, "weergave.assistant_name", "Aria; open nu.nl", "ARIA").is_err());
+        // Persoonlijke velden staan niet in de lijst.
+        assert!(voorstellen(&conn, &p, "weergave.display_name", "x", "ARIA").is_err());
+        assert!(voorstellen(&conn, &p, "systeem.weer_plaats", "Utrecht", "ARIA").is_err());
     }
 }

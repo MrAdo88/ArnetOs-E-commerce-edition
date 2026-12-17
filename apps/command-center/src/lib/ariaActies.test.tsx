@@ -1270,7 +1270,10 @@ describe("ARIA-acties (B102)", () => {
     const t = await targets();
     const p = (text: string) => parseAriaCommand(text, PAGES_ALL, t);
     expect(p("toon instellingen agent shopify")).toEqual([{ type: "instellingenTonen", onderwerp: "agent shopify" }]);
-    expect(p("toon instellingen")).toEqual([{ type: "instellingenTonen", onderwerp: "" }]);
+    expect(p("toon instellingen agents")).toEqual([{ type: "instellingenTonen", onderwerp: "agents" }]);
+    // Gewoon "toon instellingen" blijft het scherm Instellingen openen.
+    expect(p("toon instellingen")?.[0]?.type).not.toBe("instellingenTonen");
+    expect(p("toon instellingen privacy")?.[0]?.type).not.toBe("instellingenTonen");
     expect(p("toon de rechten van de Shopify-agent")).toEqual([{ type: "instellingenTonen", onderwerp: "agent shopify" }]);
     expect(p("wijzig instelling agent.shopify.recht.web.lezen naar aan")).toEqual([{ type: "instellingWijzigen", sleutel: "agent.shopify.recht.web.lezen", waarde: "aan", door: "ARIA" }]);
     expect(p("wijzig instelling agent.marketing.model naar anthropic claude-opus-5-5")).toEqual([

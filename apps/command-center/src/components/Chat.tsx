@@ -222,7 +222,7 @@ export function Chat({
   agent?: string;
   agentName?: string;
 }) {
-  const { backend, weergave, navigate, page, allPages, setWeergave, stop, setStop, settings, setN8nDraft, reloadSettings, mic, requestMic, pushAriaFeed, onChange } = useApp();
+  const { backend, weergave, navigate, page, allPages, setWeergave, stop, setStop, settings, setN8nDraft, reloadSettings, reloadWeergave, mic, requestMic, pushAriaFeed, onChange } = useApp();
   const { t, lang, label } = useT();
   const name = agent === "aria" ? weergave.assistant_name : agentName ?? agent;
   // ARIA-acties (B102): wat ARIA echt deed (lokaal in dit venster; het logboek bewaart het).
@@ -439,6 +439,8 @@ export function Chat({
     };
     if (reply === "nee") {
       setConfirmed((c) => ({ ...c, [key]: true }));
+      // B556: een getypt "nee" op een instellingsvoorstel staat als afgewezen in de geschiedenis.
+      if (r.confirm?.kind === "instelling") void backend.ariaInstellingAfwijzen(r.confirm.id).catch(() => undefined);
       say(t("aria.intent.declined"), "gestopt");
       return true;
     }
@@ -454,6 +456,7 @@ export function Chat({
         await backend.ariaTerminalTask(r.confirm.conversation, true).catch(() => undefined);
       }
       const res = await confirmAction(backend, r.confirm);
+      if (r.confirm.kind === "instelling") void naInstelling();
       setFileNote((n) => ({ ...n, [key]: res.message }));
       if (res.undo) setUndoItems((u) => ({ ...u, [key]: res.undo! }));
       if (res.codeBackupId) setUndoCodeIds((u) => ({ ...u, [key]: res.codeBackupId! }));
@@ -584,6 +587,12 @@ export function Chat({
     const id = Date.now() + Math.random();
     setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id, text: `${t("aria.planRun")}: ${text}`, fromAi: true, results: null, steps, running: true }]);
     await executeSteps(id, steps, [], true);
+  };
+
+  /** B556: na een bevestigde instelling meteen tonen wat er nu geldt (en niet later met oude gegevens overschrijven). */
+  const naInstelling = async () => {
+    await Promise.allSettled([reloadSettings(), reloadWeergave?.() ?? Promise.resolve()]);
+    onChange();
   };
 
   /** B556: een klik in de instellingentabel of de geschiedenis is jouw eigen opdracht (nooit van de AI). */
@@ -1060,6 +1069,7 @@ export function Chat({
     setConfirmed((c) => ({ ...c, [key]: true }));
     const res = await confirmAction(backend, r.confirm!);
     const kind = r.confirm!.kind;
+    if (kind === "instelling") void naInstelling();
     if (a.fromAi && agent === "aria" && (kind === "arnetEdit" || kind === "arnetTest" || kind === "terminal" || kind === "website")) {
       // B385: jouw klik (Toepassen, tests Bevestigen) komt als jouw opdracht in het gesprek; daarna gaat
       // ARIA verder met de uitkomst (weer hooguit MAX_AUTO stappen), bijv. tests voorstellen of de fout oplossen.
@@ -1465,7 +1475,7 @@ export function Chat({
                     />
                   )}
                   {r.wijzigingen && r.wijzigingen.length > 0 && (
-                    <WijzigingenLijst lijst={r.wijzigingen} busy={!!a.running} onTerugzetten={(id) => void runUserSteps([{ type: "instellingTerugzetten", id }], `zet instelling terug ${id}`)} />
+                    <WijzigingenLijst lijst={r.wijzigingen} busy={!!a.running} onTerugzetten={(id) => void runUserSteps([{ type: "instellingTerugzetten", id, door: "gebruiker" }], `zet instelling terug ${id}`)} />
                   )}
                   {r.approvals && r.approvals.length > 0 && (
                     <ul className="aria-files" aria-label="Openstaande goedkeuringen in het gesprek">

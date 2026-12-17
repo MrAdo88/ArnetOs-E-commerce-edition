@@ -3732,7 +3732,13 @@ fn one_action(h: &serde_json::Value) -> Option<String> {
         "instellingen_tonen" => {
             let o = h["onderwerp"].as_str().or(h["agent"].as_str()).unwrap_or("").trim().to_lowercase();
             let ok = o.chars().count() <= 60 && o.chars().all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'));
-            ok.then(|| format!("toon instellingen {o}").trim_end().to_string())
+            // Altijd een onderwerp: "toon instellingen" zonder meer opent het scherm Instellingen. Een losse naam is een agent.
+            let o = match o.as_str() {
+                "" => "agents".to_string(),
+                x if crate::instellingen_cockpit::ONDERWERPEN.contains(&x) || x.starts_with("agent ") => x.to_string(),
+                x => format!("agent {}", x.trim_start_matches("de ").trim_end_matches("-agent").trim_end_matches(" agent")),
+            };
+            ok.then(|| format!("toon instellingen {o}"))
         }
         "instelling_wijzigen" => {
             let sleutel = h["sleutel"].as_str()?.trim().to_lowercase();
@@ -7778,7 +7784,9 @@ mod tests {
     fn b556_instellingen_worden_vaste_opdrachtzinnen() {
         let raw = |h: serde_json::Value| json!({"antwoord": "x", "handeling": h}).to_string();
         assert_eq!(read_action(&raw(json!({"soort": "instellingen_tonen", "onderwerp": "Agent Shopify"}))).as_deref(), Some("toon instellingen agent shopify"));
-        assert_eq!(read_action(&raw(json!({"soort": "instellingen_tonen"}))).as_deref(), Some("toon instellingen"));
+        assert_eq!(read_action(&raw(json!({"soort": "instellingen_tonen"}))).as_deref(), Some("toon instellingen agents"));
+        assert_eq!(read_action(&raw(json!({"soort": "instellingen_tonen", "onderwerp": "Shopify"}))).as_deref(), Some("toon instellingen agent shopify"));
+        assert_eq!(read_action(&raw(json!({"soort": "instellingen_tonen", "onderwerp": "modellen"}))).as_deref(), Some("toon instellingen modellen"));
         assert_eq!(
             read_action(&raw(json!({"soort": "instelling_wijzigen", "sleutel": "agent.shopify.recht.web.lezen", "waarde": true}))).as_deref(),
             Some("wijzig instelling agent.shopify.recht.web.lezen naar aan")
