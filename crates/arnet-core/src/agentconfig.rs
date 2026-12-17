@@ -375,6 +375,11 @@ fn changes(old: &AgentConfig, new: &AgentConfig) -> Vec<String> {
     if old.budget != new.budget {
         out.push("budget".into());
     }
+    // B556: zonder deze regel werd een wijziging van alleen de Brain-toegang niet bewaard (geen verschil = geen versie).
+    if old.kennis_van != new.kennis_van {
+        let lijst = |l: &[String]| if l.is_empty() { "niemand".to_string() } else { l.join(", ") };
+        out.push(format!("ARNET Brain-geheugen van {} → {}", lijst(&old.kennis_van), lijst(&new.kennis_van)));
+    }
     out
 }
 

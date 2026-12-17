@@ -4694,6 +4694,49 @@ export interface AgentWijzigingUitkomst {
   straks: string;
   verandert: boolean;
 }
+/** B556: ARIA als cockpit voor alle instellingen (`instellingen_cockpit.rs`). */
+export interface InstellingOptie {
+  sleutel: string;
+  label: string;
+  aan: boolean;
+  wijzigbaar: boolean;
+  uitleg: string | null;
+}
+export interface InstellingRij {
+  sleutel: string;
+  label: string;
+  waarde: string;
+  /** "aanuit", "getal", "tekst", "lijst", "keuze", "rechten" (schakelaars in `opties`) of "agent" (samenvatting). */
+  soort: string;
+  aan: boolean | null;
+  keuzes: string[];
+  opties: InstellingOptie[];
+  wijzigbaar: boolean;
+  uitleg: string | null;
+}
+export interface InstellingenOverzicht {
+  onderwerp: string;
+  titel: string;
+  rijen: InstellingRij[];
+}
+export interface InstellingWijziging {
+  /** 0 = er verandert niets (niets vastgelegd). */
+  id: number;
+  sleutel: string;
+  label: string;
+  nu: string;
+  straks: string;
+  gevolg: string;
+  risico: "laag" | "midden" | "hoog" | string;
+  goedkeuring: boolean;
+  verandert: boolean;
+  status: "voorgesteld" | "toegepast" | "mislukt" | "afgewezen" | "verlopen" | string;
+  resultaat: string;
+  voorgesteld_at: string;
+  voorgesteld_door: string;
+  besloten_at: string | null;
+  terug_van: number | null;
+}
 /** Modelregister (B208): de toestand van één AI-aanbieder. Alleen AVAILABLE is echt gecontroleerd en werkt. */
 export type AiRegisterStatus = "AVAILABLE" | "UNVERIFIED" | "UNCONFIGURED" | "OFFLINE" | "AUTH_FAILED" | "QUOTA_EXCEEDED" | "BUDGET_BLOCKED" | "CAPABILITY_MISMATCH" | "DISABLED";
 export interface AiRegisterEntry {

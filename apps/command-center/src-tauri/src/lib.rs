@@ -694,6 +694,40 @@ fn aria_agent_wijzigen(agent: String, change: arnet_core::aria_instellingen::Wij
     }
 }
 
+/// B556: ARIA als cockpit voor alle instellingen (`instellingen_cockpit`). De echte waarden als tabel.
+#[tauri::command]
+fn aria_instellingen_tonen(onderwerp: String) -> Result<arnet_core::instellingen_cockpit::Overzicht, String> {
+    arnet_core::instellingen_cockpit::overzicht(&conn()?, &paths()?, &onderwerp)
+}
+
+/// B556: een wijziging voorstellen (nu → straks, gevolg). Verandert niets; `door` is "ARIA" of "gebruiker" (schakelaar).
+#[tauri::command]
+fn aria_instelling_voorstellen(sleutel: String, waarde: String, door: String) -> Result<arnet_core::instellingen_cockpit::Wijziging, String> {
+    arnet_core::instellingen_cockpit::voorstellen(&conn()?, &paths()?, &sleutel, &waarde, &door)
+}
+
+/// B556: alleen de knop Bevestigen (of een door de gebruiker zelf getypt "ja") roept dit aan; nooit ARIA's antwoord.
+#[tauri::command]
+fn aria_instelling_bevestigen(id: i64) -> Result<arnet_core::instellingen_cockpit::Wijziging, String> {
+    arnet_core::instellingen_cockpit::bevestigen(&conn()?, &paths()?, id)
+}
+
+#[tauri::command]
+fn aria_instelling_afwijzen(id: i64) -> Result<arnet_core::instellingen_cockpit::Wijziging, String> {
+    arnet_core::instellingen_cockpit::afwijzen(&conn()?, id)
+}
+
+#[tauri::command]
+fn aria_instellingen_geschiedenis(periode: String, filter: Option<String>) -> Result<Vec<arnet_core::instellingen_cockpit::Wijziging>, String> {
+    arnet_core::instellingen_cockpit::geschiedenis(&conn()?, &periode, filter.as_deref(), 50)
+}
+
+/// B556: een eerdere wijziging terugzetten = een nieuw voorstel met de oude waarde (weer met Bevestigen).
+#[tauri::command]
+fn aria_instelling_terugzetten(id: i64, door: String) -> Result<arnet_core::instellingen_cockpit::Wijziging, String> {
+    arnet_core::instellingen_cockpit::terugzetten(&conn()?, &paths()?, id, &door)
+}
+
 /// B545: opgeslagen logins (zonder geheimen). Wachtwoord en authenticatorsleutel gaan alleen de sleutelkluis in.
 #[tauri::command]
 fn inlog_lijst() -> Result<Vec<arnet_core::inloggegevens::Inlog>, String> {
@@ -3607,6 +3641,12 @@ pub fn run() {
             agent_presets,
             agent_apply_preset,
             aria_agent_wijzigen,
+            aria_instellingen_tonen,
+            aria_instelling_voorstellen,
+            aria_instelling_bevestigen,
+            aria_instelling_afwijzen,
+            aria_instellingen_geschiedenis,
+            aria_instelling_terugzetten,
             aria_shopify_recht_opdracht,
             inlog_lijst,
             inlog_opslaan,

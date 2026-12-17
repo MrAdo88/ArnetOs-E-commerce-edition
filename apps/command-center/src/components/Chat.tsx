@@ -18,6 +18,7 @@ import { TurnActivity, type TurnRecord } from "./TurnActivity";
 import { useTypewriter } from "../lib/typewriter";
 import { isPhoto, photoToPng } from "../lib/photo";
 import { AgentAvatar } from "./AgentAvatar";
+import { InstellingenTabel, WijzigingenLijst } from "./InstellingenTabel";
 import { ChatImages, IMAGE_DONE } from "./ChatImages";
 import { SentenceStream } from "../lib/sentences";
 import * as metrics from "../lib/voiceMetrics";
@@ -583,6 +584,13 @@ export function Chat({
     const id = Date.now() + Math.random();
     setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id, text: `${t("aria.planRun")}: ${text}`, fromAi: true, results: null, steps, running: true }]);
     await executeSteps(id, steps, [], true);
+  };
+
+  /** B556: een klik in de instellingentabel of de geschiedenis is jouw eigen opdracht (nooit van de AI). */
+  const runUserSteps = async (steps: AriaStep[], text: string) => {
+    const id = Date.now() + Math.random();
+    setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id, text, fromAi: false, results: null, steps, running: true }]);
+    await executeSteps(id, steps, [], false);
   };
 
   /** Stappen uitvoeren met live voortgang en Stop (fase C); `prior` = al gedane stappen bij "Verder". */
@@ -1381,7 +1389,7 @@ export function Chat({
                       {r.confirm.kind === "arnetEdit" ? t("aria.apply") : r.confirm.kind === "terminal" ? (r.confirm.conversation !== undefined && r.step.type === "terminalRun" && !r.step.waitReason ? t("aria.runOnlyThis") : t("aria.runCommand")) : t("aria.confirm")}
                     </button>
                   )}
-                  {(r.confirm?.kind === "arnetEdit" || r.confirm?.kind === "terminal" || r.confirm?.kind === "website") && !confirmed[`${a.id}-${i}`] && (
+                  {(r.confirm?.kind === "arnetEdit" || r.confirm?.kind === "terminal" || r.confirm?.kind === "website" || r.confirm?.kind === "instelling") && !confirmed[`${a.id}-${i}`] && (
                     <button
                       className="btn small ghost"
                       onClick={() => {
@@ -1389,6 +1397,8 @@ export function Chat({
                         setConfirmed((c) => ({ ...c, [key]: true }));
                         // B546: "Niet doen" op een terminalopdracht trekt ook de goedkeuring voor de hele taak in.
                         if (r.confirm?.kind === "terminal" && r.confirm.conversation !== undefined) void backend.ariaTerminalTask(r.confirm.conversation, false).catch(() => undefined);
+                        // B556: "Niet doen" sluit het voorstel af (staat als afgewezen in de geschiedenis).
+                        if (r.confirm?.kind === "instelling") void backend.ariaInstellingAfwijzen(r.confirm.id).catch(() => undefined);
                         noteResult(key, r.confirm?.kind === "terminal" || r.confirm?.kind === "website" ? t("aria.notRun") : t("aria.notApplied"), a.id);
                       }}
                     >
@@ -1445,6 +1455,17 @@ export function Chat({
                         </li>
                       ))}
                     </ul>
+                  )}
+                  {r.instellingen && (
+                    <InstellingenTabel
+                      overzicht={r.instellingen}
+                      busy={!!a.running}
+                      onVoorstel={(sleutel, waarde) => void runUserSteps([{ type: "instellingWijzigen", sleutel, waarde, door: "gebruiker" }], `wijzig instelling ${sleutel} naar ${waarde}`)}
+                      onBekijk={(onderwerp) => void runUserSteps([{ type: "instellingenTonen", onderwerp }], `toon instellingen ${onderwerp}`)}
+                    />
+                  )}
+                  {r.wijzigingen && r.wijzigingen.length > 0 && (
+                    <WijzigingenLijst lijst={r.wijzigingen} busy={!!a.running} onTerugzetten={(id) => void runUserSteps([{ type: "instellingTerugzetten", id }], `zet instelling terug ${id}`)} />
                   )}
                   {r.approvals && r.approvals.length > 0 && (
                     <ul className="aria-files" aria-label="Openstaande goedkeuringen in het gesprek">
