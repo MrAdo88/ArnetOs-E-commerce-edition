@@ -65,6 +65,7 @@ pub mod gitwerk;
 pub mod snel;
 pub mod software;
 pub mod installeren;
+pub mod instellingen_cockpit;
 pub mod contentkalender;
 pub mod onderzoek;
 pub mod apps;

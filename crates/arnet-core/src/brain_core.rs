@@ -384,7 +384,7 @@ const fn h(soort: &'static str, beschrijving: &'static str) -> Handeling {
 }
 
 /// Het register van ARIA's handelingen. Wat hier niet staat, kan ARIA niet aanvragen.
-const ARIA_HANDELINGEN: [Handeling; 31] = [
+const ARIA_HANDELINGEN: [Handeling; 35] = [
     h("website_openen", "Een website openen in je browser (alleen http(s), geen adressen in je eigen netwerk)"),
     h("zoeken_op_internet", "Een zoekpagina openen in je browser"),
     h("web_zoeken", "Op internet zoeken en de resultaten laten zien"),
@@ -475,6 +475,24 @@ const ARIA_HANDELINGEN: [Handeling; 31] = [
     // B517 stap 3: een agent zet een ontbrekend Shopify-recht aan in het Dev Dashboard (computerbediening met één goedkeuring;
     // B545: met een opgeslagen login logt de agent zelf in en keurt hij het akkoord van Shopify goed).
     h("shopify_recht_regelen", "Een agent een ontbrekend Shopify-recht laten aanzetten in het Shopify Dev Dashboard"),
+    // B557: ARIA als cockpit voor alle instellingen (`instellingen_cockpit`). Tonen en geschiedenis lezen alleen; wijzigen
+    // en terugzetten zijn een voorstel dat pas na jouw klik op Bevestigen gebeurt. Nooit sleutels, nooit eigen rechten omhoog.
+    h("instellingen_tonen", "De echte instellingen tonen van een agent, het systeem, modellen, koppelingen, workflows, ARNET Brain, weergave of wat ARIA mag (alleen lezen, nooit sleutels)"),
+    h("instellingen_geschiedenis", "Laten zien welke instellingen wanneer zijn gewijzigd, met oude en nieuwe waarde (alleen lezen)"),
+    Handeling {
+        soort: "instelling_wijzigen",
+        beschrijving: "Een instelling wijzigen (er gebeurt niets zonder jouw klik op Bevestigen; nooit ARIA's eigen rechten omhoog of veiligheid omlaag)",
+        risico: "midden",
+        verandert: false,
+        bevestiging: true,
+    },
+    Handeling {
+        soort: "instelling_terugzetten",
+        beschrijving: "Een eerdere wijziging van een instelling terugzetten (er gebeurt niets zonder jouw klik op Bevestigen)",
+        risico: "midden",
+        verandert: false,
+        bevestiging: true,
+    },
 ];
 
 /// Alle handelingen die ARIA kan aanvragen (voor het gereedschapsregister).
@@ -487,7 +505,7 @@ pub fn aria_handelingen() -> &'static [Handeling] {
 /// in `assistent.rs`). Website, programma, scherm of bestand openen staat hier bewust niet in: dat gebeurt op je scherm.
 /// B407: ook pagina's en documenten lezen telt mee (onderzoek: meerdere bronnen in één stap lezen).
 /// B410: en opzoeken (zoeken + de beste pagina's lezen op de achtergrond).
-const ALLEEN_LEZEN: [&str; 16] = [
+const ALLEEN_LEZEN: [&str; 18] = [
     "web_zoeken",
     "internet_opzoeken",
     "bestand_zoeken",
@@ -504,6 +522,8 @@ const ALLEEN_LEZEN: [&str; 16] = [
     "map_bekijken",
     "map_zoeken",
     "map_lezen",
+    "instellingen_tonen",
+    "instellingen_geschiedenis",
 ];
 
 /// Leest deze handeling alleen (en staat hij veilig in het register)?
@@ -575,7 +595,7 @@ const fn s(soort: &'static str, deur: &'static [&'static str], bevestigen: bool,
     AriaStap { soort, deur, bevestigen, bij_noodstop }
 }
 
-pub const ARIA_STAPPEN: [AriaStap; 78] = [
+pub const ARIA_STAPPEN: [AriaStap; 82] = [
     s("app", &["navigeren"], false, false),
     s("approvalDecide", &["arnet"], false, true),
     s("approvalList", &["arnet"], false, true),
@@ -595,6 +615,12 @@ pub const ARIA_STAPPEN: [AriaStap; 78] = [
     s("browserNav", &["navigeren"], false, false),
     s("businessPause", &["arnet"], true, false),
     s("agentSetting", &["arnet"], true, false),
+    // B557: instellingen tonen en de geschiedenis lezen alleen binnen ARNET; wijzigen en terugzetten pas na Bevestigen
+    // (en `instellingen_cockpit::bevestigen` weigert bij de noodstop).
+    s("instellingenTonen", &["arnet"], false, true),
+    s("instellingenGeschiedenis", &["arnet"], false, true),
+    s("instellingWijzigen", &["arnet"], true, false),
+    s("instellingTerugzetten", &["arnet"], true, false),
     s("shopifyRights", &["opdrachten"], false, false),
     s("campaigns", &["arnet"], false, false),
     s("capabilities", &["arnet"], false, false),
@@ -1180,6 +1206,8 @@ mod tests {
             "agent_instellen" => json!({"soort": soort, "agent": "Shopify", "gereedschap": "apps", "actie": "schrijven", "aan": true}),
             "shopify_recht_regelen" => json!({"soort": soort, "rechten": ["write_products"]}),
             "sessie_lezen" => json!({"soort": soort, "sessie": 3}),
+            "instelling_wijzigen" => json!({"soort": soort, "sleutel": "agent.shopify.recht.web.lezen", "waarde": "aan"}),
+            "instelling_terugzetten" => json!({"soort": soort, "wijziging": 4}),
             _ => json!({"soort": soort}),
         };
         // Codewijziging en terminalopdracht zijn voorstellen met een eigen veld (`read_code_edit`, `read_terminal`).

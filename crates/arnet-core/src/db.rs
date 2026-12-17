@@ -1967,8 +1967,31 @@ pub const SCHEMA_V90: &str = "";
 /// "verlopen" en kan de gebruiker haar verlengen of wissen. De kolom komt erbij met `add_column_once`.
 pub const SCHEMA_V91: &str = "";
 
+/// V92 (B557, ARIA als cockpit voor alle instellingen, `instellingen_cockpit.rs`): elke wijziging die ARIA voorstelt,
+/// met oude en nieuwe waarde (JSON), gevolg, risico en uitkomst. Een voorstel (`voorgesteld`) verandert niets; pas de
+/// klik van de gebruiker maakt er `toegepast` (na controle) of `mislukt` van. Ook `afgewezen` en `verlopen`.
+/// `terug_van` = het nummer van de wijziging die een terugzetvoorstel terugdraait.
+pub const SCHEMA_V92: &str = "
+CREATE TABLE IF NOT EXISTS instelling_wijzigingen (
+    id               INTEGER PRIMARY KEY,
+    voorgesteld_at   TEXT NOT NULL,
+    voorgesteld_door TEXT NOT NULL,
+    besloten_at      TEXT,
+    sleutel          TEXT NOT NULL,
+    label            TEXT NOT NULL,
+    oud              TEXT NOT NULL,
+    nieuw            TEXT NOT NULL,
+    gevolg           TEXT NOT NULL DEFAULT '',
+    risico           TEXT NOT NULL DEFAULT 'laag',
+    status           TEXT NOT NULL,
+    resultaat        TEXT NOT NULL DEFAULT '',
+    terug_van        INTEGER
+);
+CREATE INDEX IF NOT EXISTS instelling_wijzigingen_tijd ON instelling_wijzigingen(voorgesteld_at);
+";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 91;
+pub const LATEST: i64 = 92;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2422,6 +2445,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
         // Einddatum bij een herinnering ("geldig tot"); bestaande herinneringen hebben er geen.
         add_column_once(conn, "agent_memories", "geldig_tot", "TEXT")?;
         conn.execute_batch(&format!("{SCHEMA_V91} PRAGMA user_version = 91;")).map_err(err)?;
+    }
+    if version < 92 {
+        conn.execute_batch(&format!("{SCHEMA_V92} PRAGMA user_version = 92;")).map_err(err)?;
     }
     Ok(())
 }
