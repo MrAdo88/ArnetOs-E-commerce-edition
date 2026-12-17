@@ -26,6 +26,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - **Geschiedenis en terugzetten:** "wat is er gisteren gewijzigd?" toont wie, wanneer, oud → nieuw en de uitkomst, met de knop *Terugzetten* (weer een voorstel met Bevestigen).
 - **Grenzen:** ARIA verhoogt nooit haar eigen rechten; betalen, ruimere geldlimieten, meer zelfstandigheid, meer toegang voor andere AI-apps (MCP) en een veiligheidsinstelling uitzetten kan niet via de chat (dat doe je zelf in het venster). Geen sleutels of persoonlijke gegevens in de tabel. De noodstop houdt alles tegen.
 - **Fix:** alleen de ARNET Brain-toegang van een agent wijzigen werd niet bewaard; nu wel.
+
 ## Drie foutjes uit het REA-installatiegesprek hersteld (B549) (16-12)
 
 ✅ Na de echte installatie van REA via ARIA (B546 werkte: kaart, één klik, setup code 0, eigen controle 7/7).
