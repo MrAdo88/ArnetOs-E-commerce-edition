@@ -18,15 +18,32 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## ARIA als cockpit voor alle instellingen (B557) (17-12)
+
+✅ Gebouwd en getest. Audit en plan: [ARIA-INSTELLINGEN-COCKPIT.md](ARIA-INSTELLINGEN-COCKPIT.md). Database nu SCHEMA_V92.
+- **Zien:** "toon de rechten van de Shopify-agent" (of "toon instellingen systeem/modellen/koppelingen/workflows/brain/weergave/aria") geeft een tabel in de chat met de echte waarden uit ARNET, met schakelaars.
+- **Wijzigen:** elke schakelaar of vraag aan ARIA wordt eerst een voorstel (nu → straks, gevolg, risico). Pas na *Bevestigen* wordt het bewaard; daarna leest ARNET de waarde opnieuw en zegt eerlijk of het gelukt is. *Niet doen* of 15 minuten wachten: er gebeurt niets.
+- **Geschiedenis en terugzetten:** "wat is er gisteren gewijzigd?" toont wie, wanneer, oud → nieuw en de uitkomst, met de knop *Terugzetten* (weer een voorstel met Bevestigen).
+- **Grenzen:** ARIA verhoogt nooit haar eigen rechten; betalen, ruimere geldlimieten, meer zelfstandigheid, meer toegang voor andere AI-apps (MCP) en een veiligheidsinstelling uitzetten kan niet via de chat (dat doe je zelf in het venster). Geen sleutels of persoonlijke gegevens in de tabel. De noodstop houdt alles tegen.
+- **Fix:** alleen de ARNET Brain-toegang van een agent wijzigen werd niet bewaard; nu wel.
+
+## Drie foutjes uit het REA-installatiegesprek hersteld (B549) (16-12)
+
+✅ Na de echte installatie van REA via ARIA (B546 werkte: kaart, één klik, setup code 0, eigen controle 7/7).
+- **Dubbele uitkomst:** een opdracht die ARIA zelf draaide, stond twee keer in het gesprek. Nu één keer.
+- **Op naam van de gebruiker:** die opdracht stond er als klik van de gebruiker. Nu als uitkomst van ARIA; de grens van automatische vervolgstappen telt daardoor gewoon door.
+- **Onterechte bewijsnoot:** wat ARIA uit een andere sessie las, telde als haar eigen onderzoek op internet en zette de bewijscontrole aan. Nu niet meer.
+- **Getest:** kern 12/12 (`b549_…`, b535, b536), chattest `ChatTerminal.test.tsx`, tsc schoon. Niet live getest met de echte AI.
+
 ## Wie gebruikte een herinnering, leren van bijsturen, stille week (B554, ARIA-interview ronde 3 fase D) (16-12)
 
-✅ Gebouwd en lokaal getest op de werktak `claude/aria-wensen-d` (nog niet samengevoegd). Database nu SCHEMA_V92.
+✅ Gebouwd en lokaal getest op de werktak `claude/aria-wensen-d` (nog niet samengevoegd). Database nu SCHEMA_V94.
 - **Wie gebruikte een herinnering:** in Geheugen staat onder elke goedgekeurde herinnering "Gebruikt door: Marketing (3×, laatst …)" of "Nog door geen enkele agent gebruikt.". Het telt alleen als de herinnering echt meeging naar het taalmodel van een agent en er een antwoord kwam; bekijken, nakijken en evaluaties tellen niet. ARIA gebruikt de CEO-agent, dus haar gebruik staat als "CEO". De demo heeft geen echte AI: daar staat alles als nog niet gebruikt.
 - **Leren van bijsturen:** zeg je in de chat "nee, ik bedoelde voor Instagram", of vraag je binnen 10 minuten vrijwel hetzelfde opnieuw met een paar woorden erbij ("maak een *korte* post over de yogamat"), dan stelt ARIA één voorkeur voor ("Voorstel voor mijn geheugen: …"). Die wacht bij Geheugen op jouw ja. Niet bij "ik bedoelde het niet zo", precies dezelfde vraag, andere getallen, een "niet" erbij, e-mailadressen, lange nummers of sleutels; en nooit twee keer hetzelfde.
 - **Stille week:** komen er een week lang geen bestellingen binnen terwijl er normaal minstens 2 per week zijn, dan zegt de dagelijkse briefing dat. Werkt de winkelkoppeling niet (fout, langer dan een dag niet bijgewerkt of niet meer ingesteld), dan zegt de briefing "Koppeling controleren" in plaats van "geen verkopen". Geen gegevens is geen stille week. Hooguit één keer per week. Alleen Shopify.
 - **Na de review (16-12):** nakijken telt niet als gebruik, net als een verlopen regel; herinneringen van vóór de upgrade tonen "Nog niet gebruikt sinds <datum>". Bijsturen: een vervangen woord ("Instagram" → "Facebook") is geen aanvulling; "ik bedoelde …" geldt hooguit 30 minuten en niet als er een vraag volgt; een mogelijke naam van een klant of persoon geeft geen voorstel. Stille week: alle niet-geannuleerde bestellingen tellen (ook nog niet betaald), bestellingen in minstens 3 van de 4 weken nodig, "afgelopen 7 dagen" = vandaag en 6 dagen ervoor.
-- **Kern:** `geheugen.rs` (gebruik, `context_met_ids`), `brain_core.rs` (`Kennis::herinneringen`, `gebruikt`), `agentconfig.rs`, `leren.rs`, nieuw `bijsturen.rs`, `assistent.rs`, `shopify.rs` (`week_stand`), `ceo.rs` (briefing), SCHEMA_V92 (`db.rs`). Interface: Geheugen (`AgentKnowledge.tsx`), `types.ts`, nl/en/ar; demo `mock.ts` + `lib/bijsturen.ts` + `lib/stilleWeek.ts`.
-- **Getest:** kern (gebruik telt pas na een echt antwoord, niet bij ophalen of een mislukte aanroep, per agent apart, weg met de herinnering; bijsturen met positieve en negatieve voorbeelden, via de chat met een nagebootst taalmodel, niet dubbel; stille week: geen gegevens, normaal weinig, geannuleerd telt niet, koppeling stuk/verouderd/niet ingesteld, één keer per week, AI laat de regel niet weg; upgrade V91→V92 met een bestaande herinnering); Vitest (Geheugen toont gebruik en "nog niet gebruikt", demo-bijsturen en demo-stille week volgen de kern). **Niet getest:** met een echt taalmodel en een echte Shopify-winkel; de app op een scherm.
+- **Kern:** `geheugen.rs` (gebruik, `context_met_ids`), `brain_core.rs` (`Kennis::herinneringen`, `gebruikt`), `agentconfig.rs`, `leren.rs`, nieuw `bijsturen.rs`, `assistent.rs`, `shopify.rs` (`week_stand`), `ceo.rs` (briefing), SCHEMA_V94 (`db.rs`). Interface: Geheugen (`AgentKnowledge.tsx`), `types.ts`, nl/en/ar; demo `mock.ts` + `lib/bijsturen.ts` + `lib/stilleWeek.ts`.
+- **Getest:** kern (gebruik telt pas na een echt antwoord, niet bij ophalen of een mislukte aanroep, per agent apart, weg met de herinnering; bijsturen met positieve en negatieve voorbeelden, via de chat met een nagebootst taalmodel, niet dubbel; stille week: geen gegevens, normaal weinig, geannuleerd telt niet, koppeling stuk/verouderd/niet ingesteld, één keer per week, AI laat de regel niet weg; upgrade V91→V94 met een bestaande herinnering); Vitest (Geheugen toont gebruik en "nog niet gebruikt", demo-bijsturen en demo-stille week volgen de kern). **Niet getest:** met een echt taalmodel en een echte Shopify-winkel; de app op een scherm.
 
 **Zelf testen:**
 1. Agents → Instellingen (bijv. Marketing) → Geheugen: onder elke goedgekeurde herinnering staat "Nog door geen enkele agent gebruikt." Laat de agent iets doen waar die herinnering bij past (of vraag ARIA iets erover) en open Geheugen opnieuw: "Gebruikt door: …".

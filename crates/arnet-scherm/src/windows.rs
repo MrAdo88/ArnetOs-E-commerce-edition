@@ -59,7 +59,12 @@ fn titel_van(w: HWND) -> String {
     let mut buf = [0u16; 512];
     // SAFETY: `buf` is groot genoeg voor de opgegeven lengte.
     let n = unsafe { GetWindowTextW(w, buf.as_mut_ptr(), buf.len() as i32) };
+    // B554: zonder onzichtbare tekens. Edge schrijft "Microsoft\u{200b} Edge"; zo herkent ARNET zijn venster wel.
     String::from_utf16_lossy(&buf[..n.max(0) as usize])
+        .chars()
+        .filter(|c| !matches!(c, '\u{00AD}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{FEFF}'))
+        .map(|c| if matches!(c, '\u{00A0}' | '\u{202F}' | '\u{2007}') { ' ' } else { c })
+        .collect()
 }
 
 unsafe extern "system" fn verzamel(w: HWND, lijst: LPARAM) -> i32 {

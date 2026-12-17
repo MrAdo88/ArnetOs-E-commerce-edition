@@ -343,6 +343,8 @@ import type {
   ShopVariant,
   AgentWijziging,
   AgentWijzigingUitkomst,
+  InstellingenOverzicht,
+  InstellingWijziging,
   ShopifyRechtOpdracht,
   Inlog,
   NieuweInlog,
@@ -853,6 +855,13 @@ export interface Backend {
   agentApplyPreset(agentId: string | null, preset: "aanbevolen" | "beperkt" | "ontwikkelaar"): Promise<AgentBulkResult>;
   /** B517: agent instellen vanuit de chat. Zonder `confirmed` alleen laten zien wat er verandert. */
   ariaAgentWijzigen(agent: string, change: AgentWijziging, confirmed: boolean): Promise<AgentWijzigingUitkomst>;
+  /** B557: ARIA als cockpit voor alle instellingen. Voorstellen verandert niets; alleen bevestigen (de knop) schrijft. */
+  ariaInstellingenTonen(onderwerp: string): Promise<InstellingenOverzicht>;
+  ariaInstellingVoorstellen(sleutel: string, waarde: string, door: "ARIA" | "gebruiker"): Promise<InstellingWijziging>;
+  ariaInstellingBevestigen(id: number): Promise<InstellingWijziging>;
+  ariaInstellingAfwijzen(id: number): Promise<InstellingWijziging>;
+  ariaInstellingenGeschiedenis(periode: string, filter: string | null): Promise<InstellingWijziging[]>;
+  ariaInstellingTerugzetten(id: number, door: "ARIA" | "gebruiker"): Promise<InstellingWijziging>;
   /** B517 stap 3: opdracht om ontbrekende Shopify-rechten aan te zetten (maakt nog geen werk). */
   ariaShopifyRechtOpdracht(rechten: string[]): Promise<ShopifyRechtOpdracht>;
   /** B545: logins waarmee ARIA zelf inlogt. Geheimen gaan alleen de sleutelkluis in en komen nooit terug. */
@@ -1668,6 +1677,12 @@ export const tauriBackend: Backend = {
   agentPresets: (agentId) => invoke("agent_presets", { agentId }),
   agentApplyPreset: (agentId, preset) => invoke("agent_apply_preset", { agentId, preset }),
   ariaAgentWijzigen: (agent, change, confirmed) => invoke("aria_agent_wijzigen", { agent, change, confirmed }),
+  ariaInstellingenTonen: (onderwerp) => invoke("aria_instellingen_tonen", { onderwerp }),
+  ariaInstellingVoorstellen: (sleutel, waarde, door) => invoke("aria_instelling_voorstellen", { sleutel, waarde, door }),
+  ariaInstellingBevestigen: (id) => invoke("aria_instelling_bevestigen", { id }),
+  ariaInstellingAfwijzen: (id) => invoke("aria_instelling_afwijzen", { id }),
+  ariaInstellingenGeschiedenis: (periode, filter) => invoke("aria_instellingen_geschiedenis", { periode, filter }),
+  ariaInstellingTerugzetten: (id, door) => invoke("aria_instelling_terugzetten", { id, door }),
   ariaShopifyRechtOpdracht: (rechten) => invoke("aria_shopify_recht_opdracht", { rechten }),
   inlogLijst: () => invoke("inlog_lijst"),
   inlogOpslaan: (inlog) => invoke("inlog_opslaan", { inlog }),

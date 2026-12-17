@@ -97,6 +97,8 @@ interface AppState {
   /** Welke editie er draait (null: nog niet geladen of onbekend). */
   edition: Edition | null;
   reloadSettings: () => Promise<void>;
+  /** B557: de weergave opnieuw inlezen (na een wijziging via de chat met ARIA). */
+  reloadWeergave?: () => Promise<void>;
   /** Na het kiezen van een andere editie: menu, agents en kleuren meteen aanpassen. */
   setEdition: (edition: Edition) => void;
   stop: EmergencyStop | null;
@@ -390,6 +392,12 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     [backend],
   );
 
+  const reloadWeergave = useCallback(async () => {
+    const w = await backend.weergaveGet();
+    current.current = w;
+    setW(w);
+  }, [backend]);
+
   const setSimple = useCallback(
     async (simple: boolean) => {
       if (!settings || settings.simple_view === simple) return;
@@ -423,6 +431,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     settings,
     edition,
     reloadSettings,
+    reloadWeergave,
     setEdition,
     stop,
     setStop,

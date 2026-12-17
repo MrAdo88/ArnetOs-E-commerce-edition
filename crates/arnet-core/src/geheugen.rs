@@ -39,7 +39,7 @@ pub struct Memory {
     /// `None` = niet opgehaald (alleen `list` vult dit); `Some(leeg)` = nog door geen enkele agent gebruikt.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gebruik: Option<Vec<Gebruik>>,
-    /// Review M2: deze herinnering bestond al voordat ARNET gebruik telde (UTC-moment van de upgrade naar V92). Dan is
+    /// Review M2: deze herinnering bestond al voordat ARNET gebruik telde (UTC-moment van de upgrade naar V94). Dan is
     /// van daarvóór niets bekend: "nog niet gebruikt sinds …" in plaats van "nog door geen enkele agent gebruikt".
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gebruik_sinds: Option<String>,

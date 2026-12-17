@@ -10,7 +10,7 @@ import { routeIntent } from "./ariaIntent";
 import { PAGES, type Page } from "./navigatie";
 import { translate, hasKey } from "../i18n";
 import { REJECT_NOTE_MAX, type RejectReason } from "./types";
-import type { AgentWijziging, Approval, AriaActionReport, AriaFoundFile, AriaItem, AriaNews, AriaPageRead, AriaTargets, AriaWeather, CampaignStats, EmergencyStop, PastConversationHit, ThemeChoice, WebsiteResultaat, WorkItem } from "./types";
+import type { AgentWijziging, Approval, InstellingenOverzicht, InstellingWijziging, AriaActionReport, AriaFoundFile, AriaItem, AriaNews, AriaPageRead, AriaTargets, AriaWeather, CampaignStats, EmergencyStop, PastConversationHit, ThemeChoice, WebsiteResultaat, WorkItem } from "./types";
 
 export type AriaStep =
   | { type: "page"; page: Page }
@@ -115,6 +115,11 @@ export type AriaStep =
   | { type: "automationToggle"; action: "gepauzeerd" | "actief"; query: string }
   /** B517: een agent instellen vanuit de chat (recht, profiel of AI-model; altijd eerst Bevestigen). */
   | { type: "agentSetting"; agent: string; change: AgentWijziging }
+  /** B557: ARIA als cockpit voor alle instellingen: tonen (tabel), wijzigen en terugzetten (altijd eerst Bevestigen), geschiedenis. */
+  | { type: "instellingenTonen"; onderwerp: string }
+  | { type: "instellingWijzigen"; sleutel: string; waarde: string; door?: "ARIA" | "gebruiker" }
+  | { type: "instellingenGeschiedenis"; periode: string }
+  | { type: "instellingTerugzetten"; id: number; door?: "ARIA" | "gebruiker" }
   /** B517 stap 3: een agent zet een ontbrekend Shopify-recht aan in het Dev Dashboard. */
   | { type: "shopifyRights"; rights: string[] }
   /** B391 (eerder B341): koppelingsvoorkeuren onthouden/bekijken en proactieve voorstellen voor terugkerende taken. */
@@ -153,6 +158,8 @@ export type AriaConfirm =
   | { kind: "shopChange"; shop: ShopId; changeKind: "prijs" | "voorraad" | "status"; product: string; value: string }
   | { kind: "businessPause"; paused: boolean }
   | { kind: "agentSetting"; agent: string; change: AgentWijziging }
+  /** B557: een vastgelegd voorstel; alleen de klik (of jouw getypte "ja") bevestigt het, nooit ARIA zelf. */
+  | { kind: "instelling"; id: number; label: string }
   | { kind: "automationToggle"; id: number; title: string; status: "gepauzeerd" | "actief" }
   | { kind: "briefingSend" }
   | { kind: "eventToggle"; eventKind: string; name: string; enabled: boolean; maxPerDay: number }
@@ -205,6 +212,10 @@ export interface AriaResult {
   blockedWork?: WorkItem[];
   /** Gevonden eerdere gesprekken en uitkomsten (1-klik teruglezen in de chat). */
   pastHits?: PastConversationHit[];
+  /** B557: de echte instellingen als tabel met schakelaars (elke schakelaar wordt eerst een voorstel met Bevestigen). */
+  instellingen?: InstellingenOverzicht;
+  /** B557: de geschiedenis van instellingen (wie, wanneer, oud → nieuw, uitkomst), met "Terugzetten". */
+  wijzigingen?: InstellingWijziging[];
 }
 
 // Fase 2 (B105): "zoek de factuur van Jansen", "find my invoice jansen".
@@ -1289,6 +1300,38 @@ export function agentSettingStep(raw: string): AriaStep | null {
   return { type: "agentSetting", agent, change: { soort: "model", aanbieder: m[6].toLowerCase(), model: m[7] ?? "" } };
 }
 
+/** B557: opdrachtzinnen van de kern (instellingen_tonen, instelling_wijzigen, instellingen_geschiedenis, instelling_terugzetten)
+ * en een paar gewone vragen ("wat is er gisteren gewijzigd?", "toon de rechten van de shopify-agent"). */
+export function instellingStep(raw: string): AriaStep | null {
+  const t = raw.trim().replace(/[.?!]+$/, "").trim();
+  let m = /^toon\s+instellingen\s+geschiedenis(?:\s+(vandaag|gisteren|week|maand|alles))?$/i.exec(t);
+  if (m) return { type: "instellingenGeschiedenis", periode: (m[1] ?? "alles").toLowerCase() };
+  m = /^wat\s+is\s+er\s+(vandaag|gisteren|deze\s+week)\s+(?:aan\s+(?:de\s+)?instellingen\s+)?(?:gewijzigd|veranderd)$/i.exec(t);
+  if (m) return { type: "instellingenGeschiedenis", periode: m[1].toLowerCase().startsWith("deze") ? "week" : m[1].toLowerCase() };
+  m = /^wijzig\s+instelling\s+([a-z0-9._]{3,80})\s+naar\s+([^;<>"\n]{1,80})$/i.exec(t);
+  if (m) return { type: "instellingWijzigen", sleutel: m[1].toLowerCase(), waarde: m[2].trim(), door: "ARIA" };
+  m = /^zet\s+instelling\s+terug\s+#?(\d{1,9})$/i.exec(t);
+  if (m) return { type: "instellingTerugzetten", id: Number(m[1]) };
+  // Alleen bekende onderwerpen of "agent …": gewoon "toon instellingen" (of "… privacy") blijft het scherm Instellingen openen.
+  m = /^toon\s+instellingen\s+(agents|team|systeem|modellen|model|ai|koppelingen|integraties|mcp|workflows|automatiseringen|brain|geheugen|weergave|aria|agent\s+[\p{L}\p{N} _-]{1,60})$/iu.exec(t);
+  if (m) return { type: "instellingenTonen", onderwerp: m[1].trim().toLowerCase() };
+  m = /^(?:toon|laat\s+zien|wat\s+zijn)\s+(?:me\s+)?de\s+rechten\s+van\s+(?:de\s+)?([\p{L}\p{N} _-]{1,40}?)(?:[\s-]*agent)?(?:\s+zien)?$/iu.exec(t);
+  if (m) return { type: "instellingenTonen", onderwerp: m[1].trim().toLowerCase() === "aria" ? "aria" : `agent ${m[1].trim().toLowerCase()}` };
+  return null;
+}
+
+/** B557: de kaart bij een voorstel (nu → straks, gevolg, risico) met Bevestigen. */
+export function instellingVoorstelResult(step: AriaStep, w: InstellingWijziging): AriaResult {
+  if (!w.verandert) return { step, outcome: "gelukt", message: `${w.label} staat al op ${w.nu}. Er is niets veranderd.` };
+  const kop = w.terug_van ? `Terugzetten van wijziging #${w.terug_van}: ${w.label}` : w.label;
+  return {
+    step,
+    outcome: "onbekend",
+    message: `${kop}\nNu: ${w.nu}\nStraks: ${w.straks}\nGevolg: ${w.gevolg}\nRisico: ${w.risico}. Er gebeurt pas iets na jouw klik op Bevestigen (voorstel #${w.id}).`,
+    confirm: { kind: "instelling", id: w.id, label: `${w.label}: ${w.nu} → ${w.straks}` },
+  };
+}
+
 export function parseAriaCommand(text: string, pages: Page[], targets: AriaTargets, ctx?: AriaContext | null): AriaStep[] | null {
   // B410: opdrachtzin van de kern voor internet_opzoeken. Vóór de wegwijzer: de vraag zelf ("wat kost …") mag niet
   // als vraag over je eigen gegevens worden opgevat.
@@ -1296,6 +1339,8 @@ export function parseAriaCommand(text: string, pages: Page[], targets: AriaTarge
   const research = RESEARCH_RE.exec(strippedRaw);
   if (research) return [{ type: "webResearch", query: research[1].trim() }];
   // B517: opdrachtzin van de kern voor agent_instellen. Vóór de wegwijzer: "agent" mag geen vraag over het team worden.
+  const instelling = instellingStep(strippedRaw);
+  if (instelling) return [instelling];
   const agentSet = agentSettingStep(strippedRaw);
   if (agentSet) return [agentSet];
   const rightsM = /^regel\s+shopify[\s-]*rechten?((?:\s+[a-z_]{4,20})*)\.?$/i.exec(strippedRaw);
@@ -1556,7 +1601,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
     }
     // Noodstop: alles buiten ARNET staat stil; een ARNET-scherm openen en goedkeuringen beoordelen blijft mogelijk
     // (goedgekeurde acties worden bij noodstop pas uitgevoerd na hervatten — afgedwongen in de kern).
-    if (d.stopActive && step.type !== "page" && step.type !== "stopAll" && step.type !== "approvalList" && step.type !== "approvalDecide" && step.type !== "userTasksList") {
+    if (d.stopActive && step.type !== "page" && step.type !== "stopAll" && step.type !== "approvalList" && step.type !== "approvalDecide" && step.type !== "userTasksList" && step.type !== "instellingenTonen" && step.type !== "instellingenGeschiedenis") {
       r = { step, outcome: "geblokkeerd", message: t("aria.stop") };
       out.push(r);
       await log(kindOf(step), "noodstop", "geblokkeerd");
@@ -1836,6 +1881,42 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
             : { step, outcome: "gelukt", message: `Dat staat al zo bij ${u.agent} (${u.nu}). Er is niets veranderd.` };
         } catch (e) {
           r = { step, outcome: "geblokkeerd", message: String(e) };
+        }
+      } else if (step.type === "instellingenTonen") {
+        try {
+          const o = await d.backend.ariaInstellingenTonen(step.onderwerp);
+          const regels = o.rijen.map((x) => `- ${x.label} = ${x.waarde} [${x.sleutel}${x.opties.length ? ".<handeling>" : ""}]`).join("\n");
+          r = {
+            step,
+            outcome: "gelukt",
+            message: o.rijen.length ? `${o.titel} (echte waarden uit ARNET). Een schakelaar of "Wijzig" laat eerst zien wat er verandert; niets gebeurt zonder Bevestigen.` : `${o.titel}: er is nog niets om te tonen.`,
+            record: `${o.titel}:\n${regels}`,
+            instellingen: o,
+          };
+        } catch (e) {
+          r = { step, outcome: "geblokkeerd", message: String(e) };
+        }
+      } else if (step.type === "instellingWijzigen" || step.type === "instellingTerugzetten") {
+        try {
+          const w = step.type === "instellingWijzigen" ? await d.backend.ariaInstellingVoorstellen(step.sleutel, step.waarde, step.door ?? "ARIA") : await d.backend.ariaInstellingTerugzetten(step.id, step.door ?? "ARIA");
+          r = instellingVoorstelResult(step, w);
+        } catch (e) {
+          r = { step, outcome: "geblokkeerd", message: String(e) };
+        }
+      } else if (step.type === "instellingenGeschiedenis") {
+        try {
+          const lijst = await d.backend.ariaInstellingenGeschiedenis(step.periode, null);
+          const wanneer = step.periode === "alles" ? "" : ` (${step.periode})`;
+          const regels = lijst.map((w) => `#${w.id} ${w.voorgesteld_at.slice(0, 16).replace("T", " ")} ${w.label}: ${w.nu} → ${w.straks} · ${w.status}${w.resultaat ? ` (${w.resultaat})` : ""} · voorgesteld door ${w.voorgesteld_door}`).join("\n");
+          r = {
+            step,
+            outcome: "gelukt",
+            message: lijst.length ? `Gewijzigde instellingen${wanneer}:\n${regels}` : `Er zijn geen instellingen gewijzigd${wanneer}.`,
+            record: regels,
+            wijzigingen: lijst,
+          };
+        } catch (e) {
+          r = { step, outcome: "mislukt", message: String(e) };
         }
       } else if (step.type === "shopifyRights") {
         try {
@@ -2793,6 +2874,10 @@ export async function confirmAction(backend: Backend, c: AriaConfirm): Promise<{
           : "Automatische bedrijfsroutines zijn hervat binnen jouw ingestelde regels.",
       };
     }
+    if (c.kind === "instelling") {
+      const w = await backend.ariaInstellingBevestigen(c.id);
+      return { ok: w.status === "toegepast", message: `Gedaan en gecontroleerd: ${w.label} staat nu op ${w.straks}. Terugzetten kan met "zet instelling terug ${w.id}".` };
+    }
     if (c.kind === "agentSetting") {
       const u = await backend.ariaAgentWijzigen(c.agent, c.change, true);
       return { ok: true, message: u.verandert ? `Gedaan: ${u.wat}. Nu: ${u.straks}. Terugzetten kan bij Agents → ${u.agent} → Versies.` : `Dat stond al zo bij ${u.agent}.` };
@@ -3123,6 +3208,8 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
       case "businessPause":
       case "automationToggle":
       case "agentSetting":
+      case "instellingWijzigen":
+      case "instellingTerugzetten":
       case "connectorPrefSave":
         return t("aria.say.ok");
       case "shopifyRights":
@@ -3170,6 +3257,8 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
       case "runningApps":
       case "searchPastConversations":
       case "readSession":
+      case "instellingenTonen":
+      case "instellingenGeschiedenis":
         return t("aria.say.check");
       case "stopAll":
         return t("aria.say.stopAll");

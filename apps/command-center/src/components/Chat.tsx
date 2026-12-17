@@ -18,6 +18,7 @@ import { TurnActivity, type TurnRecord } from "./TurnActivity";
 import { useTypewriter } from "../lib/typewriter";
 import { isPhoto, photoToPng } from "../lib/photo";
 import { AgentAvatar } from "./AgentAvatar";
+import { InstellingenTabel, WijzigingenLijst } from "./InstellingenTabel";
 import { ChatImages, IMAGE_DONE } from "./ChatImages";
 import { SentenceStream } from "../lib/sentences";
 import * as metrics from "../lib/voiceMetrics";
@@ -221,7 +222,7 @@ export function Chat({
   agent?: string;
   agentName?: string;
 }) {
-  const { backend, weergave, navigate, page, allPages, setWeergave, stop, setStop, settings, setN8nDraft, reloadSettings, mic, requestMic, pushAriaFeed, onChange } = useApp();
+  const { backend, weergave, navigate, page, allPages, setWeergave, stop, setStop, settings, setN8nDraft, reloadSettings, reloadWeergave, mic, requestMic, pushAriaFeed, onChange } = useApp();
   const { t, lang, label } = useT();
   const name = agent === "aria" ? weergave.assistant_name : agentName ?? agent;
   // ARIA-acties (B102): wat ARIA echt deed (lokaal in dit venster; het logboek bewaart het).
@@ -438,6 +439,8 @@ export function Chat({
     };
     if (reply === "nee") {
       setConfirmed((c) => ({ ...c, [key]: true }));
+      // B557: een getypt "nee" op een instellingsvoorstel staat als afgewezen in de geschiedenis.
+      if (r.confirm?.kind === "instelling") void backend.ariaInstellingAfwijzen(r.confirm.id).catch(() => undefined);
       say(t("aria.intent.declined"), "gestopt");
       return true;
     }
@@ -453,6 +456,7 @@ export function Chat({
         await backend.ariaTerminalTask(r.confirm.conversation, true).catch(() => undefined);
       }
       const res = await confirmAction(backend, r.confirm);
+      if (r.confirm.kind === "instelling") void naInstelling();
       setFileNote((n) => ({ ...n, [key]: res.message }));
       if (res.undo) setUndoItems((u) => ({ ...u, [key]: res.undo! }));
       if (res.codeBackupId) setUndoCodeIds((u) => ({ ...u, [key]: res.codeBackupId! }));
@@ -583,6 +587,19 @@ export function Chat({
     const id = Date.now() + Math.random();
     setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id, text: `${t("aria.planRun")}: ${text}`, fromAi: true, results: null, steps, running: true }]);
     await executeSteps(id, steps, [], true);
+  };
+
+  /** B557: na een bevestigde instelling meteen tonen wat er nu geldt (en niet later met oude gegevens overschrijven). */
+  const naInstelling = async () => {
+    await Promise.allSettled([reloadSettings(), reloadWeergave?.() ?? Promise.resolve()]);
+    onChange();
+  };
+
+  /** B557: een klik in de instellingentabel of de geschiedenis is jouw eigen opdracht (nooit van de AI). */
+  const runUserSteps = async (steps: AriaStep[], text: string) => {
+    const id = Date.now() + Math.random();
+    setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id, text, fromAi: false, results: null, steps, running: true }]);
+    await executeSteps(id, steps, [], false);
   };
 
   /** Stappen uitvoeren met live voortgang en Stop (fase C); `prior` = al gedane stappen bij "Verder". */
@@ -846,8 +863,12 @@ export function Chat({
           const out = await backend.ariaTerminalSelfRun(conv, term.opdracht, term.map ?? null).catch((e) => errorText(e));
           const ok = /^Terminal: klaar/.test(out);
           const message = `ARIA voerde dit zelf uit, onder jouw goedkeuring voor deze taak (stoppen: de noodstop).\n${out}`;
-          setActs((a) => a.map((x) => (x.id === id ? { ...x, running: false, results: [{ step, outcome: ok ? ("gelukt" as const) : ("mislukt" as const), message }] } : x)));
-          queueRecord(`Zelf uitgevoerd in de terminal (taak goedgekeurd): ${term.opdracht}`, out, id);
+          const result: AriaResult = { step, outcome: ok ? "gelukt" : "mislukt", message };
+          // B549: één keer bewaren, als uitkomst van ARIA (geen klik van de gebruiker), en vóór het vervolg, zodat ARIA
+          // haar eigen uitkomst ziet. De kaart telt als bewaard, anders bewaarde het effect hieronder hem nog een keer.
+          recordedActs.current.set(id, 1);
+          setActs((a) => a.map((x) => (x.id === id ? { ...x, running: false, results: [result] } : x)));
+          queueRecord(null, ariaRecordText([result]), id);
           autoSteps.current = 0;
           void followUpRef.current();
         })();
@@ -1052,6 +1073,7 @@ export function Chat({
     setConfirmed((c) => ({ ...c, [key]: true }));
     const res = await confirmAction(backend, r.confirm!);
     const kind = r.confirm!.kind;
+    if (kind === "instelling") void naInstelling();
     if (a.fromAi && agent === "aria" && (kind === "arnetEdit" || kind === "arnetTest" || kind === "terminal" || kind === "website")) {
       // B385: jouw klik (Toepassen, tests Bevestigen) komt als jouw opdracht in het gesprek; daarna gaat
       // ARIA verder met de uitkomst (weer hooguit MAX_AUTO stappen), bijv. tests voorstellen of de fout oplossen.
@@ -1381,7 +1403,7 @@ export function Chat({
                       {r.confirm.kind === "arnetEdit" ? t("aria.apply") : r.confirm.kind === "terminal" ? (r.confirm.conversation !== undefined && r.step.type === "terminalRun" && !r.step.waitReason ? t("aria.runOnlyThis") : t("aria.runCommand")) : t("aria.confirm")}
                     </button>
                   )}
-                  {(r.confirm?.kind === "arnetEdit" || r.confirm?.kind === "terminal" || r.confirm?.kind === "website") && !confirmed[`${a.id}-${i}`] && (
+                  {(r.confirm?.kind === "arnetEdit" || r.confirm?.kind === "terminal" || r.confirm?.kind === "website" || r.confirm?.kind === "instelling") && !confirmed[`${a.id}-${i}`] && (
                     <button
                       className="btn small ghost"
                       onClick={() => {
@@ -1389,6 +1411,8 @@ export function Chat({
                         setConfirmed((c) => ({ ...c, [key]: true }));
                         // B546: "Niet doen" op een terminalopdracht trekt ook de goedkeuring voor de hele taak in.
                         if (r.confirm?.kind === "terminal" && r.confirm.conversation !== undefined) void backend.ariaTerminalTask(r.confirm.conversation, false).catch(() => undefined);
+                        // B557: "Niet doen" sluit het voorstel af (staat als afgewezen in de geschiedenis).
+                        if (r.confirm?.kind === "instelling") void backend.ariaInstellingAfwijzen(r.confirm.id).catch(() => undefined);
                         noteResult(key, r.confirm?.kind === "terminal" || r.confirm?.kind === "website" ? t("aria.notRun") : t("aria.notApplied"), a.id);
                       }}
                     >
@@ -1445,6 +1469,17 @@ export function Chat({
                         </li>
                       ))}
                     </ul>
+                  )}
+                  {r.instellingen && (
+                    <InstellingenTabel
+                      overzicht={r.instellingen}
+                      busy={!!a.running}
+                      onVoorstel={(sleutel, waarde) => void runUserSteps([{ type: "instellingWijzigen", sleutel, waarde, door: "gebruiker" }], `wijzig instelling ${sleutel} naar ${waarde}`)}
+                      onBekijk={(onderwerp) => void runUserSteps([{ type: "instellingenTonen", onderwerp }], `toon instellingen ${onderwerp}`)}
+                    />
+                  )}
+                  {r.wijzigingen && r.wijzigingen.length > 0 && (
+                    <WijzigingenLijst lijst={r.wijzigingen} busy={!!a.running} onTerugzetten={(id) => void runUserSteps([{ type: "instellingTerugzetten", id, door: "gebruiker" }], `zet instelling terug ${id}`)} />
                   )}
                   {r.approvals && r.approvals.length > 0 && (
                     <ul className="aria-files" aria-label="Openstaande goedkeuringen in het gesprek">

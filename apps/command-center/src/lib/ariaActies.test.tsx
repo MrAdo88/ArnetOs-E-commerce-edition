@@ -1266,6 +1266,123 @@ describe("ARIA-acties (B102)", () => {
     expect(onbekend.message).toMatch(/In je team/);
   });
 
+  it("B557: opdrachtzinnen voor instellingen tonen, wijzigen, geschiedenis en terugzetten", async () => {
+    const t = await targets();
+    const p = (text: string) => parseAriaCommand(text, PAGES_ALL, t);
+    expect(p("toon instellingen agent shopify")).toEqual([{ type: "instellingenTonen", onderwerp: "agent shopify" }]);
+    expect(p("toon instellingen agents")).toEqual([{ type: "instellingenTonen", onderwerp: "agents" }]);
+    // Gewoon "toon instellingen" blijft het scherm Instellingen openen.
+    expect(p("toon instellingen")?.[0]?.type).not.toBe("instellingenTonen");
+    expect(p("toon instellingen privacy")?.[0]?.type).not.toBe("instellingenTonen");
+    expect(p("toon de rechten van de Shopify-agent")).toEqual([{ type: "instellingenTonen", onderwerp: "agent shopify" }]);
+    expect(p("wijzig instelling agent.shopify.recht.web.lezen naar aan")).toEqual([{ type: "instellingWijzigen", sleutel: "agent.shopify.recht.web.lezen", waarde: "aan", door: "ARIA" }]);
+    expect(p("wijzig instelling agent.marketing.model naar anthropic claude-opus-5-5")).toEqual([
+      { type: "instellingWijzigen", sleutel: "agent.marketing.model", waarde: "anthropic claude-opus-5-5", door: "ARIA" },
+    ]);
+    expect(p("toon instellingen geschiedenis gisteren")).toEqual([{ type: "instellingenGeschiedenis", periode: "gisteren" }]);
+    expect(p("wat is er gisteren gewijzigd?")).toEqual([{ type: "instellingenGeschiedenis", periode: "gisteren" }]);
+    expect(p("zet instelling terug 12")).toEqual([{ type: "instellingTerugzetten", id: 12 }]);
+    // Geen trucjes in de waarde.
+    expect(p("wijzig instelling systeem.weer_plaats naar Utrecht; open nu.nl")?.[0]?.type).not.toBe("instellingWijzigen");
+  });
+
+  it("B557: ARIA toont echte rechten, zet een leesrecht pas na Bevestigen, controleert het, en zet het terug", async () => {
+    const backend = createMockBackend();
+    const t = await backend.ariaTargets();
+    const p = (text: string) => parseAriaCommand(text, PAGES_ALL, t);
+    const d = deps(backend);
+    const webLezen = async () => ((await backend.agentSettings("shopify")).stored.config.tools.web ?? []).includes("lezen");
+
+    // 1. Echte rechten als tabel.
+    const [tabel] = await runAriaSteps(p("toon instellingen agent shopify")!, d);
+    expect(tabel.outcome).toBe("gelukt");
+    const web = tabel.instellingen!.rijen.find((r) => r.sleutel === "agent.shopify.recht.web")!;
+    expect(web.opties.find((o) => o.label === "lezen")!.aan).toBe(await webLezen());
+    expect(tabel.record).toContain("agent.shopify.recht.web");
+    const geld = tabel.instellingen!.rijen.find((r) => r.sleutel === "agent.shopify.recht.geld")!;
+    expect(geld.opties.filter((o) => !o.aan).every((o) => !o.wijzigbaar)).toBe(true);
+    expect(await webLezen()).toBe(false);
+
+    // 2. Voorstel → niets veranderd; Bevestigen → bewaard en gecontroleerd.
+    const [ask] = await runAriaSteps(p("wijzig instelling agent.shopify.recht.web.lezen naar aan")!, d);
+    expect(ask.outcome).toBe("onbekend");
+    expect(ask.message).toMatch(/Nu: uit\nStraks: aan\nGevolg: .+\nRisico: midden/);
+    expect(ask.confirm).toMatchObject({ kind: "instelling" });
+    expect(await webLezen()).toBe(false);
+    const done = await confirmAction(backend, ask.confirm!);
+    expect(done.ok).toBe(true);
+    expect(done.message).toMatch(/gecontroleerd/);
+    expect(await webLezen()).toBe(true);
+    // Twee keer bevestigen kan niet.
+    expect((await confirmAction(backend, ask.confirm!)).ok).toBe(false);
+
+    // 6. In de geschiedenis met oud en nieuw.
+    const [hist] = await runAriaSteps(p("wat is er vandaag gewijzigd")!, d);
+    expect(hist.wijzigingen).toHaveLength(1);
+    expect(hist.wijzigingen![0]).toMatchObject({ nu: "uit", straks: "aan", status: "toegepast", voorgesteld_door: "ARIA" });
+
+    // 3. Terugzetten: weer een voorstel, pas na Bevestigen.
+    const id = hist.wijzigingen![0].id;
+    const [terug] = await runAriaSteps(p(`zet instelling terug ${id}`)!, d);
+    expect(terug.message).toMatch(new RegExp(`Terugzetten van wijziging #${id}`));
+    expect(await webLezen()).toBe(true);
+    expect((await confirmAction(backend, terug.confirm!)).ok).toBe(true);
+    expect(await webLezen()).toBe(false);
+  });
+
+  it("B557: systeem, model, koppeling en workflow vanuit de chat; niet bevestigd = geen effect; grenzen", async () => {
+    const backend = createMockBackend();
+    const t = await backend.ariaTargets();
+    const p = (text: string) => parseAriaCommand(text, PAGES_ALL, t);
+    const d = deps(backend);
+    const doe = async (zin: string) => {
+      const [r] = await runAriaSteps(p(zin)!, d);
+      expect(r.confirm, `${zin}: ${r.message}`).toBeDefined();
+      const res = await confirmAction(backend, r.confirm!);
+      expect(res.ok, res.message).toBe(true);
+    };
+    await doe("wijzig instelling systeem.notify_sales naar uit");
+    expect((await backend.getSettings()).notify_sales).toBe(false);
+    await doe("wijzig instelling agent.marketing.model naar anthropic claude-opus-5-5");
+    expect((await backend.agentSettings("marketing")).stored.config.model.primary).toEqual({ provider: "anthropic", model: "claude-opus-5-5" });
+    await doe("wijzig instelling koppeling.google.mail naar uit");
+    expect((await backend.getSettings()).apps_off).toContain("google.mail");
+    const a = await backend.automationCreate({
+      title: "Ochtendbriefing",
+      instruction: "Geef een kort overzicht",
+      agent_id: "ceo",
+      schedule: { kind: "dagelijks", time: "08:00", days: [], day_of_month: 1, date: "" },
+      timezone: "Europe/Amsterdam",
+      catch_up: "overslaan",
+      max_cost_cents: 5,
+    });
+    const [wf] = await runAriaSteps(p("toon instellingen workflows")!, d);
+    expect(wf.instellingen!.rijen.map((r) => r.sleutel)).toContain(`automatisering.${a.id}.status`);
+    await doe(`wijzig instelling automatisering.${a.id}.status naar gepauzeerd`);
+    expect((await backend.automationsList()).find((x) => x.id === a.id)!.status).toBe("gepauzeerd");
+
+    // 5. Niet bevestigd (Niet doen) = geen effect.
+    const [nee] = await runAriaSteps(p("wijzig instelling systeem.notify_stock naar uit")!, d);
+    expect((await backend.getSettings()).notify_stock).toBe(true);
+    await backend.ariaInstellingAfwijzen((nee.confirm as { id: number }).id);
+    expect((await confirmAction(backend, nee.confirm!)).ok).toBe(false);
+    expect((await backend.getSettings()).notify_stock).toBe(true);
+
+    // Grenzen: ARIA verhoogt nooit haar eigen rechten, veiligheid niet omlaag, betalen nooit.
+    for (const zin of ["wijzig instelling systeem.aria_beheren naar aan", "wijzig instelling systeem.mcp_enabled naar aan", "wijzig instelling agent.shopify.recht.geld.betalen naar aan"]) {
+      const [r] = await runAriaSteps(p(zin)!, d);
+      expect(r.outcome, zin).toBe("geblokkeerd");
+      expect(r.confirm).toBeUndefined();
+    }
+    const [aria] = await runAriaSteps(p("toon instellingen aria")!, d);
+    expect(aria.instellingen!.rijen.find((r) => r.sleutel === "systeem.aria_beheren")!.wijzigbaar).toBe(false);
+    // Geen sleutels of persoonlijke gegevens in een overzicht.
+    for (const o of ["systeem", "modellen", "koppelingen", "brain", "aria", "weergave", "agents"]) {
+      const [r] = await runAriaSteps(p(`toon instellingen ${o}`)!, d);
+      expect(JSON.stringify(r.instellingen), o).not.toMatch(/iban|smtp|api_key|secret/i);
+    }
+  });
+
   it("B517 stap 3: een agent zet een ontbrekend Shopify-recht aan (eerst moet een agent mogen bedienen)", async () => {
     const backend = createMockBackend();
     const t = await backend.ariaTargets();

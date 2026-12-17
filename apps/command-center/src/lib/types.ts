@@ -2891,7 +2891,7 @@ export interface Memory {
   /** Fase D: welke agents deze herinnering meekregen naar hun taalmodel (`geheugen::Gebruik`). Ontbreekt = niet opgehaald;
    * lege lijst = nog door geen enkele agent gebruikt. */
   gebruik?: MemoryGebruik[];
-  /** Review M2: voor herinneringen van vóór de telling (SCHEMA_V92): sinds wanneer er geteld wordt. */
+  /** Review M2: voor herinneringen van vóór de telling (SCHEMA_V94): sinds wanneer er geteld wordt. */
   gebruik_sinds?: string | null;
 }
 
@@ -4706,6 +4706,49 @@ export interface AgentWijzigingUitkomst {
   nu: string;
   straks: string;
   verandert: boolean;
+}
+/** B557: ARIA als cockpit voor alle instellingen (`instellingen_cockpit.rs`). */
+export interface InstellingOptie {
+  sleutel: string;
+  label: string;
+  aan: boolean;
+  wijzigbaar: boolean;
+  uitleg: string | null;
+}
+export interface InstellingRij {
+  sleutel: string;
+  label: string;
+  waarde: string;
+  /** "aanuit", "getal", "tekst", "lijst", "keuze", "rechten" (schakelaars in `opties`) of "agent" (samenvatting). */
+  soort: string;
+  aan: boolean | null;
+  keuzes: string[];
+  opties: InstellingOptie[];
+  wijzigbaar: boolean;
+  uitleg: string | null;
+}
+export interface InstellingenOverzicht {
+  onderwerp: string;
+  titel: string;
+  rijen: InstellingRij[];
+}
+export interface InstellingWijziging {
+  /** 0 = er verandert niets (niets vastgelegd). */
+  id: number;
+  sleutel: string;
+  label: string;
+  nu: string;
+  straks: string;
+  gevolg: string;
+  risico: "laag" | "midden" | "hoog" | string;
+  goedkeuring: boolean;
+  verandert: boolean;
+  status: "voorgesteld" | "toegepast" | "mislukt" | "afgewezen" | "verlopen" | string;
+  resultaat: string;
+  voorgesteld_at: string;
+  voorgesteld_door: string;
+  besloten_at: string | null;
+  terug_van: number | null;
 }
 /** Modelregister (B208): de toestand van één AI-aanbieder. Alleen AVAILABLE is echt gecontroleerd en werkt. */
 export type AiRegisterStatus = "AVAILABLE" | "UNVERIFIED" | "UNCONFIGURED" | "OFFLINE" | "AUTH_FAILED" | "QUOTA_EXCEEDED" | "BUDGET_BLOCKED" | "CAPABILITY_MISMATCH" | "DISABLED";
