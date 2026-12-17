@@ -275,7 +275,9 @@ pub const INLOGGEN: &str = "Inloggen nodig";
 /// wachtwoord of beheerdersrechten.
 fn verboden_venster(v: &Venster) -> Option<&'static str> {
     let (app, titel) = (leesbaar(&v.app).to_lowercase(), leesbaar(&v.titel).to_lowercase());
-    if app.contains("arnet") || titel.contains("arnet") {
+    // B555: ARNET zelf herken je aan het programma of aan de naam van zijn eigen venster, niet aan elk woord "arnet" in
+    // een titel: een winkel die "arnet-test" heet, maakte elke Shopify-pagina in de browser onbedienbaar.
+    if app.contains("arnet") || ["arnet command center", "arnet desktop"].iter().any(|w| titel.contains(w)) {
         return Some("ARNET zelf wordt nooit door een agent bediend");
     }
     // B545: een inlogvenster van een site of programma waarvoor de gebruiker een login heeft opgeslagen, mag een agent
@@ -1005,9 +1007,22 @@ pub(crate) mod tests {
         // Onzichtbare tekens verbergen geen inlog-, ARNET- of afrekenvenster.
         assert!(verboden_venster(&edge("Sign\u{200b} in - Microsoft\u{200b} Edge")).is_some());
         assert!(verboden_venster(&edge("Log\u{200b}in - Microsoft\u{200b} Edge")).is_some());
-        assert!(verboden_venster(&edge("AR\u{200b}NET - Microsoft\u{200b} Edge")).is_some());
+        assert!(verboden_venster(&edge("AR\u{200b}NET Command Center - Microsoft\u{200b} Edge")).is_some());
         assert!(afrekenvenster(&edge("Check\u{200d}out - Microsoft\u{200b} Edge")));
         assert_eq!(leesbaar("a\u{200b}b\u{a0}c\u{ad}"), "ab c");
+    }
+
+    /// B555: een winkel of app met "arnet" in de naam is niet ARNET zelf; ARNET zelf blijft altijd verboden.
+    #[test]
+    fn b555_arnet_in_een_paginatitel_is_niet_arnet_zelf() {
+        let v = |app: &str, titel: &str| Venster { app: app.into(), titel: titel.into() };
+        assert!(verboden_venster(&v("msedge", "Overzicht · arnet-test · Dev Dashboard - Persoonlijk - Microsoft\u{200b} Edge")).is_none());
+        assert!(verboden_venster(&v("msedge", "ARNET OS · Versies · Dev Dashboard - Microsoft Edge")).is_none());
+        assert!(verboden_venster(&v("arnet-command-center", "")).is_some());
+        assert!(verboden_venster(&v("arnet-command-center", "Instellingen")).is_some());
+        assert!(verboden_venster(&v("Tauri", "ARNET Command Center")).is_some());
+        assert!(verboden_venster(&v("msedge", "ARNET Command Center - Microsoft Edge")).is_some(), "ARNET in een browser blijft verboden");
+        assert!(verboden_venster(&v("explorer", "ARNET Desktop")).is_some());
     }
 
     #[test]
