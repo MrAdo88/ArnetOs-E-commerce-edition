@@ -18,6 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Drie foutjes uit het REA-installatiegesprek hersteld (B549) (16-12)
+
+✅ Na de echte installatie van REA via ARIA (B546 werkte: kaart, één klik, setup code 0, eigen controle 7/7).
+- **Dubbele uitkomst:** een opdracht die ARIA zelf draaide, stond twee keer in het gesprek. Nu één keer.
+- **Op naam van de gebruiker:** die opdracht stond er als klik van de gebruiker. Nu als uitkomst van ARIA; de grens van automatische vervolgstappen telt daardoor gewoon door.
+- **Onterechte bewijsnoot:** wat ARIA uit een andere sessie las, telde als haar eigen onderzoek op internet en zette de bewijscontrole aan. Nu niet meer.
+- **Getest:** kern 12/12 (`b549_…`, b535, b536), chattest `ChatTerminal.test.tsx`, tsc schoon. Niet live getest met de echte AI.
+
 ## Afwijsreden overal, seintje vóór geheugenvoorstellen vervallen, einddatum bij een herinnering (B553, ARIA-interview ronde 3 fase C) (16-12)
 
 ✅ Gebouwd en lokaal getest op de werktak `claude/aria-wensen-c` (nog niet samengevoegd), met de punten uit de review verwerkt. Database nu SCHEMA_V91.
