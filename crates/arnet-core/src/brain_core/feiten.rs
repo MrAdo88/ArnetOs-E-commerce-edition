@@ -360,9 +360,17 @@ pub(crate) fn brein_feit(
     conn: &Connection, settings: &Settings, edition: &crate::edition::Edition, agent_id: &str, sessie: Option<&agentconfig::ModelChoice>,
 ) -> String {
     let telling = crate::geheugen::overzicht(conn).unwrap_or_default();
-    let goed: i64 = telling.iter().map(|t| t.goedgekeurd).sum();
+    // B553: verlopen herinneringen (einddatum voorbij) zijn goedgekeurd, maar worden niet meer gebruikt: niet als actief tellen.
+    let verlopen = crate::geheugen::aantal_verlopen(conn).unwrap_or(0);
+    let goed: i64 = telling.iter().map(|t| t.goedgekeurd).sum::<i64>() - verlopen;
+    let verlopen_zin = if verlopen > 0 { format!(" in gebruik (plus {verlopen} verlopen: einddatum voorbij, die krijg je niet meer mee)") } else { String::new() };
     let wacht: i64 = telling.iter().map(|t| t.voorstellen).sum();
-    let wacht = if wacht > 0 { format!(", en {wacht} voorstel(len) wachten op goedkeuring") } else { String::new() };
+    // Fase C (ronde 3): ARIA weet het ook als voorstellen bijna vervallen (zelfde regel als in de briefing).
+    let bijna = match crate::geheugen::bijna_vervallen(conn).unwrap_or(0) {
+        0 => String::new(),
+        n => format!(" (waarvan {n} binnen {} dagen vervallen: noem dat en zeg 'loop de geheugenvoorstellen door')", crate::geheugen::SEINTJE_DAGEN),
+    };
+    let wacht = if wacht > 0 { format!(", en {wacht} voorstel(len) wachten op goedkeuring{bijna}") } else { String::new() };
     let winkel = edition.pages.contains(&"webshop");
     // B348: factuur betaald, offerte geaccepteerd, nieuwe klant: per stuk aan of uit, met wie het werk krijgt.
     let zakelijk = match crate::gebeurtenissen::kind_configs(conn) {
@@ -441,9 +449,9 @@ pauzeknop). Geld, sleutels en verwijderen nooit als routine: die gaan altijd via
     [
         "- Hoe ARNET Brain werkt, de kern waarop jij draait (stand nu). Beschrijf jezelf hiermee, niet met aannames:".to_string(),
         format!(
-            "  • Geheugen over gesprekken heen: {goed} goedgekeurde herinnering(en){wacht}. Passende herinneringen krijg je vanzelf mee \
+            "  • Geheugen over gesprekken heen: {goed} goedgekeurde herinnering(en){verlopen_zin}{wacht}. Passende herinneringen krijg je vanzelf mee \
 onder 'Bekende kennis'. Zegt de gebruiker 'onthoud dat …', dan bewaart ARNET het meteen voor alle gesprekken; inzien, wijzigen \
-en wissen bij Agents → Instellingen → Geheugen. Voorstellen die op goedkeuring wachten loopt de gebruiker ook in dit gesprek door met 'loop de geheugenvoorstellen door'; wat langer dan 30 dagen wacht vervalt. Zegt de gebruiker na een antwoord 'dat was fout: …' of 'dat was goed', dan wordt dat een testgeval in Evaluaties. Met 'hoe scoren mijn agents?' toont ARNET het team-evaluatieoverzicht en eventuele achteruitgangen; bij Agents → Instellingen → Evaluaties kun je ook twee modellen eerlijk vergelijken op dezelfde testgevallen. Met 'controleer mijn koppelingen' test ARNET elke koppeling alleen lezend. Ook kun je zelf terugkijken en zoeken in eerdere gesprekken en uitkomsten met 'zoek in eerdere gesprekken naar …' of via de handeling eerdere_gesprekken_zoeken (alleen lezen, zonder sleutels). Zeg dus niet dat je alleen dit gesprek onthoudt."
+en wissen bij Agents → Instellingen → Geheugen. Voorstellen die op goedkeuring wachten loopt de gebruiker ook in dit gesprek door met 'loop de geheugenvoorstellen door'; wat langer dan 30 dagen wacht vervalt. Een herinnering kan een einddatum hebben ('onthoud tot 31 december dat …', of het veld Geldig tot bij Geheugen); na die dag krijg je haar niet meer mee en staat ze bij Geheugen als verlopen, waar de gebruiker haar kan verlengen of wissen. Zegt de gebruiker na een antwoord 'dat was fout: …' of 'dat was goed', dan wordt dat een testgeval in Evaluaties. Met 'hoe scoren mijn agents?' toont ARNET het team-evaluatieoverzicht en eventuele achteruitgangen; bij Agents → Instellingen → Evaluaties kun je ook twee modellen eerlijk vergelijken op dezelfde testgevallen. Met 'controleer mijn koppelingen' test ARNET elke koppeling alleen lezend. Ook kun je zelf terugkijken en zoeken in eerdere gesprekken en uitkomsten met 'zoek in eerdere gesprekken naar …' of via de handeling eerdere_gesprekken_zoeken (alleen lezen, zonder sleutels). Zeg dus niet dat je alleen dit gesprek onthoudt."
         ),
         // ARIA leert van afwijzen (ronde 3, optie A).
         "  • Leren van wat de gebruiker doet: wijst de gebruiker een goedkeuring af, dan kan hij met één tik een reden kiezen (toon te streng, te lang, te kort, klopt niet, niet nu, of anders met een korte toelichting; overslaan mag). Alleen de vaste redenen toon te streng, te lang, te kort en klopt niet tellen: wijst hij binnen 30 dagen 3 keer met dezelfde van die redenen af bij hetzelfde soort werk van één agent, dan maakt ARNET één geheugenvoorstel voor die agent, met de dagen en nummers van de afgewezen goedkeuringen als bron. Dat voorstel wordt bewaard, maar pas gebruikt nadat de gebruiker het goedkeurt bij Geheugen; een gewist voorstel komt niet terug. 'Niet nu', 'anders' en voorbeelden uit de demo-modus tellen niet mee. Je leert dus van afwijsredenen, niet van alles wat de gebruiker doet."

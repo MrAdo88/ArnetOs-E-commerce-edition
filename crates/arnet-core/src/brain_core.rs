@@ -35,6 +35,7 @@
 //! ARIA bepaalt alleen welke onderwerpen een vraag raakt (`feiten::Onderwerpen`).
 
 pub mod bewijs;
+pub mod oplossen;
 pub mod recepten;
 pub mod bronnen;
 pub mod feiten;
@@ -826,7 +827,7 @@ mod tests {
     fn voorbeeld() -> NewMemory {
         NewMemory {
             agent_id: None, kind: "voorkeur".into(), project: String::new(), title: "Retour".into(),
-            content: "Mijn retourtermijn is 30 dagen".into(), source: "test".into(), checked_at: None,
+            content: "Mijn retourtermijn is 30 dagen".into(), source: "test".into(), checked_at: None, geldig_tot: None,
         }
     }
 
@@ -955,19 +956,28 @@ mod tests {
         // Windows-regeleinden gelijkmaken, zodat het einde van elke functie gevonden wordt.
         let bron = include_str!("../../../apps/command-center/src-tauri/src/aria.rs").replace("\r\n", "\n");
         // Deze roepen (in de kern) `aria_kluisdeur` aan: direct via `aria_acties::check`, of via
-        // `aria_beheer::permission` en `aria_terminal::uitvoeren`.
-        const DEUREN: [&str; 6] = [
+        // `aria_beheer::permission` en `aria_terminal::uitvoeren` / `zelf_uitvoeren` (B546: zelf draaien onder de
+        // taakgoedkeuring; de kern controleert de goedkeuring, de noodstop en de kluisdeur opnieuw).
+        const DEUREN: [&str; 7] = [
             "aria_acties::check(", "aria_beheer::organize(", "aria_beheer::undo_move(", "aria_beheer::rename(",
-            "aria_beheer::create_file(", "arnet_core::aria_terminal::uitvoeren(",
+            "aria_beheer::create_file(", "arnet_core::aria_terminal::uitvoeren(", "arnet_core::aria_terminal::zelf_uitvoeren(",
         ];
+        // De twee terminaldeuren gaan in de kern echt door de kluisdeur (`aria_acties::check` = `aria_kluisdeur`).
+        let terminal = include_str!("aria_terminal.rs").replace("\r\n", "\n");
+        for deur in ["pub fn uitvoeren(", "pub fn zelf_uitvoeren("] {
+            let lijf = terminal.split(deur).nth(1).and_then(|r| r.split("\n}\n").next()).unwrap_or_default();
+            assert!(lijf.contains("crate::aria_acties::check(paths, settings, \"beheren\")"), "aria_terminal::{deur} gaat niet door de kluisdeur");
+        }
         // Niets buiten ARNET: alleen lezen in ARNET zelf, het logboek, of jouw eigen instellingen (die je in
         // ARNET zelf aanzet; ARIA zet daar nooit iets mee aan). Intrekken en terugzetten mogen altijd, ook bij de
         // noodstop: `computer_restore` is jouw eigen herstelknop in Instellingen (een bestand terugzetten dat een
         // agent wijzigde, zonder iets stil te overschrijven) en moet juist dan werken.
         // B483: volledige toegang is jouw eigen schakelaar (aanzetten kan alleen vanuit je eigen bericht of klik, en niet
         // met de noodstop aan; uitzetten mag altijd).
-        const VRIJ: [&str; 22] = [
-            "aria_full_access", "aria_set_full_access",
+        // B546: de taakgoedkeuring voor de terminal is ook jouw eigen klik (aanzetten niet bij de noodstop, intrekken
+        // altijd) en voert zelf niets uit; `aria_terminal_zelf_mag` kijkt alleen of ARIA zelf mag draaien.
+        const VRIJ: [&str; 24] = [
+            "aria_full_access", "aria_set_full_access", "aria_terminal_taak", "aria_terminal_zelf_mag",
             "aria_targets", "aria_page_state", "aria_check", "aria_log", "aria_history", "aria_capabilities",
             "aria_search_conversations",
             "aria_model_choices", "aria_agent_experience", "ai_usage_by_model", "licenses",

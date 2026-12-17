@@ -31,6 +31,10 @@ pub struct Memory {
     /// Alleen bij een **regel die verandert** (platformbeleid, advertentieregels, belasting): de dag
     /// (JJJJ-MM-DD) waarop de officiële bron voor het laatst is nagekeken. Leeg = gewone kennis.
     pub checked_at: Option<String>,
+    /// Einddatum (fase C, ronde 3): de laatste lokale dag (JJJJ-MM-DD) waarop deze herinnering geldt. Leeg = geen einddatum.
+    pub geldig_tot: Option<String>,
+    /// Na de einddatum (lokale dag): niet meer gebruikt in de context van ARIA en de agents; in Geheugen "verlopen".
+    pub verlopen: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -46,9 +50,12 @@ pub struct NewMemory {
     /// Gevuld = dit is een regel die verandert; zie `Memory::checked_at`.
     #[serde(default)]
     pub checked_at: Option<String>,
+    /// Optionele einddatum ("geldig tot", JJJJ-MM-DD, lokale dag); zie `Memory::geldig_tot`.
+    #[serde(default)]
+    pub geldig_tot: Option<String>,
 }
 
-const COLS: &str = "id, agent_id, kind, project, title, content, source, approved, created_by, created_at, updated_at, checked_at";
+const COLS: &str = "id, agent_id, kind, project, title, content, source, approved, created_by, created_at, updated_at, checked_at, geldig_tot";
 
 fn row(r: &Row) -> rusqlite::Result<Memory> {
     Ok(Memory {
@@ -64,7 +71,38 @@ fn row(r: &Row) -> rusqlite::Result<Memory> {
         created_at: r.get(9)?,
         updated_at: r.get(10)?,
         checked_at: r.get(11)?,
+        verlopen: is_verlopen(r.get::<_, Option<String>>(12)?.as_deref(), vandaag()),
+        geldig_tot: r.get(12)?,
     })
+}
+
+/// De lokale dag van vandaag (de einddatum is een lokale dag, net als in het Geheugen-scherm).
+fn vandaag() -> chrono::NaiveDate {
+    chrono::Local::now().date_naive()
+}
+
+/// Is de einddatum voorbij? De einddatum zelf telt nog mee ("geldig tot en met"). Een onleesbare datum geldt als
+/// verlopen: liever een herinnering niet gebruiken dan één waarvan ARNET niet weet tot wanneer die geldt.
+pub fn is_verlopen(geldig_tot: Option<&str>, vandaag: chrono::NaiveDate) -> bool {
+    match geldig_tot {
+        None => false,
+        Some(d) => chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").map_or(true, |d| d < vandaag),
+    }
+}
+
+/// Een nieuwe of gewijzigde einddatum: JJJJ-MM-DD en niet vóór vandaag. `oud` = de einddatum die er al stond; die mag
+/// blijven staan, ook als hij voorbij is (dan wijzig je bijvoorbeeld alleen de tekst van een verlopen herinnering).
+fn check_einddatum(nieuw: Option<&str>, oud: Option<&str>) -> Result<(), String> {
+    let Some(d) = nieuw else { return Ok(()) };
+    // Altijd JJJJ-MM-DD met voorloopnullen: de database vergelijkt de datum als tekst (`geldig_tot < vandaag`).
+    let datum = chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d")
+        .ok()
+        .filter(|x| x.format("%Y-%m-%d").to_string() == d)
+        .ok_or_else(|| "Geldig tot: geef de datum als JJJJ-MM-DD".to_string())?;
+    if datum < vandaag() && oud != Some(d) {
+        return Err("Geldig tot: die datum ligt in het verleden. Kies vandaag of later, of laat het veld leeg".into());
+    }
+    Ok(())
 }
 
 /// Lijkt dit op een geheime sleutel of wachtwoord? Die horen in de keyring, nooit in het geheugen.
@@ -115,14 +153,15 @@ fn check_rule(kind: &str, source: &str, day: &str) -> Result<(), String> {
 
 fn insert(conn: &Connection, paths: &Paths, n: &NewMemory, approved: bool, by: &str) -> Result<Memory, String> {
     validate(n)?;
+    check_einddatum(n.geldig_tot.as_deref(), None)?;
     if let Some(a) = &n.agent_id {
         agents::get(conn, a)?;
     }
     let t = now();
     let source = if n.source.trim().is_empty() { by.to_string() } else { n.source.trim().chars().take(300).collect() };
     conn.execute(
-        "INSERT INTO agent_memories (agent_id, kind, project, title, content, source, approved, created_by, created_at, updated_at, checked_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10)",
-        params![n.agent_id, n.kind, n.project.trim(), n.title.trim(), n.content.trim(), source, approved, by, t, n.checked_at],
+        "INSERT INTO agent_memories (agent_id, kind, project, title, content, source, approved, created_by, created_at, updated_at, checked_at, geldig_tot) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11)",
+        params![n.agent_id, n.kind, n.project.trim(), n.title.trim(), n.content.trim(), source, approved, by, t, n.checked_at, n.geldig_tot],
     )
     .map_err(err)?;
     let m = get(conn, conn.last_insert_rowid())?;
@@ -165,6 +204,204 @@ pub fn vervallen(conn: &Connection, paths: &Paths) -> Result<usize, String> {
         append_log(paths, "ARNET", "Geheugenvoorstellen vervallen", &format!("{n} voorstel(len) wachtten langer dan {VOORSTEL_DAGEN} dagen"))?;
     }
     Ok(n)
+}
+
+/// Fase C (ronde 3): zoveel dagen vóór het vervallen meldt de dagelijkse briefing dat er voorstellen bijna vervallen.
+pub const SEINTJE_DAGEN: i64 = 5;
+
+/// Hoeveel voorstellen binnen `SEINTJE_DAGEN` dagen vervallen (wachten langer dan `VOORSTEL_DAGEN - SEINTJE_DAGEN`
+/// dagen, maar nog geen `VOORSTEL_DAGEN`). Wat al over de termijn is, telt niet: dat vervalt bij de volgende opruimronde.
+pub fn bijna_vervallen(conn: &Connection) -> Result<i64, String> {
+    let nu = chrono::Utc::now();
+    let terug = |d: i64| (nu - chrono::Duration::days(d)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    conn.query_row(
+        "SELECT COUNT(*) FROM agent_memories WHERE approved = 0 AND created_at >= ?1 AND created_at < ?2",
+        params![terug(VOORSTEL_DAGEN), terug(VOORSTEL_DAGEN - SEINTJE_DAGEN)],
+        |r| r.get(0),
+    )
+    .map_err(err)
+}
+
+/// De regel voor de briefing en voor ARIA, of `None` als er geen voorstellen bijna vervallen.
+pub fn bijna_vervallen_regel(conn: &Connection) -> Result<Option<String>, String> {
+    let n = bijna_vervallen(conn)?;
+    Ok((n > 0).then(|| {
+        let wat = if n == 1 { "1 geheugenvoorstel vervalt".to_string() } else { format!("{n} geheugenvoorstellen vervallen") };
+        format!("{wat} binnen {SEINTJE_DAGEN} dagen; zeg 'loop de geheugenvoorstellen door'")
+    }))
+}
+
+/// Hoeveel goedgekeurde herinneringen verlopen zijn (einddatum voorbij, lokale dag): die worden niet meer gebruikt.
+pub fn aantal_verlopen(conn: &Connection) -> Result<i64, String> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM agent_memories WHERE approved = 1 AND geldig_tot IS NOT NULL AND geldig_tot < ?1",
+        [crate::db::today()],
+        |r| r.get(0),
+    )
+    .map_err(err)
+}
+
+/// Wat ARNET in een "onthoud …"-zin over een einddatum leest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Einddatum {
+    /// Er staat geen "tot <datum>" in.
+    Geen,
+    /// Eén duidelijke datum: geldig tot en met die dag.
+    Datum(chrono::NaiveDate),
+    /// Er staat iets als "tot vrijdag", "tot volgende maand", twee verschillende data of een datum in het verleden: ARNET
+    /// zet dan geen einddatum en zegt dat eerlijk.
+    Twijfel,
+}
+
+const MAANDEN: [(&str, u32); 30] = [
+    ("januari", 1), ("january", 1), ("jan", 1), ("februari", 2), ("february", 2), ("feb", 2), ("maart", 3), ("march", 3),
+    ("mrt", 3), ("mar", 3), ("april", 4), ("apr", 4), ("mei", 5), ("may", 5), ("juni", 6), ("june", 6), ("jun", 6),
+    ("juli", 7), ("july", 7), ("jul", 7), ("augustus", 8), ("august", 8), ("aug", 8), ("september", 9), ("sept", 9),
+    ("sep", 9), ("oktober", 10), ("october", 10), ("okt", 10), ("oct", 10),
+];
+const MAANDEN_2: [(&str, u32); 4] = [("november", 11), ("nov", 11), ("december", 12), ("dec", 12)];
+
+fn maand(w: &str) -> Option<u32> {
+    MAANDEN.iter().chain(MAANDEN_2.iter()).find(|(n, _)| *n == w).map(|(_, m)| *m)
+}
+
+/// Woorden na "tot" die op een datum wijzen die ARNET (nog) niet zeker leest.
+const DATUMACHTIG: [&str; 22] = [
+    "morgen", "overmorgen", "volgende", "komende", "eind", "einde", "begin", "half", "medio", "maandag", "dinsdag", "woensdag",
+    "donderdag", "vrijdag", "zaterdag", "zondag", "tomorrow", "next", "end", "friday", "monday", "weekend",
+];
+
+/// Woorden na "N-M" of "N/M" (zonder jaar) die zeggen dat het om een aantal of een deel gaat, niet om een datum.
+const EENHEDEN: [&str; 30] = [
+    "dag", "dagen", "werkdag", "werkdagen", "week", "weken", "maand", "maanden", "jaar", "jaren", "uur", "uren", "minuten", "%",
+    "procent", "stuks", "stuk", "euro", "€", "keer", "van", "days", "weeks", "months", "hours", "percent", "pieces", "times", "of",
+    "items",
+];
+
+fn laatste_dag(jaar: i32, m: u32) -> Option<chrono::NaiveDate> {
+    let (j, v) = if m == 12 { (jaar + 1, 1) } else { (jaar, m + 1) };
+    chrono::NaiveDate::from_ymd_opt(j, v, 1)?.pred_opt()
+}
+
+fn jaartal(w: Option<&&str>) -> Option<i32> {
+    w.filter(|w| w.len() == 4 && w.chars().all(|c| c.is_ascii_digit())).and_then(|w| w.parse().ok())
+}
+
+fn dagnummer(w: &str) -> Option<u32> {
+    let d = w.trim_end_matches("ste").trim_end_matches("st").trim_end_matches("nd").trim_end_matches("rd").trim_end_matches("th").trim_end_matches('e');
+    d.parse::<u32>().ok().filter(|d| (1..=31).contains(d))
+}
+
+/// Zonder jaartal: dit jaar, of volgend jaar als de dag dit jaar al voorbij is. Met jaartal in het verleden: twijfel.
+fn maak_datum(jaar: Option<i32>, m: u32, d: u32, vandaag: chrono::NaiveDate) -> Einddatum {
+    use chrono::Datelike;
+    match jaar {
+        Some(j) => match chrono::NaiveDate::from_ymd_opt(j, m, d) {
+            Some(x) if x >= vandaag => Einddatum::Datum(x),
+            _ => Einddatum::Twijfel,
+        },
+        None => match chrono::NaiveDate::from_ymd_opt(vandaag.year(), m, d) {
+            Some(x) if x >= vandaag => Einddatum::Datum(x),
+            Some(_) => chrono::NaiveDate::from_ymd_opt(vandaag.year() + 1, m, d).map_or(Einddatum::Twijfel, Einddatum::Datum),
+            None => Einddatum::Twijfel,
+        },
+    }
+}
+
+/// Lees de datum vanaf woord `i` (na "tot"/"until"). `None` = hier staat geen datum (bijv. "tot 17 uur").
+fn lees_datum(w: &[&str], mut i: usize, vandaag: chrono::NaiveDate) -> Option<Einddatum> {
+    use chrono::Datelike;
+    if w.get(i) == Some(&"en") && w.get(i + 1) == Some(&"met") {
+        i += 2;
+    }
+    while matches!(w.get(i), Some(&"the") | Some(&"de") | Some(&"het")) {
+        i += 1;
+    }
+    let eerste = *w.get(i)?;
+    // "eind december", "einde van de maand", "end of this year".
+    if ["eind", "einde", "end"].contains(&eerste) {
+        let mut j = i + 1;
+        while matches!(w.get(j), Some(&"van") | Some(&"of") | Some(&"de") | Some(&"het") | Some(&"the") | Some(&"deze") | Some(&"dit") | Some(&"this")) {
+            j += 1;
+        }
+        return Some(match w.get(j).copied() {
+            Some(x) if maand(x).is_some() => {
+                let m = maand(x).unwrap_or(12);
+                match jaartal(w.get(j + 1)) {
+                    Some(jr) => laatste_dag(jr, m).filter(|d| *d >= vandaag).map_or(Einddatum::Twijfel, Einddatum::Datum),
+                    None => {
+                        let dit = laatste_dag(vandaag.year(), m);
+                        match dit {
+                            Some(d) if d >= vandaag => Einddatum::Datum(d),
+                            _ => laatste_dag(vandaag.year() + 1, m).map_or(Einddatum::Twijfel, Einddatum::Datum),
+                        }
+                    }
+                }
+            }
+            Some("maand") | Some("month") => laatste_dag(vandaag.year(), vandaag.month()).map_or(Einddatum::Twijfel, Einddatum::Datum),
+            Some("jaar") | Some("year") => laatste_dag(vandaag.year(), 12).map_or(Einddatum::Twijfel, Einddatum::Datum),
+            _ => Einddatum::Twijfel,
+        });
+    }
+    // "31 december (2026)".
+    if let (Some(d), Some(m)) = (dagnummer(eerste), w.get(i + 1).and_then(|x| maand(x))) {
+        return Some(maak_datum(jaartal(w.get(i + 2)), m, d, vandaag));
+    }
+    // "December 31 (2026)".
+    if let Some(m) = maand(eerste) {
+        return Some(match w.get(i + 1).and_then(|x| dagnummer(x)) {
+            Some(d) => maak_datum(jaartal(w.get(i + 2)), m, d, vandaag),
+            // Alleen een maand ("tot december"): bedoelt de gebruiker het begin of het eind? Niet gokken.
+            None => Einddatum::Twijfel,
+        });
+    }
+    // Een bedrag of percentage ("tot €10", "korting tot 10-20%") is nooit een datum.
+    if eerste.contains(['%', '€', '$']) {
+        return None;
+    }
+    // Cijfers: 2026-12-31, 31-12-2026, 31/12/2026, 31-12, 31/12.
+    if eerste.contains(['-', '/']) {
+        let delen: Vec<&str> = eerste.split(['-', '/']).collect();
+        let n: Vec<Option<u32>> = delen.iter().map(|x| x.parse().ok()).collect();
+        return Some(match (delen.len(), n.as_slice()) {
+            (3, [Some(j), Some(m), Some(d)]) if delen[0].len() == 4 => maak_datum(Some(*j as i32), *m, *d, vandaag),
+            (3, [Some(d), Some(m), Some(j)]) if delen[2].len() == 4 => maak_datum(Some(*j as i32), *m, *d, vandaag),
+            // Review B553: "tot 2-3 dagen", "tot 1/2 van de voorraad", "tot 10-20 %": een aantal of een deel, geen datum.
+            (2, _) if w.get(i + 1).is_some_and(|x| EENHEDEN.contains(x)) => return None,
+            (2, [Some(d), Some(m)]) => maak_datum(None, *m, *d, vandaag),
+            _ => Einddatum::Twijfel,
+        });
+    }
+    DATUMACHTIG.contains(&eerste).then_some(Einddatum::Twijfel)
+}
+
+/// Fase C (ronde 3): een einddatum in een "onthoud …"-zin ("onthoud tot 31 december dat de actie loopt", "onthoud dat de
+/// actie loopt tot eind december"). Eenvoudig en eerlijk: alleen "tot"/"tot en met"/"until" gevolgd door een dag met maand,
+/// "eind <maand>", "eind deze maand", "eind dit jaar" of een datum in cijfers. Bij twijfel (een weekdag, "volgende
+/// maand", alleen een maand, twee verschillende data, een datum in het verleden) zet ARNET geen einddatum.
+pub fn lees_einddatum(text: &str, vandaag: chrono::NaiveDate) -> Einddatum {
+    let lower = text.to_lowercase();
+    let woorden: Vec<&str> = lower
+        .split_whitespace()
+        // '%', '€' en '$' blijven staan: "10-20%" is een percentage, geen datum.
+        .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric() && !"-/%€$".contains(c)).trim_matches(['-', '/']))
+        .filter(|w| !w.is_empty())
+        .collect();
+    let mut gevonden: Option<chrono::NaiveDate> = None;
+    for (i, w) in woorden.iter().enumerate() {
+        if !["tot", "until", "till", "t/m"].contains(w) {
+            continue;
+        }
+        match lees_datum(&woorden, i + 1, vandaag) {
+            None => {}
+            Some(Einddatum::Datum(d)) => match gevonden {
+                Some(g) if g != d => return Einddatum::Twijfel,
+                _ => gevonden = Some(d),
+            },
+            Some(_) => return Einddatum::Twijfel,
+        }
+    }
+    gevonden.map_or(Einddatum::Geen, Einddatum::Datum)
 }
 
 /// Alle voorstellen die op de gebruiker wachten, oudste eerst.
@@ -395,13 +632,17 @@ pub fn list(conn: &Connection, agent_id: Option<&str>) -> Result<Vec<Memory>, St
 pub fn update(conn: &Connection, paths: &Paths, id: i64, n: &NewMemory) -> Result<Memory, String> {
     validate(n)?;
     let old = get(conn, id)?;
+    check_einddatum(n.geldig_tot.as_deref(), old.geldig_tot.as_deref())?;
     conn.execute(
-        "UPDATE agent_memories SET kind = ?1, project = ?2, title = ?3, content = ?4, source = ?5, updated_at = ?6, checked_at = ?8 WHERE id = ?7",
-        params![n.kind, n.project.trim(), n.title.trim(), n.content.trim(), if n.source.trim().is_empty() { old.source.clone() } else { n.source.trim().to_string() }, now(), id, n.checked_at],
+        "UPDATE agent_memories SET kind = ?1, project = ?2, title = ?3, content = ?4, source = ?5, updated_at = ?6, checked_at = ?8, geldig_tot = ?9 WHERE id = ?7",
+        params![n.kind, n.project.trim(), n.title.trim(), n.content.trim(), if n.source.trim().is_empty() { old.source.clone() } else { n.source.trim().to_string() }, now(), id, n.checked_at, n.geldig_tot],
     )
     .map_err(err)?;
     let m = get(conn, id)?;
-    append_log(paths, "gebruiker", "Kennis gewijzigd", &format!("{}: {}", who(conn, &m), m.title))?;
+    // Een verlopen herinnering die weer een geldige einddatum (of geen) krijgt, is verlengd: apart in het logboek.
+    let wat = if old.verlopen && !m.verlopen { "Herinnering verlengd" } else { "Kennis gewijzigd" };
+    let tot = m.geldig_tot.as_deref().map(|d| format!(" (geldig tot {d})")).unwrap_or_default();
+    append_log(paths, "gebruiker", wat, &format!("{}: {}{tot}", who(conn, &m), m.title))?;
     Ok(m)
 }
 
@@ -510,7 +751,8 @@ pub fn search(conn: &Connection, agent_id: &str, query: &str, limit: usize) -> R
     }
     let mut scored: Vec<(usize, Memory)> = pool
         .into_iter()
-        .filter(|m| m.approved)
+        // Na de einddatum niet meer gebruiken (fase C): wel zichtbaar in Geheugen, niet in de context.
+        .filter(|m| m.approved && !m.verlopen)
         .map(|m| {
             let text = words(&format!("{} {} {} {}", m.title, m.content, m.project, m.kind));
             let score = q.iter().filter(|w| text.contains(w)).count() + if m.kind == "voorkeur" { 1 } else { 0 };
@@ -561,7 +803,7 @@ pub fn propose_startset(conn: &Connection, paths: &Paths) -> Result<(usize, usiz
             continue;
         }
         let content = format!("{}\n\nOver deze samenvatting: {} Gelezen op {}.", r.content, r.gelezen, set.gelezen_op);
-        match propose(conn, paths, &NewMemory { agent_id: None, kind: "feit".into(), project: String::new(), title: r.title.clone(), content, source: r.source.clone(), checked_at: Some(set.gelezen_op.clone()) }, "startset") {
+        match propose(conn, paths, &NewMemory { agent_id: None, kind: "feit".into(), project: String::new(), title: r.title.clone(), content, source: r.source.clone(), checked_at: Some(set.gelezen_op.clone()), geldig_tot: None }, "startset") {
             Ok(_) => added += 1,
             // B394: staat (bijna) hetzelfde er al, dan is dat geen fout maar overgeslagen.
             Err(e) if e.starts_with("Dit staat al in het geheugen") => skipped += 1,
@@ -954,6 +1196,7 @@ pub fn save_connector_preference(
         content: clean_content.into(),
         source: if by == "gebruiker" { format!("voorkeur voor {project}") } else { by.into() },
         checked_at: None,
+        geldig_tot: None,
     };
     validate(&nm)?;
     let existing: Option<(i64, bool)> = conn
@@ -966,13 +1209,17 @@ pub fn save_connector_preference(
         .map_err(err)?;
     if let Some((id, was_approved)) = existing {
         let next_approved = was_approved || approved;
+        // Review B553: was deze voorkeur verlopen, dan zegt de gebruiker hem nu opnieuw. "Bijgewerkt" terwijl hij niet meer
+        // gebruikt wordt, zou niet kloppen: de verlopen einddatum gaat eraf (verlengd zonder einddatum), en dat staat in het logboek.
+        let was_verlopen = get(conn, id)?.verlopen;
         conn.execute(
-            "UPDATE agent_memories SET content = ?1, approved = ?2, updated_at = ?3 WHERE id = ?4",
-            params![clean_content, next_approved, now(), id],
+            "UPDATE agent_memories SET content = ?1, approved = ?2, updated_at = ?3, geldig_tot = CASE WHEN ?5 THEN NULL ELSE geldig_tot END WHERE id = ?4",
+            params![clean_content, next_approved, now(), id, was_verlopen],
         )
         .map_err(err)?;
         let m = get(conn, id)?;
-        append_log(paths, by, "Koppelingsvoorkeur bijgewerkt", &format!("{project}: {}", m.title))?;
+        let extra = if was_verlopen { " (was verlopen; einddatum verwijderd, geldt weer)" } else { "" };
+        append_log(paths, by, "Koppelingsvoorkeur bijgewerkt", &format!("{project}: {}{extra}", m.title))?;
         return Ok(m);
     }
     insert(conn, paths, &nm, approved, by)
@@ -997,7 +1244,7 @@ fn connector_mentioned(project: &str, lower_query: &str) -> bool {
 
 /// B341: relevante goedgekeurde voorkeuren per koppeling als tekst voor ARIA en agents.
 pub fn connector_preferences_context(conn: &Connection, query: &str) -> Result<String, String> {
-    let all: Vec<Memory> = list_connector_preferences(conn, None)?.into_iter().filter(|m| m.approved).collect();
+    let all: Vec<Memory> = list_connector_preferences(conn, None)?.into_iter().filter(|m| m.approved && !m.verlopen).collect();
     if all.is_empty() {
         return Ok(String::new());
     }
@@ -1031,7 +1278,7 @@ pub fn context(conn: &Connection, agent_id: &str, query: &str) -> Result<String,
             (false, false) => format!("{base}\n\n{prefs}"),
         });
     }
-    let pool: Vec<Memory> = list(conn, Some(agent_id))?.into_iter().filter(|m| m.approved).collect();
+    let pool: Vec<Memory> = list(conn, Some(agent_id))?.into_iter().filter(|m| m.approved && !m.verlopen).collect();
     let lines: Vec<String> = found
         .iter()
         .map(|m| {
@@ -1068,11 +1315,171 @@ mod tests {
     }
 
     fn mem(agent: Option<&str>, kind: &str, title: &str, content: &str) -> NewMemory {
-        NewMemory { agent_id: agent.map(str::to_string), kind: kind.into(), project: if kind == "project" { "Winkel".into() } else { String::new() }, title: title.into(), content: content.into(), source: String::new(), checked_at: None }
+        NewMemory { agent_id: agent.map(str::to_string), kind: kind.into(), project: if kind == "project" { "Winkel".into() } else { String::new() }, title: title.into(), content: content.into(), source: String::new(), checked_at: None, geldig_tot: None }
     }
 
     fn regel(title: &str, content: &str, source: &str, day: &str) -> NewMemory {
-        NewMemory { agent_id: None, kind: "feit".into(), project: String::new(), title: title.into(), content: content.into(), source: source.into(), checked_at: Some(day.into()) }
+        NewMemory { agent_id: None, kind: "feit".into(), project: String::new(), title: title.into(), content: content.into(), source: source.into(), checked_at: Some(day.into()), geldig_tot: None }
+    }
+
+    fn dag(s: &str) -> chrono::NaiveDate {
+        chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+    }
+
+    /// Fase C (ronde 3): een einddatum wordt bewaard; na die (lokale) dag gaat de herinnering niet meer mee in de context
+    /// van ARIA en de agents, maar staat ze nog in Geheugen als verlopen. Verlengen maakt haar weer bruikbaar.
+    #[test]
+    fn einddatum_bewaard_verlopen_niet_in_context_en_verlengen_werkt() {
+        let (_d, p, conn) = setup();
+        let vandaag = chrono::Local::now().date_naive();
+        let morgen = (vandaag + chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
+        let gisteren = (vandaag - chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
+        let mut n = mem(Some("klantenservice"), "feit", "Kerstactie", "De kerstactie geeft gratis verzending");
+        n.geldig_tot = Some(morgen.clone());
+        let m = add(&conn, &p, &n).unwrap();
+        assert_eq!((m.geldig_tot.as_deref(), m.verlopen), (Some(morgen.as_str()), false), "einddatum opgeslagen");
+        assert!(context(&conn, "klantenservice", "kerstactie verzending").unwrap().contains("gratis verzending"));
+        // Een nieuwe einddatum in het verleden wordt geweigerd.
+        let e = add(&conn, &p, &NewMemory { geldig_tot: Some(gisteren.clone()), ..mem(None, "feit", "Oud", "Oude actie") }).unwrap_err();
+        assert!(e.contains("verleden"), "{e}");
+        assert!(add(&conn, &p, &NewMemory { geldig_tot: Some("31-12-2026".into()), ..mem(None, "feit", "Fout", "Foute datum") }).is_err());
+        // De dag gaat voorbij (zoals na middernacht): verlopen, niet meer in de context, wel in de lijst.
+        conn.execute("UPDATE agent_memories SET geldig_tot = ?1 WHERE id = ?2", params![gisteren, m.id]).unwrap();
+        let m = get(&conn, m.id).unwrap();
+        assert!(m.verlopen && m.approved);
+        assert!(!context(&conn, "klantenservice", "kerstactie verzending").unwrap().contains("gratis verzending"), "verlopen = niet in de context");
+        assert!(search(&conn, "klantenservice", "kerstactie verzending", 5).unwrap().is_empty());
+        assert!(list(&conn, Some("klantenservice")).unwrap().iter().any(|x| x.id == m.id && x.verlopen), "wel zichtbaar in Geheugen");
+        // Ook ARNET Brain (één brein) gebruikt haar niet meer.
+        assert!(!crate::brain_core::geheugen(&conn, "klantenservice", "kerstactie verzending").unwrap().contains("gratis verzending"));
+        // Alleen de tekst wijzigen mag met de oude, verlopen datum (blijft verlopen).
+        let tekst = NewMemory { geldig_tot: Some(gisteren.clone()), ..mem(Some("klantenservice"), "feit", "Kerstactie", "De kerstactie geeft gratis verzending in NL") };
+        assert!(update(&conn, &p, m.id, &tekst).unwrap().verlopen);
+        // Verlengen: een nieuwe datum vanaf vandaag.
+        let verlengd = update(&conn, &p, m.id, &NewMemory { geldig_tot: Some(vandaag.format("%Y-%m-%d").to_string()), ..tekst.clone() }).unwrap();
+        assert!(!verlengd.verlopen, "de einddatum zelf telt nog mee");
+        assert!(context(&conn, "klantenservice", "kerstactie verzending").unwrap().contains("gratis verzending"));
+        assert!(read_log(&p, 1).unwrap()[0].action == "Herinnering verlengd");
+        // Einddatum weghalen kan ook.
+        assert_eq!(update(&conn, &p, m.id, &NewMemory { geldig_tot: None, ..tekst }).unwrap().geldig_tot, None);
+    }
+
+    #[test]
+    fn is_verlopen_telt_de_einddatum_zelf_nog_mee() {
+        let v = dag("2026-12-16");
+        assert!(!is_verlopen(None, v));
+        assert!(!is_verlopen(Some("2026-12-16"), v));
+        assert!(is_verlopen(Some("2026-12-15"), v));
+        assert!(is_verlopen(Some("onzin"), v), "onleesbaar = niet gebruiken");
+    }
+
+    /// "onthoud tot …" en "… tot eind december": eenvoudige herkenning; bij twijfel geen einddatum.
+    #[test]
+    fn einddatum_uit_onthoud_zin() {
+        let v = dag("2026-12-16");
+        let d = |s: &str| Einddatum::Datum(dag(s));
+        assert_eq!(lees_einddatum("onthoud tot 31 december dat de actie loopt", v), d("2026-12-31"));
+        assert_eq!(lees_einddatum("onthoud dat de actie loopt tot eind december", v), d("2026-12-31"));
+        assert_eq!(lees_einddatum("Onthoud dat de actie loopt tot en met 5 januari.", v), d("2027-01-05"), "al voorbij dit jaar = volgend jaar");
+        assert_eq!(lees_einddatum("onthoud dat de korting geldt tot 15-01-2027", v), d("2027-01-15"));
+        assert_eq!(lees_einddatum("onthoud dat de korting geldt tot 2027-02-28", v), d("2027-02-28"));
+        assert_eq!(lees_einddatum("onthoud dat het magazijn dicht is tot 3/1", v), d("2027-01-03"));
+        assert_eq!(lees_einddatum("onthoud dat de actie loopt tot eind van het jaar", v), d("2026-12-31"));
+        assert_eq!(lees_einddatum("onthoud dat de actie loopt tot het einde van deze maand", v), d("2026-12-31"));
+        assert_eq!(lees_einddatum("remember that the sale runs until December 31", v), d("2026-12-31"));
+        assert_eq!(lees_einddatum("remember that the sale runs until the end of January 2027", v), d("2027-01-31"));
+        assert_eq!(lees_einddatum("onthoud tot 31 dec. dat de actie loopt", v), d("2026-12-31"));
+        // Geen datum: gewone zinnen met "tot".
+        assert_eq!(lees_einddatum("onthoud dat de winkel open is van 9 tot 17 uur", v), Einddatum::Geen);
+        assert_eq!(lees_einddatum("onthoud dat ik altijd in euro's reken", v), Einddatum::Geen);
+        assert_eq!(lees_einddatum("onthoud dat we tot nu toe niets via Etsy verkopen", v), Einddatum::Geen);
+        // Twijfel: niet zeker welke dag, of een datum in het verleden of twee data.
+        for t in [
+            "onthoud tot vrijdag dat de actie loopt",
+            "onthoud dat de actie loopt tot volgende maand",
+            "onthoud dat de actie loopt tot december",
+            "onthoud dat de actie loopt tot morgen",
+            "onthoud dat de actie liep tot 31 december 2025",
+            "onthoud dat de actie loopt tot 31 februari",
+            "onthoud dat actie A loopt tot 20 december en actie B tot 31 december",
+            "onthoud dat de actie loopt tot eind",
+        ] {
+            assert_eq!(lees_einddatum(t, v), Einddatum::Twijfel, "{t}");
+        }
+    }
+
+    /// Review B553: "N-M" of "N/M" zonder jaar met een eenheid erachter, of een percentage/bedrag, is geen datum.
+    #[test]
+    fn aantallen_delen_en_percentages_zijn_geen_einddatum() {
+        let v = dag("2026-12-16");
+        for t in [
+            "onthoud dat levering duurt tot 2-3 dagen",
+            "onthoud dat levering duurt tot 2-3 werkdagen",
+            "onthoud dat we verkopen tot 1/2 van de voorraad",
+            "onthoud dat de korting loopt tot 10-20%",
+            "onthoud dat de korting loopt tot 10-20 procent",
+            "onthoud dat we kortingen geven tot €10",
+            "onthoud dat de bezorging tot 3-4 weken duurt",
+        ] {
+            assert_eq!(lees_einddatum(t, v), Einddatum::Geen, "{t}");
+        }
+        // Zonder eenheid blijft het een datum.
+        assert_eq!(lees_einddatum("onthoud dat het magazijn dicht is tot 3/1", v), Einddatum::Datum(dag("2027-01-03")));
+        assert_eq!(lees_einddatum("onthoud dat de actie loopt tot 2-3.", v), Einddatum::Datum(dag("2027-03-02")));
+    }
+
+    /// Review B553: de einddatum staat altijd als JJJJ-MM-DD met voorloopnullen in de database (die vergelijkt als tekst).
+    #[test]
+    fn einddatum_zonder_voorloopnullen_wordt_geweigerd() {
+        let (_d, p, conn) = setup();
+        for fout in ["2099-1-5", "2099-01-5", "2099-02-31", "99-01-05"] {
+            let e = add(&conn, &p, &NewMemory { geldig_tot: Some(fout.into()), ..mem(None, "feit", "X", "Iets") }).unwrap_err();
+            assert!(e.contains("JJJJ-MM-DD"), "{fout}: {e}");
+        }
+        assert!(add(&conn, &p, &NewMemory { geldig_tot: Some("2099-01-05".into()), ..mem(None, "feit", "X", "Iets") }).is_ok());
+    }
+
+    /// Review B553: een verlopen koppelingsvoorkeur opnieuw opslaan zegt niet "bijgewerkt" terwijl hij niet meer gebruikt wordt:
+    /// de verlopen einddatum gaat eraf (de voorkeur geldt weer), en dat staat in het logboek.
+    #[test]
+    fn verlopen_koppelingsvoorkeur_opnieuw_opslaan_geldt_weer() {
+        let (_d, p, conn) = setup();
+        let m = save_connector_preference(&conn, &p, "Shopify", "Verzending", "Altijd gratis verzending vanaf €50", true, "gebruiker").unwrap();
+        let gisteren = (chrono::Local::now().date_naive() - chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
+        conn.execute("UPDATE agent_memories SET geldig_tot = ?1 WHERE id = ?2", params![gisteren, m.id]).unwrap();
+        assert!(connector_preferences_context(&conn, "shopify").unwrap().is_empty(), "verlopen = niet gebruikt");
+        let m = save_connector_preference(&conn, &p, "Shopify", "Verzending", "Altijd gratis verzending vanaf €60", true, "gebruiker").unwrap();
+        assert_eq!((m.verlopen, m.geldig_tot.as_deref()), (false, None));
+        assert!(connector_preferences_context(&conn, "shopify").unwrap().contains("vanaf €60"));
+        assert!(read_log(&p, 1).unwrap()[0].detail.contains("was verlopen; einddatum verwijderd"));
+        // Een voorkeur met een einddatum in de toekomst houdt die gewoon.
+        let morgen = (chrono::Local::now().date_naive() + chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
+        conn.execute("UPDATE agent_memories SET geldig_tot = ?1 WHERE id = ?2", params![morgen, m.id]).unwrap();
+        let m = save_connector_preference(&conn, &p, "Shopify", "Verzending", "Altijd gratis verzending vanaf €70", true, "gebruiker").unwrap();
+        assert_eq!(m.geldig_tot.as_deref(), Some(morgen.as_str()));
+        assert!(!read_log(&p, 1).unwrap()[0].detail.contains("was verlopen"));
+    }
+
+    /// Fase C: seintje vóór geheugenvoorstellen vervallen (5 dagen vooraf), niet bij 0 en niet voor goedgekeurde kennis.
+    #[test]
+    fn bijna_vervallen_telt_alleen_voorstellen_in_de_laatste_dagen() {
+        let (_d, p, conn) = setup();
+        assert_eq!(bijna_vervallen_regel(&conn).unwrap(), None);
+        let zet = |id: i64, dagen: i64| {
+            let t = (chrono::Utc::now() - chrono::Duration::days(dagen)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+            conn.execute("UPDATE agent_memories SET created_at = ?1 WHERE id = ?2", params![t, id]).unwrap();
+        };
+        let a = propose(&conn, &p, &mem(None, "voorkeur", "A", "Altijd verzenden op maandag"), "ARIA").unwrap();
+        let b = propose(&conn, &p, &mem(None, "les", "B", "Klanten in Gent willen bezorging thuis"), "ARIA").unwrap();
+        let c = add(&conn, &p, &mem(None, "feit", "C", "De winkel heet Zonnig")).unwrap();
+        zet(a.id, 24);
+        zet(b.id, 20);
+        zet(c.id, 28);
+        assert_eq!(bijna_vervallen(&conn).unwrap(), 0, "24 en 20 dagen: nog niet; goedgekeurde kennis telt nooit");
+        zet(a.id, 26);
+        assert_eq!(bijna_vervallen_regel(&conn).unwrap().as_deref(), Some("1 geheugenvoorstel vervalt binnen 5 dagen; zeg 'loop de geheugenvoorstellen door'"));
+        zet(b.id, 31);
+        assert_eq!(bijna_vervallen(&conn).unwrap(), 1, "al over de termijn telt niet (vervalt bij de volgende opruimronde)");
     }
 
     /// B394: geen dubbele voorstellen, en wat te lang wacht vervalt (goedgekeurde kennis blijft).
@@ -1199,6 +1606,7 @@ mod tests {
             content: format!("Samenvatting voor {title}"),
             source: format!("https://voorbeeld.nl/{}", title.to_lowercase().replace(' ', "-")),
             checked_at: Some(day),
+            geldig_tot: None,
         };
         // Verse goedgekeurde regel → niet verlopen.
         add(&conn, &p, &regel("Verse regel", dagen_terug(10))).unwrap();
@@ -1244,6 +1652,7 @@ mod tests {
                 content: "Actueel".into(),
                 source: "https://voorbeeld.nl/vers".into(),
                 checked_at: Some(dagen_terug(5)),
+                geldig_tot: None,
             },
         )
         .unwrap();
@@ -1260,6 +1669,7 @@ mod tests {
                 content: "Oud".into(),
                 source: "https://www.belastingdienst.nl/btw".into(),
                 checked_at: Some(dagen_terug(RULE_STALE_DAYS + 20)),
+                geldig_tot: None,
             },
         )
         .unwrap();

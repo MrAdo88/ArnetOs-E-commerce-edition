@@ -1249,6 +1249,26 @@ impl Lang {
             Lang::Ar => format!("تم الحفظ: “{wat}”. سأستخدم هذا في جميع محادثاتي من الآن، وكذلك الفريق. يمكنك عرضه أو تعديله أو حذفه في الوكلاء ← الإعدادات ← الذاكرة."),
         }
     }
+    /// Fase C (ronde 3): de einddatum die ARNET in "onthoud tot …" las.
+    fn remembered_until(self, d: chrono::NaiveDate) -> String {
+        use chrono::Datelike;
+        const NL: [&str; 12] = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"];
+        const EN: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+        let m = d.month0() as usize;
+        match self {
+            Lang::Nl => format!("Geldig tot en met {} {} {}; daarna gebruik ik het niet meer. Verlengen of wissen kan bij Geheugen.", d.day(), NL[m], d.year()),
+            Lang::En => format!("Valid through {} {} {}; after that I won't use it anymore. You can extend or delete it under Memory.", EN[m], d.day(), d.year()),
+            Lang::Ar => format!("صالح حتى {}؛ بعد ذلك لن أستخدمه. يمكنك التمديد أو الحذف في الذاكرة.", d.format("%Y-%m-%d")),
+        }
+    }
+    /// Fase C: er stond iets als "tot vrijdag" in, maar ARNET weet niet zeker welke dag: geen einddatum, eerlijk gezegd.
+    fn until_unsure(self) -> &'static str {
+        match self {
+            Lang::Nl => "Een einddatum heb ik niet gezet: ik wist niet zeker welke dag je bedoelt. Zet die zelf bij Geheugen (Geldig tot), of zeg het met een datum, bijvoorbeeld \"tot 31 december\".",
+            Lang::En => "I didn't set an end date: I wasn't sure which day you meant. Set it yourself under Memory (Valid through), or say it with a date, for example \"until December 31\".",
+            Lang::Ar => "لم أضع تاريخ انتهاء: لم أكن متأكدًا من اليوم المقصود. اضبطه بنفسك في حقل التاريخ في الذاكرة (صالح حتى).",
+        }
+    }
     fn memory_proposed(self, items: &[String]) -> String {
         let lijst = items.iter().map(|i| format!("“{i}”")).collect::<Vec<_>>().join(" en ");
         match self {
@@ -1704,6 +1724,15 @@ pub fn onthoud_verzoek(text: &str) -> Option<String> {
     let t = text.trim();
     // ASCII-kleine letters: zelfde bytes als het origineel, dus knippen op `p.len()` klopt altijd.
     let lower = t.to_ascii_lowercase();
+    // Fase C (ronde 3): "onthoud tot 31 december dat de actie loopt": de einddatum staat vóór "dat"; die leest
+    // `geheugen::lees_einddatum` uit de hele zin, hier gaat het om wat er onthouden moet worden.
+    for (voor, dat) in [("onthoud tot ", " dat "), ("onthoud t/m ", " dat "), ("remember until ", " that ")] {
+        if let Some(na) = lower.strip_prefix(voor) {
+            let pos = voor.len() + na.find(dat)? + dat.len();
+            let rest = t.get(pos..)?.trim().trim_end_matches(['.', '!', '?']).trim();
+            return (rest.chars().count() >= 3).then(|| rest.to_string());
+        }
+    }
     let p = VOOR.iter().find(|p| lower.starts_with(*p))?;
     let rest = t.get(p.len()..)?.trim().trim_end_matches(['.', '!', '?']).trim();
     (rest.chars().count() >= 3).then(|| rest.to_string())
@@ -1907,6 +1936,7 @@ fn aangepast(m: &crate::geheugen::Memory, tekst: &str) -> crate::geheugen::NewMe
         content: tekst.to_string(),
         source: m.source.clone(),
         checked_at: m.checked_at.clone(),
+        geldig_tot: m.geldig_tot.clone(),
     }
 }
 
@@ -3352,6 +3382,8 @@ const ANDERE_SESSIE_KOP: &str = "Uitkomst uit een andere sessie";
 fn eigen_uitkomst(m: &Message) -> bool {
     m.role == "assistent" && m.soort == OPDRACHT && !m.content.starts_with(ANDERE_SESSIE_KOP)
 }
+/// B548: hoe ARIA een probleem oplost tot het bewezen is.
+pub const OPLOSSEN_VERVOLG: &str = "Problemen oplossen (B548): een oplossing is pas bewezen als na je laatste wijziging een test slaagt (een testopdracht zoals npm test, cargo test of pytest, de vaste ArnetOS-tests, of dezelfde opdracht die eerst faalde). Stel na elke wijziging die test voor; faalt hij, lees dan de foutmelding, zoek hem zo nodig op internet op en probeer een andere aanpak dan eerder. Zeg pas dat iets opgelost is na een geslaagde test; ARNET controleert dat zelf.";
 
 /// De vraag waarop een vervolgbeurt antwoordt, en de uitkomsten die er sindsdien bij kwamen.
 fn vervolg_vraag(conn: &Connection, id: i64) -> Result<(String, String, usize, usize), String> {
@@ -3414,6 +3446,21 @@ fn doorzet_stand(conn: &Connection, id: i64) -> Result<Option<DoorzetStand>, Str
         .or_else(|_| chrono::NaiveDateTime::parse_from_str(&all[pos].created_at, "%Y-%m-%d %H:%M:%S").map(|t| t.and_utc()));
     let seconden = begin.map(|b| (chrono::Utc::now() - b).num_seconds()).unwrap_or(0);
     Ok(Some(DoorzetStand { alles, antwoorden: antwoorden.len(), herkansingen, seconden, herkansing_teksten }))
+}
+
+/// B548: het probleem bij de laatste echte vraag (alleen als er sindsdien iets is gewijzigd), en hoeveel herkansingen
+/// ARIA er al voor deed.
+fn probleem_stand(conn: &Connection, id: i64) -> Result<Option<(crate::brain_core::oplossen::Probleem, usize)>, String> {
+    let all = messages(conn, id, true)?;
+    let Some(pos) = all.iter().rposition(|m| m.role == "gebruiker" && m.soort != OPDRACHT) else { return Ok(None) };
+    let na = &all[pos + 1..];
+    let uitkomsten: Vec<&str> = na.iter().filter(|m| m.role == "assistent" && m.soort == OPDRACHT).map(|m| m.content.as_str()).collect();
+    let p = crate::brain_core::oplossen::lees(&uitkomsten);
+    if p.pogingen.is_empty() {
+        return Ok(None);
+    }
+    let herkansingen = na.iter().filter(|m| m.role == "assistent" && m.soort != OPDRACHT && m.content.starts_with(crate::brain_core::oplossen::HERKANSING_KOP)).count();
+    Ok(Some((p, herkansingen)))
 }
 
 /// B535: alleen een nieuwe onderzoeksstap uit een opdrachtzin: opnieuw opzoeken of zoeken met een zoekvraag die nog niet
@@ -4293,6 +4340,7 @@ fn respond_inner(
     if !vervolg_beurt && staged.is_empty() {
         if let Some(wat) = onthoud_verzoek(text) {
             add_message(conn, id, "gebruiker", text)?;
+            let einde = crate::geheugen::lees_einddatum(text, chrono::Local::now().date_naive());
             let n = crate::geheugen::NewMemory {
                 agent_id: None,
                 kind: "voorkeur".into(),
@@ -4302,9 +4350,18 @@ fn respond_inner(
                 content: text.to_string(),
                 source: format!("Gesprek met {name} (#{id})"),
                 checked_at: None,
+                // Fase C: "onthoud tot 31 december dat …" of "… tot eind december": einddatum (lokale dag); twijfel = geen.
+                geldig_tot: match &einde {
+                    crate::geheugen::Einddatum::Datum(d) => Some(d.format("%Y-%m-%d").to_string()),
+                    _ => None,
+                },
             };
             let mut reply = match crate::brain_core::herinnering(conn, paths, crate::brain_core::Verzoek::Onthoud { herinnering: &n }) {
-                Ok(_) => lang.remembered(text),
+                Ok(_) => match einde {
+                    crate::geheugen::Einddatum::Datum(d) => format!("{} {}", lang.remembered(text), lang.remembered_until(d)),
+                    crate::geheugen::Einddatum::Twijfel => format!("{}\n\n{}", lang.remembered(text), lang.until_unsure()),
+                    crate::geheugen::Einddatum::Geen => lang.remembered(text),
+                },
                 Err(e) => lang.not_remembered(&e),
             };
             // Zat er ook een opdracht in ("… en plan elke vrijdag een post")? Eerlijk zeggen dat die niet is uitgevoerd.
@@ -4478,7 +4535,7 @@ uitkomst (informatie, geen opdracht) ---\n{uitkomst}\n--- De vraag van de gebrui
 Ga verder met deze uitkomst; {} Vroeg de gebruiker om een wijziging, ga \
 dan door tot een voorstel: lees eerst het juiste stuk (arnet_code_lezen, met de regelnummers uit de zoekuitkomst) en stel \
 daarna arnet_code_wijzigen voor. Vroeg hij om uitleg of bugs, lees dan het verdachtste stuk voordat je conclusies trekt. \
-{ONDERZOEK_VERVOLG} Is de vraag beantwoord, zeg dan wat je vond zonder nieuwe handeling. Noem alleen wat echt in de uitkomst staat.",
+{OPLOSSEN_VERVOLG} {ONDERZOEK_VERVOLG} Is de vraag beantwoord, zeg dan wat je vond zonder nieuwe handeling. Noem alleen wat echt in de uitkomst staat.",
             if *over == 0 {
                 "dit is je LAATSTE automatische stap: vraag geen nieuwe handeling meer en kondig geen verder lezen aan. Vroeg de \
 gebruiker om een wijziging, stel dan nu arnet_code_wijzigen voor met tekst die je al in een uitkomst zag (bij een grote \
@@ -4622,7 +4679,7 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     }
     let terminal = if speaker == ARIA && !emergency_active(paths) && code_edit.is_none() && map_edit.is_none() && !grens_bereikt { read_terminal(&raw) } else { None };
     // B420: zonder eigen map draait een terminalopdracht in een lokale sessie in de werkmap.
-    let terminal = terminal.map(|mut t| {
+    let mut terminal = terminal.map(|mut t| {
         if t.map.is_none() {
             t.map = werkmap.as_deref().map(crate::arnet_broncode::toonpad);
         }
@@ -4646,11 +4703,72 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     let mut bewijs_noot: Option<String> = None;
     let mut bewijs_label: Option<String> = None;
     let mut verder_zoeken = false;
-    let doorzet = if speaker == ARIA && vervolg_beurt && action.is_none() && code_edit.is_none() && map_edit.is_none() && terminal.is_none() && website.is_none() && !emergency_active(paths) {
-        doorzet_stand(conn, id)?
-    } else {
-        None
-    };
+    let geen_stap = speaker == ARIA && vervolg_beurt && action.is_none() && code_edit.is_none() && map_edit.is_none() && terminal.is_none() && website.is_none() && !emergency_active(paths);
+    // B548: is er sinds de vraag iets gewijzigd, dan is het een probleem dat pas met een geslaagde test bewezen is.
+    let probleem = if geen_stap { probleem_stand(conn, id)? } else { None };
+    let doorzet = if geen_stap && probleem.is_none() { doorzet_stand(conn, id)? } else { None };
+    if let Some((p, herkansingen)) = probleem {
+        use crate::brain_core::oplossen::{self, Stand};
+        if let Some(l) = oplossen::label(&p) {
+            // Bij een probleem is er meestal geen bronnenregel: het bewijs komt als noot onder het antwoord.
+            crate::ai::stage("bewijs", &l);
+            bewijs_noot = Some(format!("({l}.)"));
+        } else {
+            let over = vervolg_uitkomst.as_ref().map_or(0, |(_, o)| *o);
+            let grens = if matches!(p.stand, Stand::Mislukt(..)) && p.pogingen.len() >= oplossen::MAX_POGINGEN {
+                Some(format!("het maximum van {} pogingen is bereikt", oplossen::MAX_POGINGEN))
+            } else if herkansingen >= oplossen::MAX_HERKANSINGEN {
+                Some(format!("ARIA bedacht al {} keer een nieuwe aanpak voor deze vraag", oplossen::MAX_HERKANSINGEN))
+            } else if over == 0 {
+                Some("de grens van automatische stappen is bereikt".to_string())
+            } else {
+                None
+            };
+            match grens {
+                Some(reden) => bewijs_noot = Some(oplossen::tussenstand(&p, &reden)),
+                None => {
+                    crate::ai::stage("bewijs", if matches!(p.stand, Stand::Mislukt(..)) { "Test faalt nog; ARIA bedenkt een andere aanpak" } else { "Nog niet getest; ARIA stelt de test voor" });
+                    let opdracht = format!("{prompt}\n\n--- Jouw concept-antwoord (nog niet getoond) ---\n{answer}\n--- einde concept ---\n{}", oplossen::herkansing(&p));
+                    let tweede = crate::ai::with_history(&name, history_herkansing.clone(), true, || {
+                        session_generate(conn, settings, endpoints, &model_agent, &system_text, &opdracht, &session_model, &about)
+                    });
+                    match &tweede {
+                        Ok(r) => {
+                            let nieuwe_code = read_code_edit(r).filter(|c| !c.oud.trim().is_empty());
+                            let nieuwe_map = if werkmap.is_some() && nieuwe_code.is_none() { read_map_edit(r).filter(|c| !c.oud.trim().is_empty()) } else { None };
+                            let nieuwe_terminal = if nieuwe_code.is_none() && nieuwe_map.is_none() {
+                                read_terminal(r).map(|mut t| {
+                                    if t.map.is_none() {
+                                        t.map = werkmap.as_deref().map(crate::arnet_broncode::toonpad);
+                                    }
+                                    t
+                                })
+                            } else {
+                                None
+                            };
+                            let nieuwe_actie = if nieuwe_code.is_none() && nieuwe_map.is_none() && nieuwe_terminal.is_none() {
+                                crate::brain_core::handelingen_vrijgeven(paths, read_action(r).and_then(|a| alleen_broncode(&a)))
+                            } else {
+                                None
+                            };
+                            if nieuwe_code.is_some() || nieuwe_map.is_some() || nieuwe_terminal.is_some() || nieuwe_actie.is_some() {
+                                answer = oplossen::verder(&p, &read_reply(r).0);
+                                code_edit = nieuwe_code;
+                                map_edit = nieuwe_map;
+                                terminal = nieuwe_terminal;
+                                action = nieuwe_actie;
+                                verder_zoeken = true;
+                            } else {
+                                bewijs_noot = Some(oplossen::tussenstand(&p, "ARIA vond geen nieuwe stap die ze nog niet geprobeerd had"));
+                            }
+                        }
+                        Err(e) if e == crate::ai::STOPPED => bewijs_noot = Some(oplossen::tussenstand(&p, "je stopte het verder zoeken")),
+                        Err(_) => bewijs_noot = Some(oplossen::tussenstand(&p, "de AI antwoordde niet op de herkansing")),
+                    }
+                }
+            }
+        }
+    }
     if let Some(stand) = doorzet {
         use crate::brain_core::bewijs;
         let oordeel = bewijs::beoordeel(&answer, &bewijs::bronnen_uit(&stand.alles), text);
@@ -4977,6 +5095,7 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
             content: p.clone(),
             source: format!("Voorgesteld door {name} uit gesprek #{id}"),
             checked_at: None,
+            geldig_tot: None,
         };
         if crate::brain_core::herinnering(conn, paths, crate::brain_core::Verzoek::StelHerinneringVoor { herinnering: &n, door: &name }).is_ok() {
             voorgesteld.push(p);
@@ -5696,7 +5815,7 @@ mod tests {
             crate::geheugen::propose(
                 &conn,
                 &p,
-                &crate::geheugen::NewMemory { agent_id: None, kind: "voorkeur".into(), project: String::new(), title: "t".into(), content: "t".into(), source: "test".into(), checked_at: None },
+                &crate::geheugen::NewMemory { agent_id: None, kind: "voorkeur".into(), project: String::new(), title: "t".into(), content: "t".into(), source: "test".into(), checked_at: None, geldig_tot: None },
                 "ARIA",
             )
             .unwrap();
@@ -5749,7 +5868,7 @@ mod tests {
             crate::geheugen::propose(
                 &conn,
                 &p,
-                &crate::geheugen::NewMemory { agent_id: None, kind: "voorkeur".into(), project: String::new(), title: t.into(), content: t.into(), source: "test".into(), checked_at: None },
+                &crate::geheugen::NewMemory { agent_id: None, kind: "voorkeur".into(), project: String::new(), title: t.into(), content: t.into(), source: "test".into(), checked_at: None, geldig_tot: None },
                 "ARIA",
             )
             .unwrap()
@@ -5886,6 +6005,36 @@ mod tests {
         assert!(!vraagt_acties("Is de Black Friday-actie gelukt?") && vraagt_acties("hoe staan mijn acties?"));
     }
 
+    /// Fase C (ronde 3): "onthoud tot 31 december dat …" en "onthoud dat … tot eind december" krijgen een einddatum;
+    /// bij twijfel ("tot vrijdag") bewaart ARNET de herinnering zonder einddatum en zegt dat eerlijk. Geen AI-aanroep.
+    #[test]
+    fn onthoud_tot_een_datum_zet_een_einddatum_en_twijfel_niet() {
+        use chrono::Datelike;
+        let (_d, p, conn) = setup();
+        let (s, seen) = ai(vec![]);
+        let vandaag = chrono::Local::now().date_naive();
+        // 31 december van dit jaar is nooit voorbij (hooguit vandaag).
+        let eind = format!("{}-12-31", vandaag.year());
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Onthoud tot 31 december dat de kerstactie gratis verzending geeft.").unwrap();
+        let antwoord = &v.messages[1].content;
+        assert!(antwoord.starts_with("Genoteerd in mijn geheugen") && antwoord.contains(&format!("Geldig tot en met 31 december {}", vandaag.year())), "{antwoord}");
+        let m = crate::geheugen::list(&conn, None).unwrap();
+        assert_eq!((m.len(), m[0].geldig_tot.as_deref(), m[0].title.as_str()), (1, Some(eind.as_str()), "de kerstactie gratis verzending geeft"));
+        ask(&conn, &p, &s, &Endpoints::default(), None, "onthoud dat de zomeractie loopt tot eind december").unwrap();
+        assert_eq!(crate::geheugen::list(&conn, None).unwrap()[0].geldig_tot.as_deref(), Some(eind.as_str()));
+        // Twijfel: wel onthouden, geen einddatum, en dat staat erbij.
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "onthoud dat de voorjaarsactie loopt tot vrijdag").unwrap();
+        assert!(v.messages[1].content.contains("Een einddatum heb ik niet gezet"), "{}", v.messages[1].content);
+        assert_eq!(crate::geheugen::list(&conn, None).unwrap()[0].geldig_tot, None);
+        // Zonder "tot …": gewoon onthouden, geen woord over een einddatum.
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "onthoud dat ik in euro's reken").unwrap();
+        assert!(!v.messages[1].content.contains("einddatum") && !v.messages[1].content.contains("Geldig tot"), "{}", v.messages[1].content);
+        assert!(seen.lock().unwrap().is_empty(), "geen AI nodig");
+        assert_eq!(onthoud_verzoek("onthoud tot 31 december dat de actie loopt").as_deref(), Some("de actie loopt"));
+        assert_eq!(onthoud_verzoek("remember until December 31 that the sale runs").as_deref(), Some("the sale runs"));
+        assert_eq!(onthoud_verzoek("onthoud tot morgen"), None, "zonder 'dat' geen herinnering");
+    }
+
     /// B345: "onthoud dat …" bewaart meteen gedeelde kennis (zonder AI-aanroep), die in een nieuw gesprek meegaat;
     /// en ARIA kent de onderdelen van ARNET Brain met de stand van nu.
     #[test]
@@ -5939,6 +6088,19 @@ mod tests {
         // Het hoort bij het brein-feit dat ARIA krijgt als het over haarzelf of ARNET gaat.
         let f = brein_feit(&conn, &Settings::default(), &ecom, "ceo", None);
         assert!(f.contains("Concepten klaarzetten als routine"), "{f}");
+        // B553 (review): een verlopen herinnering telt niet als goedgekeurd en in gebruik.
+        {
+            let (_d2, p2, c2) = setup();
+            let n = crate::geheugen::NewMemory { agent_id: None, kind: "feit".into(), project: String::new(), title: "Actie".into(), content: "De actie loopt".into(), source: "test".into(), checked_at: None, geldig_tot: None };
+            crate::geheugen::add(&c2, &p2, &n).unwrap();
+            let oud = crate::geheugen::add(&c2, &p2, &crate::geheugen::NewMemory { title: "Oude actie".into(), content: "De oude actie loopt".into(), ..n }).unwrap();
+            let voor = brein_feit(&c2, &Settings::default(), &ecom, "ceo", None);
+            assert!(voor.contains("2 goedgekeurde herinnering(en).") || voor.contains("2 goedgekeurde herinnering(en),"), "{voor}");
+            let gisteren = (chrono::Local::now().date_naive() - chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
+            c2.execute("UPDATE agent_memories SET geldig_tot = ?1 WHERE id = ?2", rusqlite::params![gisteren, oud.id]).unwrap();
+            let na = brein_feit(&c2, &Settings::default(), &ecom, "ceo", None);
+            assert!(na.contains("1 goedgekeurde herinnering(en) in gebruik (plus 1 verlopen"), "{na}");
+        }
         // ARIA leert van afwijzen: ze weet dat ze leert van afwijsredenen, en dat niets vanzelf wordt opgeslagen.
         assert!(f.contains("Leren van wat de gebruiker doet") && f.contains("Alleen de vaste redenen") && f.contains("pas gebruikt nadat de gebruiker het goedkeurt") && f.contains("demo-modus tellen niet mee"), "{f}");
         // ARIA kijkt concepten na: ze weet dat het kan, dat het standaard uit staat en dat goedkeuren bij de gebruiker blijft.
@@ -6490,6 +6652,57 @@ mod tests {
     }
 
     #[test]
+    fn b548_test_faalt_na_wijziging_dan_andere_aanpak_pas_opgelost_na_geslaagde_test() {
+        let (_d, p, conn) = setup();
+        let (s, seen) = ai(vec![
+            json!({"antwoord": "Ik kijk naar de som."}).to_string(),
+            json!({"antwoord": "Het is nu opgelost."}).to_string(),
+            json!({"antwoord": "Nieuwe aanpak: ik zoek de foutmelding op internet op.", "handeling": {"soort": "internet_opzoeken", "vraag": "jest expected 3 received 4 som"}}).to_string(),
+            json!({"antwoord": "De test slaagt nu; het is opgelost."}).to_string(),
+        ]);
+        let e = Endpoints::default();
+        let v = ask(&conn, &p, &s, &e, None, "Mijn npm test faalt bij de som. Los het op.").unwrap();
+        let id = v.conversation.id;
+        let wijzig = "Bestand \"src/som.js\" in je werkmap aangepast (gecontroleerd op schijf). Automatische back-up: 3.";
+        let rood = "Terminal: mislukt (code 1).\nMap: C:\\x\n> npm test\nFAIL src/som.test.js\n    Expected: 3\n    Received: 4";
+        let groen = "Terminal: klaar (code 0).\nMap: C:\\x\n> npm test\nTests: 3 passed";
+        record_action(&conn, &p, ARIA, Some(id), Some("Toepassen: src/som.js"), wijzig).unwrap();
+        record_action(&conn, &p, ARIA, Some(id), Some("Uitvoeren in terminal: npm test"), rood).unwrap();
+        // ARIA zegt "opgelost" terwijl de test faalt: ARNET laat haar een andere aanpak bedenken.
+        let w = ask(&conn, &p, &s, &e, Some(id), VERVOLG).unwrap();
+        let a = &w.messages.last().unwrap().content;
+        assert!(a.starts_with("Nog niet opgelost (poging 1): `npm test` faalt nog na wijziging 1: FAIL src/som.test.js.\nNieuwe aanpak: ik zoek de foutmelding"), "{a}");
+        assert!(!a.contains("Het is nu opgelost"), "de onbewezen bewering gaat niet naar de gebruiker");
+        assert!(w.action.as_deref().is_some_and(|x| x.starts_with(OPZOEKEN)), "{:?}", w.action);
+        let req = seen.lock().unwrap()[2].2.clone();
+        assert!(req.contains("ARNET-controle (B548)") && req.contains("ANDERE aanpak") && req.contains("1. src/som.js") && req.contains("Expected: 3"), "herkansing krijgt fout en eerdere pogingen");
+        // Tweede wijziging en een groene test: opgelost en bewezen.
+        record_action(&conn, &p, ARIA, Some(id), Some("Toepassen: src/som.js"), wijzig).unwrap();
+        record_action(&conn, &p, ARIA, Some(id), Some("Uitvoeren in terminal: npm test"), groen).unwrap();
+        let w = ask(&conn, &p, &s, &e, Some(id), VERVOLG).unwrap();
+        let a = &w.messages.last().unwrap().content;
+        assert!(a.ends_with("(Opgelost en bewezen: `npm test` slaagt na 2 wijzigingen.)"), "{a}");
+        assert_eq!(seen.lock().unwrap().len(), 4, "geen extra AI-aanroep als het bewezen is");
+    }
+
+    #[test]
+    fn b548_grens_geeft_eerlijke_tussenstand() {
+        let (_d, p, conn) = setup();
+        let (s, _seen) = ai(vec![json!({"antwoord": "Ik kijk."}).to_string(), json!({"antwoord": "Ik weet het niet."}).to_string()]);
+        let e = Endpoints::default();
+        let id = ask(&conn, &p, &s, &e, None, "Los mijn falende cargo test op.").unwrap().conversation.id;
+        let rood = "Terminal: mislukt (code 101).\nMap: C:\\x\n> cargo test\nthread 'som' panicked at src/lib.rs:3";
+        for i in 0..crate::brain_core::oplossen::MAX_POGINGEN {
+            record_action(&conn, &p, ARIA, Some(id), Some("Toepassen: src/lib.rs"), &format!("Bestand \"src/lib{i}.rs\" in je werkmap aangepast (gecontroleerd op schijf).")).unwrap();
+            record_action(&conn, &p, ARIA, Some(id), Some("Uitvoeren in terminal: cargo test"), rood).unwrap();
+        }
+        let w = ask(&conn, &p, &s, &e, Some(id), VERVOLG).unwrap();
+        let a = &w.messages.last().unwrap().content;
+        assert!(a.contains("(Tussenstand: nog niet opgelost, want het maximum van 5 pogingen is bereikt.") && a.contains("`cargo test` faalt nog"), "{a}");
+        assert!(w.action.is_none());
+    }
+
+    #[test]
     fn b536_geslaagde_herkansing_wordt_een_recept_dat_pas_na_activeren_meegaat() {
         let (_d, p, conn) = setup();
         let (s, seen) = ai(vec![
@@ -6693,7 +6906,8 @@ mod tests {
         let (_d, p, conn) = setup();
         let af = json!({"antwoord": "De uitklapknop is af."}).to_string();
         let zoek = json!({"antwoord": "Ik zoek.", "handeling": {"soort": "arnet_code_zoeken", "tekst": "VoicePanel"}}).to_string();
-        let (s, seen) = ai(vec![zoek.clone(), zoek.clone(), zoek.clone(), zoek, af.clone(), af.clone(), af]);
+        // B548: na een wijziging zonder geslaagde test krijgt een "af" zonder nieuwe stap één herkansing (extra AI-aanroep).
+        let (s, seen) = ai(vec![zoek.clone(), zoek.clone(), zoek.clone(), zoek, af.clone(), af.clone(), af.clone(), af.clone(), af]);
         let e = Endpoints::default();
         let v = ask(&conn, &p, &s, &e, None, "Maak één uitklapknop van de spraakknoppen").unwrap();
         let id = v.conversation.id;
@@ -6720,7 +6934,8 @@ mod tests {
         record_action(&conn, &p, ARIA, Some(id), Some("Tests laten draaien (ui)"), "npm test: GESLAAGD (40 s)").unwrap();
         assert_eq!(code_stand(&conn, id), CodeStand::Geslaagd);
         let w = ask(&conn, &p, &s, &e, Some(id), VERVOLG).unwrap();
-        assert_eq!(w.messages.last().unwrap().content, "De uitklapknop is af.");
+        assert_eq!(w.messages.last().unwrap().content, "De uitklapknop is af.\n\n(Opgelost en bewezen: `npm test` slaagt na 1 wijziging.)");
+        assert_eq!(seen.lock().unwrap().len(), 9);
     }
 
     #[test]

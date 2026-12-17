@@ -1788,6 +1788,7 @@ mod tests {
         crate::geheugen::add(&conn, &p, &crate::geheugen::NewMemory {
             agent_id: None, kind: "feit".into(), project: String::new(), title: "Btw-tarief e-book (testregel)".into(),
             content: "Voor de test: het btw-tarief op een e-book is 9%.".into(), source: "https://voorbeeld.nl/btw".into(), checked_at: Some(crate::db::today()),
+            geldig_tot: None,
         }).unwrap();
         let (s, _) = ollama(vec![("200 OK", reply("Volgens de regel is het btw-tarief op een e-book 9% (bron: https://voorbeeld.nl/btw)."))]);
         let out = generate(&conn, &s, &Endpoints::default(), "klantenservice", "", vraag).unwrap();
@@ -1848,7 +1849,7 @@ mod tests {
     #[test]
     fn goedgekeurde_kennis_gaat_mee_met_bron() {
         let (_d, p, conn) = setup();
-        crate::geheugen::add(&conn, &p, &crate::geheugen::NewMemory { agent_id: Some("klantenservice".into()), kind: "feit".into(), project: String::new(), title: "Retour".into(), content: "Retourneren kan binnen 30 dagen".into(), source: "algemene voorwaarden".into(), checked_at: None }).unwrap();
+        crate::geheugen::add(&conn, &p, &crate::geheugen::NewMemory { agent_id: Some("klantenservice".into()), kind: "feit".into(), project: String::new(), title: "Retour".into(), content: "Retourneren kan binnen 30 dagen".into(), source: "algemene voorwaarden".into(), checked_at: None, geldig_tot: None }).unwrap();
         let (s, seen) = ollama(vec![("200 OK", json!({"response": "Dat kan binnen 30 dagen"}))]);
         generate(&conn, &s, &Endpoints::default(), "klantenservice", "Vaste regel", "Kan ik mijn bestelling retourneren?").unwrap();
         let req = seen.lock().unwrap()[0].2.clone();

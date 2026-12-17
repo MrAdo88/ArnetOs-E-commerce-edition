@@ -11,9 +11,10 @@ use windows_sys::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, CAPTUREBLT, DIB_RGB_COLORS, HDC, SRCCOPY,
 };
 use windows_sys::Win32::Storage::Xps::PrintWindow;
-use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{keybd_event, KEYEVENTF_KEYUP, VK_MENU};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetAncestor, GetForegroundWindow, GetSystemMetrics, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow, SM_CXVIRTUALSCREEN,
+    BringWindowToTop, EnumWindows, GetAncestor, GetForegroundWindow, GetSystemMetrics, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow, SM_CXVIRTUALSCREEN,
     SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_RESTORE, WindowFromPoint, GA_ROOT, PW_RENDERFULLCONTENT,
 };
 
@@ -58,7 +59,12 @@ fn titel_van(w: HWND) -> String {
     let mut buf = [0u16; 512];
     // SAFETY: `buf` is groot genoeg voor de opgegeven lengte.
     let n = unsafe { GetWindowTextW(w, buf.as_mut_ptr(), buf.len() as i32) };
+    // B554: zonder onzichtbare tekens. Edge schrijft "Microsoft\u{200b} Edge"; zo herkent ARNET zijn venster wel.
     String::from_utf16_lossy(&buf[..n.max(0) as usize])
+        .chars()
+        .filter(|c| !matches!(c, '\u{00AD}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{FEFF}'))
+        .map(|c| if matches!(c, '\u{00A0}' | '\u{202F}' | '\u{2007}') { ' ' } else { c })
+        .collect()
 }
 
 unsafe extern "system" fn verzamel(w: HWND, lijst: LPARAM) -> i32 {
@@ -72,7 +78,12 @@ unsafe extern "system" fn verzamel(w: HWND, lijst: LPARAM) -> i32 {
 }
 
 /// Het bovenste zichtbare venster waarvoor `past` ja zegt naar voren halen. `true` alleen als het daarna echt voor
-/// staat; `false` als er geen passend venster is of Windows het niet toestaat (er wordt dan niets omzeild).
+/// staat; `false` als er geen passend venster is of Windows het niet toestaat.
+///
+/// B551: Windows laat een programma op de achtergrond (zoals ARNET, als jij in een ander programma werkt) niet
+/// zomaar een venster naar voren halen. Lukt het gewone verzoek niet, dan doet ARNET wat ook hulpmiddelen als
+/// AutoHotkey doen: even meeliften op de invoer van het venster dat nu voor staat, en anders een losse Alt-toets.
+/// Vensters met beheerdersrechten en het beveiligde scherm van Windows blijven onbereikbaar (dat regelt Windows).
 pub fn naar_voren(past: &dyn Fn(&Venster) -> bool) -> Result<bool, String> {
     let mut vensters: Vec<HWND> = Vec::new();
     // SAFETY: `verzamel` gebruikt alleen deze Vec, en alleen tijdens deze aanroep.
@@ -89,15 +100,47 @@ pub fn naar_voren(past: &dyn Fn(&Venster) -> bool) -> Result<bool, String> {
             }
             SetForegroundWindow(w);
         }
-        for _ in 0..10 {
-            if voor().is_ok_and(|v| v == w) {
+        if staat_voor(w, 3) {
+            return Ok(true);
+        }
+        // B551: meeliften op de invoer van het venster dat nu voor staat (en daarna altijd weer los).
+        if let Ok(nu) = voor() {
+            // SAFETY: `nu` en `w` zijn handvatten van zojuist; de koppeling wordt in hetzelfde blok weer losgemaakt.
+            unsafe {
+                let hun = GetWindowThreadProcessId(nu, null_mut());
+                let wij = GetCurrentThreadId();
+                let vast = hun != 0 && hun != wij && AttachThreadInput(wij, hun, 1) != 0;
+                BringWindowToTop(w);
+                SetForegroundWindow(w);
+                if vast {
+                    AttachThreadInput(wij, hun, 0);
+                }
+            }
+            if staat_voor(w, 3) {
                 return Ok(true);
             }
-            std::thread::sleep(std::time::Duration::from_millis(100));
         }
-        return Ok(false);
+        // B551: laatste poging: een losse Alt-toets (indrukken en loslaten) geeft Windows het teken dat er invoer was.
+        // SAFETY: alleen de Alt-toets, direct weer losgelaten; `w` is een handvat van zojuist.
+        unsafe {
+            keybd_event(VK_MENU as u8, 0, 0, 0);
+            keybd_event(VK_MENU as u8, 0, KEYEVENTF_KEYUP, 0);
+            SetForegroundWindow(w);
+        }
+        return Ok(staat_voor(w, 10));
     }
     Ok(false)
+}
+
+/// Staat `w` binnen `keer` × 100 ms voor?
+fn staat_voor(w: HWND, keer: u32) -> bool {
+    for _ in 0..keer {
+        if voor().is_ok_and(|v| v == w) {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    false
 }
 
 pub fn venster_voor() -> Result<Venster, String> {

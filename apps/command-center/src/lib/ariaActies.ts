@@ -1845,7 +1845,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           r = {
             step,
             outcome: "gelukt",
-            message: `${o.agent} zet ${o.rechten.join(", ")} aan in het Shopify Dev Dashboard (opdracht #${w.id}). Je keurt het bedienen één keer goed. Vraagt Shopify om in te loggen of om je akkoord voor de nieuwe rechten, dan doe je dat zelf. Daarna controleert ARNET de rechten en gaan wachtende voorstellen vanzelf door.`,
+            message: `${o.agent} zet ${o.rechten.join(", ")} aan in het Shopify Dev Dashboard (opdracht #${w.id}). Je keurt het bedienen één keer goed. Vraagt Shopify om in te loggen, dan logt hij zelf in met je opgeslagen login (Instellingen → Inloggegevens); het akkoord van Shopify voor de nieuwe rechten keurt hij ook zelf goed. Bij een bedrag of abonnement stopt hij. Daarna controleert ARNET de rechten en gaan wachtende voorstellen vanzelf door.`,
             work: w.id,
           };
           await log("lezen", `opdracht #${w.id} → ${w.agent_name}`, "gelukt", o.titel);

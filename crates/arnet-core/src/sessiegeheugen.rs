@@ -373,9 +373,14 @@ mod tests {
     use super::*;
     use crate::db::open_in_memory;
 
+    /// Een sessie met een nummer dat in dit testprogramma nergens anders voorkomt. `BEZIG` is gedeeld door alle tests die
+    /// tegelijk draaien; met het gewone nummer (1, 2, …) zag een test hier de sessie van een andere test (bijv. een
+    /// antwoord in `assistent`) als "bezig".
     fn sessie(conn: &Connection, titel: &str) -> i64 {
-        conn.execute("INSERT INTO conversations (agent_id, title, created_at, updated_at) VALUES ('aria', ?1, ?2, ?2)", params![titel, now()]).unwrap();
-        conn.last_insert_rowid()
+        static VOLGEND: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(1_000_000_000);
+        let id = VOLGEND.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        conn.execute("INSERT INTO conversations (id, agent_id, title, created_at, updated_at) VALUES (?1, 'aria', ?2, ?3, ?3)", params![id, titel, now()]).unwrap();
+        id
     }
 
     fn bericht(conn: &Connection, id: i64, rol: &str, tekst: &str) -> i64 {

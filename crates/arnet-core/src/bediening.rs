@@ -250,8 +250,19 @@ pub fn aanvraag_tekst(wie: &str, app: &str, stappen: &[Stap]) -> (String, String
 /// (bestellen). Het betalen zelf (bank, iDEAL, PayPal, kaart) blijft altijd bij de gebruiker.
 const AFREKENEN: [&str; 4] = ["afrekenen", "checkout", "check-out", "kassa"];
 
+/// B554: een titel zoals hij te lezen is. Edge zet een onzichtbare spatie in zijn naam ("Microsoft\u{200b} Edge");
+/// daardoor herkende ARNET het Edge-venster niet en kwam het nooit naar voren. Onzichtbare tekens gaan eruit, een
+/// harde spatie wordt een gewone. Zo glipt er ook geen "sign\u{200b}in" of "check\u{200b}out" langs de controles.
+pub fn leesbaar(tekst: &str) -> String {
+    tekst
+        .chars()
+        .filter(|c| !matches!(c, '\u{00AD}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{FEFF}'))
+        .map(|c| if matches!(c, '\u{00A0}' | '\u{202F}' | '\u{2007}') { ' ' } else { c })
+        .collect()
+}
+
 fn afrekenvenster(v: &Venster) -> bool {
-    let titel = v.titel.to_lowercase();
+    let titel = leesbaar(&v.titel).to_lowercase();
     AFREKENEN.iter().any(|w| titel.contains(w))
 }
 
@@ -263,8 +274,10 @@ pub const INLOGGEN: &str = "Inloggen nodig";
 /// Vensters die een agent nooit bedient: ARNET zelf (anders keurt hij zichzelf goed) en vragen om een
 /// wachtwoord of beheerdersrechten.
 fn verboden_venster(v: &Venster) -> Option<&'static str> {
-    let (app, titel) = (v.app.to_lowercase(), v.titel.to_lowercase());
-    if app.contains("arnet") || titel.contains("arnet") {
+    let (app, titel) = (leesbaar(&v.app).to_lowercase(), leesbaar(&v.titel).to_lowercase());
+    // B555: ARNET zelf herken je aan het programma of aan de naam van zijn eigen venster, niet aan elk woord "arnet" in
+    // een titel: een winkel die "arnet-test" heet, maakte elke Shopify-pagina in de browser onbedienbaar.
+    if app.contains("arnet") || ["arnet command center", "arnet desktop"].iter().any(|w| titel.contains(w)) {
         return Some("ARNET zelf wordt nooit door een agent bediend");
     }
     // B545: een inlogvenster van een site of programma waarvoor de gebruiker een login heeft opgeslagen, mag een agent
@@ -320,7 +333,7 @@ fn geld_venster(titel: &str) -> Option<&'static str> {
 /// woord kloppen: Kladblok (notepad) is geen Notepad++ en WordPad is geen Word.
 fn hoort_bij(v: &Venster, app: &str) -> bool {
     let naam = app.trim().to_lowercase();
-    let (prog, titel) = (v.app.trim().to_lowercase(), v.titel.trim().to_lowercase());
+    let (prog, titel) = (leesbaar(&v.app).trim().to_lowercase(), leesbaar(&v.titel).trim().to_lowercase());
     !naam.is_empty() && (prog.chars().count() >= 3 && (woord_in(&prog, &naam, false) || woord_in(&naam, &prog, true)) || titel.ends_with(&naam))
 }
 
@@ -658,14 +671,22 @@ pub fn open_aanvraag_tekst(wie: &str, app: &str) -> (String, String) {
 
 /// Titel en uitleg van de goedkeuring om een website te openen in een browser (fase 6).
 /// `standaard`: op Windows opent het adres in de standaardbrowser, wat ook de gekozen browser is.
+/// B550: `standaard` is alleen nog waar als ARNET de gekozen browser niet rechtstreeks kan starten
+/// (zie `website_in_standaardbrowser`).
 pub fn website_aanvraag_tekst(wie: &str, app: &str, adres: &str, standaard: bool) -> (String, String) {
     let waar = if standaard { format!("je standaardbrowser (Windows kiest die zelf; staat die niet als {app} op de lijst, dan kan de agent de pagina daarna niet bekijken of bedienen)") } else { app.to_string() };
     (
         if standaard { "Website openen in je standaardbrowser".to_string() } else { format!("Website openen in {app}") },
         format!(
-            "{wie} wil dit adres openen in {waar}: {adres} Is je browser ergens ingelogd, dan opent de pagina ook ingelogd. ARNET vult zelf geen wachtwoord in en bedient nooit een inlog- of betaalvenster."
+            "{wie} wil dit adres openen in {waar}: {adres} Is je browser ergens ingelogd, dan opent de pagina ook ingelogd. Een wachtwoord vult ARNET alleen in met een login die je zelf hebt opgeslagen (Instellingen → Inloggegevens), en alleen in het venster dat bij die login hoort. Een bank- of betaalvenster bedient ARNET nooit."
         ),
     )
+}
+
+/// B550: gaat een adres voor dit programma naar de standaardbrowser van Windows (in plaats van naar het
+/// programma zelf)? Alleen een Windows-snelkoppeling waarvan het programma niet te vinden is.
+pub fn website_in_standaardbrowser(app: &crate::desktop_apps::InstalledApp) -> bool {
+    app.id.starts_with("win:") && crate::desktop_apps::snelkoppeling_doel(app).is_none()
 }
 
 /// Namen waaraan een browser te herkennen is: een website gaat alleen naar een browser.
@@ -763,8 +784,16 @@ pub fn website_met(paths: &Paths, settings: &Settings, wie: &str, app: &crate::d
     let (url, host) = check_website(app, adres)?;
     poort(paths, settings, &app.id, &app.name, "geopend")?;
     crate::gevoelig::check("computer.website", &url, &crate::gevoelig::sleutels())?;
-    let l = crate::desktop_apps::launch_file_with(app, &settings.aria_apps_allowed, wacht, dirs, Some(std::path::Path::new(&url)))?;
-    let waar = if app.id.starts_with("win:") { "in je standaardbrowser (Windows kiest die zelf)".to_string() } else { format!("in {}", app.name) };
+    // B550: op Windows krijgt de gekozen browser het adres zelf mee. Alleen als het programma achter de
+    // snelkoppeling niet te vinden is, gaat het adres naar de standaardbrowser van Windows (en dat zeggen we).
+    let doel = crate::desktop_apps::snelkoppeling_doel(app);
+    let (l, waar) = match &doel {
+        Some(exe) => (crate::desktop_apps::launch_url_with(app, &settings.aria_apps_allowed, wacht, dirs, exe, &url)?, format!("in {}", app.name)),
+        None => (
+            crate::desktop_apps::launch_file_with(app, &settings.aria_apps_allowed, wacht, dirs, Some(std::path::Path::new(&url)))?,
+            if app.id.starts_with("win:") { format!("in je standaardbrowser (Windows kiest die zelf; ARNET kon {} niet rechtstreeks starten)", app.name) } else { format!("in {}", app.name) },
+        ),
+    };
     append_log(paths, wie, "Website geopend", &format!("{host} {waar}: {}", l.status))?;
     let hoe = match l.status.as_str() {
         "gestart" => "De browser is gestart.",
@@ -966,6 +995,34 @@ pub(crate) mod tests {
         assert_eq!(*nep.venster.lock().unwrap(), Venster::default());
         assert!(nep.gedaan.lock().unwrap().is_empty() && *nep.beelden.lock().unwrap() == 0, "alleen naar voren, verder niets");
         sluit_aan(None);
+    }
+
+    /// B554: de echte titel van Edge, met de onzichtbare spatie die Edge zelf in zijn naam zet.
+    #[test]
+    fn b554_edge_met_onzichtbare_spatie_wordt_herkend() {
+        let edge = |titel: &str| Venster { app: "msedge".into(), titel: titel.into() };
+        assert!(hoort_bij(&edge("Nieuw tabblad - Persoonlijk - Microsoft\u{200b} Edge"), "Microsoft Edge"));
+        assert!(hoort_bij(&edge("Shopify\u{a0}Dev Docs - Microsoft\u{feff} Edge "), "Microsoft Edge"));
+        assert!(!hoort_bij(&edge("Nieuw tabblad - Opera"), "Microsoft Edge"));
+        // Onzichtbare tekens verbergen geen inlog-, ARNET- of afrekenvenster.
+        assert!(verboden_venster(&edge("Sign\u{200b} in - Microsoft\u{200b} Edge")).is_some());
+        assert!(verboden_venster(&edge("Log\u{200b}in - Microsoft\u{200b} Edge")).is_some());
+        assert!(verboden_venster(&edge("AR\u{200b}NET Command Center - Microsoft\u{200b} Edge")).is_some());
+        assert!(afrekenvenster(&edge("Check\u{200d}out - Microsoft\u{200b} Edge")));
+        assert_eq!(leesbaar("a\u{200b}b\u{a0}c\u{ad}"), "ab c");
+    }
+
+    /// B555: een winkel of app met "arnet" in de naam is niet ARNET zelf; ARNET zelf blijft altijd verboden.
+    #[test]
+    fn b555_arnet_in_een_paginatitel_is_niet_arnet_zelf() {
+        let v = |app: &str, titel: &str| Venster { app: app.into(), titel: titel.into() };
+        assert!(verboden_venster(&v("msedge", "Overzicht · arnet-test · Dev Dashboard - Persoonlijk - Microsoft\u{200b} Edge")).is_none());
+        assert!(verboden_venster(&v("msedge", "ARNET OS · Versies · Dev Dashboard - Microsoft Edge")).is_none());
+        assert!(verboden_venster(&v("arnet-command-center", "")).is_some());
+        assert!(verboden_venster(&v("arnet-command-center", "Instellingen")).is_some());
+        assert!(verboden_venster(&v("Tauri", "ARNET Command Center")).is_some());
+        assert!(verboden_venster(&v("msedge", "ARNET Command Center - Microsoft Edge")).is_some(), "ARNET in een browser blijft verboden");
+        assert!(verboden_venster(&v("explorer", "ARNET Desktop")).is_some());
     }
 
     #[test]
@@ -1268,6 +1325,8 @@ pub(crate) mod tests {
         let (titel, uitleg) = website_aanvraag_tekst("Marketing", "Firefox", "https://nu.nl", false);
         assert_eq!(titel, "Website openen in Firefox");
         assert!(uitleg.contains("https://nu.nl") && uitleg.contains("ingelogd") && uitleg.contains("betaalvenster"), "{uitleg}");
+        // B545/B550: geen oude belofte meer dat ARNET nooit een wachtwoord invult.
+        assert!(uitleg.contains("Inloggegevens") && !uitleg.contains("vult zelf geen wachtwoord"), "{uitleg}");
         // Windows: de goedkeuring zegt eerlijk dat de standaardbrowser opent.
         let (titel, uitleg) = website_aanvraag_tekst("Marketing", "Firefox", "https://nu.nl", true);
         assert_eq!(titel, "Website openen in je standaardbrowser");

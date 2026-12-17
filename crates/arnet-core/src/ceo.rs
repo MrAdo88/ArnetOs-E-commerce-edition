@@ -325,7 +325,20 @@ fn facts(conn: &Connection, paths: &Paths, settings: &Settings) -> Result<Vec<St
             lines.push(format!("Automatiseringen met aandachtspunt: {} ({}{more})", parts.join(", "), top.join(", ")));
         }
     }
+    // Fase C (ronde 3): een seintje vóór geheugenvoorstellen vervallen. Alleen als er zijn; de briefing is al dagelijks.
+    if let Ok(Some(regel)) = crate::geheugen::bijna_vervallen_regel(conn) {
+        lines.push(regel);
+    }
     Ok(lines)
+}
+
+/// Het seintje over bijna vervallen geheugenvoorstellen staat altijd in de briefing: laat de AI het weg, dan komt de
+/// vaste regel er onderaan bij (de AI mag kort samenvatten, maar dit seintje mag niet wegvallen).
+fn met_seintje(text: String, lines: &[String]) -> String {
+    match lines.iter().find(|l| l.contains("loop de geheugenvoorstellen door")) {
+        Some(regel) if !text.contains("loop de geheugenvoorstellen door") => format!("{}\n{regel}.", text.trim_end()),
+        _ => text,
+    }
 }
 
 /// Begroeting passend bij het uur van de dag (lokale tijd).
@@ -363,7 +376,7 @@ fn build_and_save_briefing(
     let lines = facts(conn, paths, settings)?;
     let prompt = format!("Feiten van vandaag ({day}):\n{}", lines.join("\n"));
     let (source, text) = match crate::agentconfig::generate(conn, settings, endpoints, "ceo", SYSTEM, &prompt) {
-        Ok(text) => (format!("ai:{}", settings.ai_provider), text),
+        Ok(text) => (format!("ai:{}", settings.ai_provider), met_seintje(text, &lines)),
         Err(why) => {
             append_log(paths, CEO, "AI niet gebruikt voor briefing", &format!("{why} — vaste tekst gebruikt"))?;
             ("sjabloon".to_string(), template(&lines))
@@ -494,6 +507,48 @@ mod tests {
         assert!(b.text.contains("Bijna uitverkocht: Bamboe telefoonhoes"));
     }
 
+    /// Fase C (ronde 3): één regel in de briefing als er geheugenvoorstellen binnen 5 dagen vervallen; niet bij 0, en
+    /// niet voor voorstellen die nog lang mogen wachten. Ook als de AI de briefing schrijft, blijft het seintje staan.
+    #[test]
+    fn briefing_meldt_bijna_vervallen_geheugenvoorstellen() {
+        let (_d, p, conn) = setup();
+        let voorstel = |titel: &str, dagen_oud: i64| {
+            let m = crate::geheugen::propose(&conn, &p, &crate::geheugen::NewMemory {
+                agent_id: None, kind: "voorkeur".into(), project: String::new(), title: titel.into(), content: format!("{titel} inhoud {dagen_oud}"),
+                source: "test".into(), checked_at: None, geldig_tot: None,
+            }, "ARIA").unwrap();
+            let t = (chrono::Utc::now() - chrono::Duration::days(dagen_oud)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+            conn.execute("UPDATE agent_memories SET created_at = ?1 WHERE id = ?2", params![t, m.id]).unwrap();
+        };
+        let settings = Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+        // Eén voorstel van 3 dagen oud: nog lang geen seintje.
+        voorstel("Vers", 3);
+        let regels = facts(&conn, &p, &settings).unwrap();
+        assert!(!regels.iter().any(|l| l.contains("geheugenvoorstel")), "geen melding bij 0: {regels:?}");
+        // Twee van 27 dagen oud: die vervallen binnen 5 dagen.
+        voorstel("Oud een", 27);
+        voorstel("Oud twee", 26);
+        let b = daily_briefing(&conn, &p, &settings, &Endpoints::default()).unwrap().unwrap();
+        assert!(b.text.contains("• 2 geheugenvoorstellen vervallen binnen 5 dagen; zeg 'loop de geheugenvoorstellen door'"), "{}", b.text);
+        // De AI liet het seintje weg: dan komt de vaste regel eronder.
+        let (url, _h) = crate::ai::tests::serve(vec![("200 OK", serde_json::json!({"response": "Alles loopt."}).to_string())]);
+        let ai = Settings { ollama_url: url, ai_model: "llama3.2:3b".into(), ..Settings::default() };
+        let b = refresh_briefing(&conn, &p, &ai, &Endpoints::default()).unwrap();
+        assert_eq!(b.text, "Alles loopt.\n2 geheugenvoorstellen vervallen binnen 5 dagen; zeg 'loop de geheugenvoorstellen door'.");
+        // Noemt de AI het seintje al letterlijk, dan komt de regel er niet nog eens bij.
+        let zelf = "Let op: 2 geheugenvoorstellen vervallen binnen 5 dagen; zeg 'loop de geheugenvoorstellen door'.";
+        let (url, _h) = crate::ai::tests::serve(vec![("200 OK", serde_json::json!({"response": zelf}).to_string())]);
+        let ai = Settings { ollama_url: url, ai_model: "llama3.2:3b".into(), ..Settings::default() };
+        let b = refresh_briefing(&conn, &p, &ai, &Endpoints::default()).unwrap();
+        assert_eq!(b.text, zelf, "niet dubbel");
+        // Goedgekeurd = geen voorstel meer: dan telt het niet.
+        let ids: Vec<i64> = crate::geheugen::voorstellen(&conn).unwrap().iter().filter(|m| m.title.starts_with("Oud")).map(|m| m.id).collect();
+        for id in ids {
+            crate::geheugen::approve(&conn, &p, id).unwrap();
+        }
+        assert!(!facts(&conn, &p, &settings).unwrap().iter().any(|l| l.contains("geheugenvoorstel")));
+    }
+
     #[test]
     fn briefing_uses_ai_when_available() {
         let (_d, p, conn) = setup();
@@ -578,6 +633,7 @@ mod tests {
                 content: "14 dagen bij verkoop op afstand".into(),
                 source: "https://www.acm.nl/nl/verkoop-aan-consumenten/klantenservice/bedenktijd".into(),
                 checked_at: Some(old_day),
+                geldig_tot: None,
             },
         )
         .unwrap();
