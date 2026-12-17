@@ -1,4 +1,4 @@
-//! B556: ARIA als cockpit voor alle instellingen ("toon de rechten van de Shopify-agent", "zet de marketing-agent op
+//! B557: ARIA als cockpit voor alle instellingen ("toon de rechten van de Shopify-agent", "zet de marketing-agent op
 //! lezen op internet", "wat is gisteren gewijzigd?", "zet dat terug"). Zie `docs/ARIA-INSTELLINGEN-COCKPIT.md`.
 //!
 //! Eén laag voor agents (rechten, autonomie, model, budget, ARNET Brain), systeem, modellen, koppelingen/MCP,

@@ -3843,7 +3843,7 @@ export function createMockBackend(
   let bargeRunning = false;
   let vadInstalled = false;
   let weergave: Weergave = { ...DEFAULT_WEERGAVE };
-  // B556: zelfde regels als crates/arnet-core/src/instellingen_cockpit.rs (voorstel → Bevestigen → controle → geschiedenis).
+  // B557: zelfde regels als crates/arnet-core/src/instellingen_cockpit.rs (voorstel → Bevestigen → controle → geschiedenis).
   const cockpitLog: (InstellingWijziging & { oudW: unknown; nieuwW: unknown })[] = [];
   const ARIA_EIGEN = "ARIA verhoogt nooit haar eigen rechten. Zet dit zelf aan in het ARNET-venster bij Instellingen → ARIA";
   const TOEGANG = "Meer toegang van buiten (andere AI-apps) zet je zelf aan in het ARNET-venster bij Instellingen → Koppelingen";

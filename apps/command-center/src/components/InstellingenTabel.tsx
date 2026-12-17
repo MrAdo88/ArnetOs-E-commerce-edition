@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { InstellingenOverzicht, InstellingRij, InstellingWijziging } from "../lib/types";
 
 /**
- * B556: de echte instellingen als tabel in de chat met ARIA. Een schakelaar of "Voorstellen" verandert niets: het wordt
+ * B557: de echte instellingen als tabel in de chat met ARIA. Een schakelaar of "Voorstellen" verandert niets: het wordt
  * een voorstel (nu → straks, gevolg) dat pas na Bevestigen gebeurt. Wat de chat niet mag (ARIA's eigen rechten omhoog,
  * betalen, veiligheid omlaag) staat grijs, met de uitleg waar je het zelf doet.
  */
@@ -89,7 +89,7 @@ function Waarde({ rij, onVoorstel, onBekijk, busy }: { rij: InstellingRij; onVoo
   );
 }
 
-/** B556: de geschiedenis van instellingen met een knop "Terugzetten" bij wat is toegepast. */
+/** B557: de geschiedenis van instellingen met een knop "Terugzetten" bij wat is toegepast. */
 export function WijzigingenLijst({ lijst, onTerugzetten, busy }: { lijst: InstellingWijziging[]; onTerugzetten: (id: number) => void; busy?: boolean }) {
   return (
     <ul className="aria-files" aria-label="Geschiedenis van instellingen">

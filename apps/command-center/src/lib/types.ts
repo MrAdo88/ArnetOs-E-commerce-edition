@@ -4694,7 +4694,7 @@ export interface AgentWijzigingUitkomst {
   straks: string;
   verandert: boolean;
 }
-/** B556: ARIA als cockpit voor alle instellingen (`instellingen_cockpit.rs`). */
+/** B557: ARIA als cockpit voor alle instellingen (`instellingen_cockpit.rs`). */
 export interface InstellingOptie {
   sleutel: string;
   label: string;

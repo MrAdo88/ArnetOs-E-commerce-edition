@@ -475,7 +475,7 @@ const ARIA_HANDELINGEN: [Handeling; 35] = [
     // B517 stap 3: een agent zet een ontbrekend Shopify-recht aan in het Dev Dashboard (computerbediening met één goedkeuring;
     // B545: met een opgeslagen login logt de agent zelf in en keurt hij het akkoord van Shopify goed).
     h("shopify_recht_regelen", "Een agent een ontbrekend Shopify-recht laten aanzetten in het Shopify Dev Dashboard"),
-    // B556: ARIA als cockpit voor alle instellingen (`instellingen_cockpit`). Tonen en geschiedenis lezen alleen; wijzigen
+    // B557: ARIA als cockpit voor alle instellingen (`instellingen_cockpit`). Tonen en geschiedenis lezen alleen; wijzigen
     // en terugzetten zijn een voorstel dat pas na jouw klik op Bevestigen gebeurt. Nooit sleutels, nooit eigen rechten omhoog.
     h("instellingen_tonen", "De echte instellingen tonen van een agent, het systeem, modellen, koppelingen, workflows, ARNET Brain, weergave of wat ARIA mag (alleen lezen, nooit sleutels)"),
     h("instellingen_geschiedenis", "Laten zien welke instellingen wanneer zijn gewijzigd, met oude en nieuwe waarde (alleen lezen)"),
@@ -615,7 +615,7 @@ pub const ARIA_STAPPEN: [AriaStap; 82] = [
     s("browserNav", &["navigeren"], false, false),
     s("businessPause", &["arnet"], true, false),
     s("agentSetting", &["arnet"], true, false),
-    // B556: instellingen tonen en de geschiedenis lezen alleen binnen ARNET; wijzigen en terugzetten pas na Bevestigen
+    // B557: instellingen tonen en de geschiedenis lezen alleen binnen ARNET; wijzigen en terugzetten pas na Bevestigen
     // (en `instellingen_cockpit::bevestigen` weigert bij de noodstop).
     s("instellingenTonen", &["arnet"], false, true),
     s("instellingenGeschiedenis", &["arnet"], false, true),

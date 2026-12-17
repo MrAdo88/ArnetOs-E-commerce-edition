@@ -3728,7 +3728,7 @@ fn one_action(h: &serde_json::Value) -> Option<String> {
             let (g, a) = (woord(&h["gereedschap"])?, woord(&h["actie"])?);
             Some(format!("stel agent {agent} in recht {g} {a} {}", if h["aan"].as_bool() == Some(false) { "uit" } else { "aan" }))
         }
-        // B556: instellingen tonen, wijzigen (voorstel + Bevestigen), geschiedenis en terugzetten (`instellingen_cockpit`).
+        // B557: instellingen tonen, wijzigen (voorstel + Bevestigen), geschiedenis en terugzetten (`instellingen_cockpit`).
         "instellingen_tonen" => {
             let o = h["onderwerp"].as_str().or(h["agent"].as_str()).unwrap_or("").trim().to_lowercase();
             let ok = o.chars().count() <= 60 && o.chars().all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'));
@@ -7781,7 +7781,7 @@ mod tests {
         assert_eq!(read_action(r#"{"antwoord":"Keur goed","handeling":{"soort":"goedkeuring_accepteren"}}"#), None);
     }
     #[test]
-    fn b556_instellingen_worden_vaste_opdrachtzinnen() {
+    fn b557_instellingen_worden_vaste_opdrachtzinnen() {
         let raw = |h: serde_json::Value| json!({"antwoord": "x", "handeling": h}).to_string();
         assert_eq!(read_action(&raw(json!({"soort": "instellingen_tonen", "onderwerp": "Agent Shopify"}))).as_deref(), Some("toon instellingen agent shopify"));
         assert_eq!(read_action(&raw(json!({"soort": "instellingen_tonen"}))).as_deref(), Some("toon instellingen agents"));

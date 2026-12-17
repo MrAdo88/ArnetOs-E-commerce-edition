@@ -855,7 +855,7 @@ export interface Backend {
   agentApplyPreset(agentId: string | null, preset: "aanbevolen" | "beperkt" | "ontwikkelaar"): Promise<AgentBulkResult>;
   /** B517: agent instellen vanuit de chat. Zonder `confirmed` alleen laten zien wat er verandert. */
   ariaAgentWijzigen(agent: string, change: AgentWijziging, confirmed: boolean): Promise<AgentWijzigingUitkomst>;
-  /** B556: ARIA als cockpit voor alle instellingen. Voorstellen verandert niets; alleen bevestigen (de knop) schrijft. */
+  /** B557: ARIA als cockpit voor alle instellingen. Voorstellen verandert niets; alleen bevestigen (de knop) schrijft. */
   ariaInstellingenTonen(onderwerp: string): Promise<InstellingenOverzicht>;
   ariaInstellingVoorstellen(sleutel: string, waarde: string, door: "ARIA" | "gebruiker"): Promise<InstellingWijziging>;
   ariaInstellingBevestigen(id: number): Promise<InstellingWijziging>;

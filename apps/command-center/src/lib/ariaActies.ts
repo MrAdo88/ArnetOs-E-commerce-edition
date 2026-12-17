@@ -115,7 +115,7 @@ export type AriaStep =
   | { type: "automationToggle"; action: "gepauzeerd" | "actief"; query: string }
   /** B517: een agent instellen vanuit de chat (recht, profiel of AI-model; altijd eerst Bevestigen). */
   | { type: "agentSetting"; agent: string; change: AgentWijziging }
-  /** B556: ARIA als cockpit voor alle instellingen: tonen (tabel), wijzigen en terugzetten (altijd eerst Bevestigen), geschiedenis. */
+  /** B557: ARIA als cockpit voor alle instellingen: tonen (tabel), wijzigen en terugzetten (altijd eerst Bevestigen), geschiedenis. */
   | { type: "instellingenTonen"; onderwerp: string }
   | { type: "instellingWijzigen"; sleutel: string; waarde: string; door?: "ARIA" | "gebruiker" }
   | { type: "instellingenGeschiedenis"; periode: string }
@@ -158,7 +158,7 @@ export type AriaConfirm =
   | { kind: "shopChange"; shop: ShopId; changeKind: "prijs" | "voorraad" | "status"; product: string; value: string }
   | { kind: "businessPause"; paused: boolean }
   | { kind: "agentSetting"; agent: string; change: AgentWijziging }
-  /** B556: een vastgelegd voorstel; alleen de klik (of jouw getypte "ja") bevestigt het, nooit ARIA zelf. */
+  /** B557: een vastgelegd voorstel; alleen de klik (of jouw getypte "ja") bevestigt het, nooit ARIA zelf. */
   | { kind: "instelling"; id: number; label: string }
   | { kind: "automationToggle"; id: number; title: string; status: "gepauzeerd" | "actief" }
   | { kind: "briefingSend" }
@@ -212,9 +212,9 @@ export interface AriaResult {
   blockedWork?: WorkItem[];
   /** Gevonden eerdere gesprekken en uitkomsten (1-klik teruglezen in de chat). */
   pastHits?: PastConversationHit[];
-  /** B556: de echte instellingen als tabel met schakelaars (elke schakelaar wordt eerst een voorstel met Bevestigen). */
+  /** B557: de echte instellingen als tabel met schakelaars (elke schakelaar wordt eerst een voorstel met Bevestigen). */
   instellingen?: InstellingenOverzicht;
-  /** B556: de geschiedenis van instellingen (wie, wanneer, oud → nieuw, uitkomst), met "Terugzetten". */
+  /** B557: de geschiedenis van instellingen (wie, wanneer, oud → nieuw, uitkomst), met "Terugzetten". */
   wijzigingen?: InstellingWijziging[];
 }
 
@@ -1300,7 +1300,7 @@ export function agentSettingStep(raw: string): AriaStep | null {
   return { type: "agentSetting", agent, change: { soort: "model", aanbieder: m[6].toLowerCase(), model: m[7] ?? "" } };
 }
 
-/** B556: opdrachtzinnen van de kern (instellingen_tonen, instelling_wijzigen, instellingen_geschiedenis, instelling_terugzetten)
+/** B557: opdrachtzinnen van de kern (instellingen_tonen, instelling_wijzigen, instellingen_geschiedenis, instelling_terugzetten)
  * en een paar gewone vragen ("wat is er gisteren gewijzigd?", "toon de rechten van de shopify-agent"). */
 export function instellingStep(raw: string): AriaStep | null {
   const t = raw.trim().replace(/[.?!]+$/, "").trim();
@@ -1320,7 +1320,7 @@ export function instellingStep(raw: string): AriaStep | null {
   return null;
 }
 
-/** B556: de kaart bij een voorstel (nu → straks, gevolg, risico) met Bevestigen. */
+/** B557: de kaart bij een voorstel (nu → straks, gevolg, risico) met Bevestigen. */
 export function instellingVoorstelResult(step: AriaStep, w: InstellingWijziging): AriaResult {
   if (!w.verandert) return { step, outcome: "gelukt", message: `${w.label} staat al op ${w.nu}. Er is niets veranderd.` };
   const kop = w.terug_van ? `Terugzetten van wijziging #${w.terug_van}: ${w.label}` : w.label;

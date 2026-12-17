@@ -1266,7 +1266,7 @@ describe("ARIA-acties (B102)", () => {
     expect(onbekend.message).toMatch(/In je team/);
   });
 
-  it("B556: opdrachtzinnen voor instellingen tonen, wijzigen, geschiedenis en terugzetten", async () => {
+  it("B557: opdrachtzinnen voor instellingen tonen, wijzigen, geschiedenis en terugzetten", async () => {
     const t = await targets();
     const p = (text: string) => parseAriaCommand(text, PAGES_ALL, t);
     expect(p("toon instellingen agent shopify")).toEqual([{ type: "instellingenTonen", onderwerp: "agent shopify" }]);
@@ -1286,7 +1286,7 @@ describe("ARIA-acties (B102)", () => {
     expect(p("wijzig instelling systeem.weer_plaats naar Utrecht; open nu.nl")?.[0]?.type).not.toBe("instellingWijzigen");
   });
 
-  it("B556: ARIA toont echte rechten, zet een leesrecht pas na Bevestigen, controleert het, en zet het terug", async () => {
+  it("B557: ARIA toont echte rechten, zet een leesrecht pas na Bevestigen, controleert het, en zet het terug", async () => {
     const backend = createMockBackend();
     const t = await backend.ariaTargets();
     const p = (text: string) => parseAriaCommand(text, PAGES_ALL, t);
@@ -1330,7 +1330,7 @@ describe("ARIA-acties (B102)", () => {
     expect(await webLezen()).toBe(false);
   });
 
-  it("B556: systeem, model, koppeling en workflow vanuit de chat; niet bevestigd = geen effect; grenzen", async () => {
+  it("B557: systeem, model, koppeling en workflow vanuit de chat; niet bevestigd = geen effect; grenzen", async () => {
     const backend = createMockBackend();
     const t = await backend.ariaTargets();
     const p = (text: string) => parseAriaCommand(text, PAGES_ALL, t);

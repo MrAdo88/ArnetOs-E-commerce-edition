@@ -18,7 +18,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
-## ARIA als cockpit voor alle instellingen (B556) (17-12)
+## ARIA als cockpit voor alle instellingen (B557) (17-12)
 
 ✅ Gebouwd en getest. Audit en plan: [ARIA-INSTELLINGEN-COCKPIT.md](ARIA-INSTELLINGEN-COCKPIT.md). Database nu SCHEMA_V92.
 - **Zien:** "toon de rechten van de Shopify-agent" (of "toon instellingen systeem/modellen/koppelingen/workflows/brain/weergave/aria") geeft een tabel in de chat met de echte waarden uit ARNET, met schakelaars.

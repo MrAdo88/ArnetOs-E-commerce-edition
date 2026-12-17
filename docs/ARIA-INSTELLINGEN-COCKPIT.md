@@ -1,4 +1,4 @@
-# ARIA als cockpit voor alle instellingen (B556): audit en plan
+# ARIA als cockpit voor alle instellingen (B557): audit en plan
 
 Opdracht van de founder ("ARIA Universal Control & Configuration System", 17-12-2026): ARIA wordt de plek in de chat
 waar je elke instelling van ARNET OS ziet en verandert, in gewoon Nederlands. Elke wijziging is echt, staat in de

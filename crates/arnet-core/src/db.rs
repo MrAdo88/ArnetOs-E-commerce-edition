@@ -1967,7 +1967,7 @@ pub const SCHEMA_V90: &str = "";
 /// "verlopen" en kan de gebruiker haar verlengen of wissen. De kolom komt erbij met `add_column_once`.
 pub const SCHEMA_V91: &str = "";
 
-/// V92 (B556, ARIA als cockpit voor alle instellingen, `instellingen_cockpit.rs`): elke wijziging die ARIA voorstelt,
+/// V92 (B557, ARIA als cockpit voor alle instellingen, `instellingen_cockpit.rs`): elke wijziging die ARIA voorstelt,
 /// met oude en nieuwe waarde (JSON), gevolg, risico en uitkomst. Een voorstel (`voorgesteld`) verandert niets; pas de
 /// klik van de gebruiker maakt er `toegepast` (na controle) of `mislukt` van. Ook `afgewezen` en `verlopen`.
 /// `terug_van` = het nummer van de wijziging die een terugzetvoorstel terugdraait.

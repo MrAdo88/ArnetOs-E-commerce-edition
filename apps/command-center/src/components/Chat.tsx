@@ -439,7 +439,7 @@ export function Chat({
     };
     if (reply === "nee") {
       setConfirmed((c) => ({ ...c, [key]: true }));
-      // B556: een getypt "nee" op een instellingsvoorstel staat als afgewezen in de geschiedenis.
+      // B557: een getypt "nee" op een instellingsvoorstel staat als afgewezen in de geschiedenis.
       if (r.confirm?.kind === "instelling") void backend.ariaInstellingAfwijzen(r.confirm.id).catch(() => undefined);
       say(t("aria.intent.declined"), "gestopt");
       return true;
@@ -589,13 +589,13 @@ export function Chat({
     await executeSteps(id, steps, [], true);
   };
 
-  /** B556: na een bevestigde instelling meteen tonen wat er nu geldt (en niet later met oude gegevens overschrijven). */
+  /** B557: na een bevestigde instelling meteen tonen wat er nu geldt (en niet later met oude gegevens overschrijven). */
   const naInstelling = async () => {
     await Promise.allSettled([reloadSettings(), reloadWeergave?.() ?? Promise.resolve()]);
     onChange();
   };
 
-  /** B556: een klik in de instellingentabel of de geschiedenis is jouw eigen opdracht (nooit van de AI). */
+  /** B557: een klik in de instellingentabel of de geschiedenis is jouw eigen opdracht (nooit van de AI). */
   const runUserSteps = async (steps: AriaStep[], text: string) => {
     const id = Date.now() + Math.random();
     setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id, text, fromAi: false, results: null, steps, running: true }]);
@@ -1407,7 +1407,7 @@ export function Chat({
                         setConfirmed((c) => ({ ...c, [key]: true }));
                         // B546: "Niet doen" op een terminalopdracht trekt ook de goedkeuring voor de hele taak in.
                         if (r.confirm?.kind === "terminal" && r.confirm.conversation !== undefined) void backend.ariaTerminalTask(r.confirm.conversation, false).catch(() => undefined);
-                        // B556: "Niet doen" sluit het voorstel af (staat als afgewezen in de geschiedenis).
+                        // B557: "Niet doen" sluit het voorstel af (staat als afgewezen in de geschiedenis).
                         if (r.confirm?.kind === "instelling") void backend.ariaInstellingAfwijzen(r.confirm.id).catch(() => undefined);
                         noteResult(key, r.confirm?.kind === "terminal" || r.confirm?.kind === "website" ? t("aria.notRun") : t("aria.notApplied"), a.id);
                       }}
