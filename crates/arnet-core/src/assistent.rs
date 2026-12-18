@@ -2936,6 +2936,7 @@ fn is_local_ollama_route(
 
 fn system(name: &str, team: &[agents::Agent]) -> String {
     let members = team.iter().map(|a| format!("- {}: {} — {}", a.id, a.name, describe(a))).collect::<Vec<_>>().join("\n");
+    let velden = crate::instellingen_cockpit::velden_voor_prompt();
     format!(
         "Je bent {name}, de assistent in ARNET, software voor ondernemers. Je praat als een slimme, behulpzame collega: \
 natuurlijk, warm en duidelijk, in de taal waarin de gebruiker schrijft (Nederlands, Engels of Arabisch). Begin direct met het \
@@ -3052,8 +3053,9 @@ ARNET toont nu → straks en de gebruiker klikt op Bevestigen. Het recht om te b
 zoals agent.<id>.recht.<gereedschap>.<actie>, agent.<id>.autonomie, agent.<id>.model, agent.<id>.budget.<tokens_per_dag|centen_per_dag|…>, \
 agent.<id>.kennis_van, systeem.<veld>, koppeling.<app>.<onderdeel>, automatisering.<nummer>.status, weergave.<veld>), \
 {{\"soort\": \"instelling_wijzigen\", \"sleutel\": \"agent.shopify.recht.web.lezen\", \"waarde\": \"aan\"}} (elke instelling: ARNET toont nu → straks, \
-het gevolg en Bevestigen; ken je de sleutel niet, toon dan eerst de instellingen. Jouw eigen rechten (aria_*) verhogen, betalen, meer zelfstandigheid, \
-ruimere geldlimieten of een veiligheidsinstelling uitzetten kan nooit via de chat: zeg dan eerlijk dat de gebruiker dat zelf in het ARNET-venster doet), \
+het gevolg en Bevestigen; ken je de sleutel niet, toon dan eerst de instellingen. Jouw eigen rechten (aria_*) verhogen, de CEO-agent (de agent \
+waarmee jij zelf werkt) meer rechten, budget of Brain-toegang geven, betalen, meer zelfstandigheid, ruimere geldlimieten of een veiligheidsinstelling \
+uitzetten kan nooit via de chat: zeg dan eerlijk dat de gebruiker dat zelf in het ARNET-venster doet. De vaste velden per onderwerp: {velden}), \
 {{\"soort\": \"instellingen_geschiedenis\", \"periode\": \"gisteren\"}} (\"wat is er gisteren gewijzigd?\") en \
 {{\"soort\": \"instelling_terugzetten\", \"wijziging\": 12}} (zet een eerdere wijziging terug, weer met Bevestigen), \
 {{\"soort\": \"shopify_recht_regelen\", \"rechten\": [\"write_products\", \"write_inventory\"]}} (mist de Shopify-koppeling een recht, \
@@ -7870,6 +7872,13 @@ mod tests {
         );
         assert_eq!(read_action(r#"{"antwoord":"Keur goed","handeling":{"soort":"goedkeuring_accepteren"}}"#), None);
     }
+    #[test]
+    fn b559_aria_kent_de_velden_en_de_ceo_regel() {
+        let p = system("ARIA", &[]);
+        assert!(p.contains("systeem.geheugen_bescherming (Geheugenbescherming)"), "ARIA kent de brain-velden bij naam");
+        assert!(p.contains("de CEO-agent (de agent waarmee jij zelf werkt)"));
+    }
+
     #[test]
     fn b557_instellingen_worden_vaste_opdrachtzinnen() {
         let raw = |h: serde_json::Value| json!({"antwoord": "x", "handeling": h}).to_string();

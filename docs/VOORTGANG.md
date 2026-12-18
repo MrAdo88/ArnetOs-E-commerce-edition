@@ -18,6 +18,16 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Instellingen-cockpit: vijf punten uit de live test (B559) (18-12)
+
+✅ Gebouwd en getest. Live test met ARIA (Claude Opus 5.5) op 18-12: tonen, wijzigen na Bevestigen met controle, geschiedenis, terugzetten, "Niet doen" en de grenzen werkten. Daaruit vijf punten:
+- **CEO-agent = ARIA zelf:** meer rechten, budget of Brain-toegang voor de CEO-agent kan niet meer via de chat (ook niet bij een al opgeslagen voorstel); strenger en een ander model wel.
+- **Lokale tijd** in de geschiedenis (was UTC).
+- **Geschiedenis één keer:** de chat noemt het aantal, de lijst eronder de details, met wie voorstelde en wie bevestigde of afwees.
+- **Spreeksnelheid** toont 1.2 in plaats van 1.2000000476837158; kommagetallen op 2 decimalen, ook bij de controle na het schrijven.
+- **ARIA kent de velden** per onderwerp bij naam (bijv. geheugenbescherming onder brain).
+- **Getest:** kern (`b559_*`, alle `instellingen_cockpit`-tests), Vitest (`ariaActies`, `ChatTerminal`), tsc. **Niet getest:** opnieuw live met ARIA na deze fix.
+
 ## ARIA als cockpit voor alle instellingen (B557) (17-12)
 
 ✅ Gebouwd en getest. Audit en plan: [ARIA-INSTELLINGEN-COCKPIT.md](ARIA-INSTELLINGEN-COCKPIT.md). Database nu SCHEMA_V92.

@@ -3857,6 +3857,7 @@ export function createMockBackend(
   const ARIA_EIGEN = "ARIA verhoogt nooit haar eigen rechten. Zet dit zelf aan in het ARNET-venster bij Instellingen → ARIA";
   const TOEGANG = "Meer toegang van buiten (andere AI-apps) zet je zelf aan in het ARNET-venster bij Instellingen → Koppelingen";
   const POORT = "Een veiligheidsinstelling zwakker maken kan niet vanuit de chat. Dat doe je zelf in het ARNET-venster bij Instellingen";
+  const ARIA_CEO = "De CEO-agent is de agent waarmee ARIA zelf werkt. Meer rechten, budget of Brain-toegang daarvoor zou ARIA's eigen rechten verhogen; dat zet je zelf bij Agents in het ARNET-venster";
   type CockpitRegel = ["vrij"] | ["nietRuimer", string] | ["nietZwakker", string];
   const COCKPIT_SYSTEEM: [string, string, string, CockpitRegel][] = [
     ["ai_provider", "AI-dienst (standaard voor alles)", "modellen", ["vrij"]],
@@ -3917,7 +3918,8 @@ export function createMockBackend(
         return {
           naam: `agent.${a.id}.recht.${g}.${h}`,
           label: `${a.name}: recht ${g} ${h}`,
-          regel: ["vrij"],
+          // B559: ARIA werkt als de CEO-agent; meer rechten voor die agent = meer voor ARIA zelf (zoals de kern).
+          regel: a.id === "ceo" ? ["nietRuimer", ARIA_CEO] : ["vrij"],
           lees: () => (st().current.config.tools[g] ?? []).includes(h),
           schrijf: (v, note) => {
             const cfg = structuredClone(st().current.config);

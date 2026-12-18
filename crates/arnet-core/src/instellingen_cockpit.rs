@@ -103,11 +103,29 @@ const BUDGET: [(&str, &str, bool); 4] = [
     ("centen_per_maand", "Eurocent per maand", true),
 ];
 
+/// De agent waarmee ARIA zelf praat en werkt (`assistent::send`: ARIA gebruikt "ceo" als model-agent).
+pub const ARIA_AGENT: &str = "ceo";
+const ARIA_AGENT_EIGEN: &str = "De CEO-agent is de agent waarmee ARIA zelf werkt. Meer rechten, budget of Brain-toegang daarvoor zou ARIA's eigen rechten verhogen; dat zet je zelf bij Agents in het ARNET-venster";
+
 /// Hoogste budgetwaarde die je via de chat kunt zetten (tokens of eurocent); past ruim in een i64.
 const MAX_BUDGET: u64 = 1_000_000_000_000;
 
 /// Onderwerpen voor [`overzicht`].
 pub const ONDERWERPEN: [&str; 8] = ["agents", "systeem", "modellen", "koppelingen", "workflows", "brain", "weergave", "aria"];
+
+/// B559: de vaste velden per onderwerp voor ARIA's prompt, zodat ze "geheugenbescherming" herkent als
+/// `systeem.geheugen_bescherming` (onderwerp brain) in plaats van te zeggen dat die instelling niet bestaat.
+pub fn velden_voor_prompt() -> String {
+    let mut delen = Vec::new();
+    for groep in ["modellen", "systeem", "koppelingen", "brain", "aria"] {
+        let v: Vec<String> = SYSTEEM.iter().filter(|v| v.groep == groep).map(|v| format!("systeem.{} ({})", v.naam, v.label)).collect();
+        if !v.is_empty() {
+            delen.push(format!("{groep}: {}", v.join(", ")));
+        }
+    }
+    delen.push(format!("weergave: {}", WEERGAVE.iter().map(|v| format!("weergave.{} ({})", v.naam, v.label)).collect::<Vec<_>>().join(", ")));
+    delen.join("; ")
+}
 
 /// Eén instelling, herkend uit haar sleutel.
 #[derive(Clone, Debug, PartialEq)]
@@ -150,6 +168,11 @@ impl Sleutel {
     }
 
     fn regel(&self) -> Regel {
+        // B559: ARIA praat en werkt als de CEO-agent (`assistent`: model_agent "ceo"). Meer rechten, budget of Brain-toegang
+        // voor die agent is dus meer voor ARIA zelf: dat gaat nooit via de chat, ook niet na Bevestigen.
+        if self.agent() == Some(ARIA_AGENT) && !matches!(self, Sleutel::Model { .. }) {
+            return Regel::NietRuimer(ARIA_AGENT_EIGEN);
+        }
         match self {
             Sleutel::Systeem(v) => veld_in(SYSTEEM, v).map(|v| v.regel).unwrap_or(Regel::Vrij),
             Sleutel::Weergave(_) | Sleutel::Koppeling(_) | Sleutel::Automatisering(_) | Sleutel::Model { .. } | Sleutel::KennisVan { .. } => Regel::Vrij,
@@ -236,7 +259,12 @@ fn lees(conn: &Connection, paths: &Paths, s: &Sleutel) -> Result<Value, String> 
         }
         Sleutel::KennisVan { .. } => json!(cfg()?.unwrap().kennis_van),
         Sleutel::Systeem(v) => settings_json(paths)?.get(*v).cloned().unwrap_or(Value::Null),
-        Sleutel::Weergave(v) => weergave_json(paths)?.get(*v).cloned().unwrap_or(Value::Null),
+        // B559: getallen in weergave.json zijn f32 (1.2 wordt 1.2000000476837158); afgerond op 2 decimalen zodat het
+        // overzicht 1.2 toont en de controle na het schrijven (1.1 → f32 → terug) niet onterecht "mislukt" zegt.
+        Sleutel::Weergave(v) => match weergave_json(paths)?.get(*v).cloned().unwrap_or(Value::Null) {
+            Value::Number(n) if !n.is_i64() && !n.is_u64() => n.as_f64().map(|f| json!((f * 100.0).round() / 100.0)).unwrap_or(Value::Number(n)),
+            w => w,
+        },
         Sleutel::Koppeling(k) => json!(!store::load_settings(paths)?.apps_off.iter().any(|x| x == k)),
         Sleutel::Automatisering(id) => json!(crate::planner::get(conn, *id)?.status),
     })
@@ -289,7 +317,7 @@ fn lees_waarde(s: &Sleutel, oud: &Value, t: &str) -> Result<Value, String> {
             .ok_or_else(|| format!("Noem een heel getal tot {MAX_BUDGET} of \"geen\"")),
         _ => match oud {
             Value::Bool(_) => aan_uit(t).map(Value::Bool).ok_or_else(|| "Kies aan of uit".into()),
-            Value::Number(n) if n.is_f64() && !n.is_i64() && !n.is_u64() => t.replace(',', ".").parse::<f64>().map(|n| json!(n)).map_err(|_| "Noem een getal".into()),
+            Value::Number(n) if n.is_f64() && !n.is_i64() && !n.is_u64() => t.replace(',', ".").parse::<f64>().ok().filter(|n| n.is_finite()).map(|n| json!((n * 100.0).round() / 100.0)).ok_or_else(|| "Noem een getal".to_string()),
             Value::Number(_) => t.parse::<i64>().map(|n| json!(n)).map_err(|_| "Noem een heel getal".into()),
             Value::Array(_) if leeg => Ok(json!([])),
             Value::Array(_) => Ok(json!(t.split([',', ' ']).map(|x| x.trim().to_lowercase()).filter(|x| !x.is_empty()).collect::<Vec<_>>())),
@@ -1132,6 +1160,67 @@ mod tests {
             assert!(bevestigen(&conn, &p, w.id).is_err());
             assert_eq!(get(&conn, w.id).unwrap().status, "mislukt");
         }
+    }
+
+    #[test]
+    fn b559_ceo_agent_is_aria_zelf() {
+        let (_d, p, conn) = setup();
+        let cfg = agentconfig::get(&conn, ARIA_AGENT).unwrap().config;
+        assert!(!cfg.tools.get("bestanden").is_some_and(|o| o.iter().any(|x| x == "lezen")), "test gaat uit van: CEO leest geen bestanden");
+        // Ruimer voor de CEO-agent = ruimer voor ARIA: geweigerd, met uitleg waar het wel kan.
+        let fout = voorstellen(&conn, &p, "agent.ceo.recht.bestanden.lezen", "aan", "ARIA").unwrap_err();
+        assert!(fout.contains("ARIA") && fout.contains("ARNET-venster"), "{fout}");
+        assert!(voorstellen(&conn, &p, "agent.ceo.recht.bestanden.lezen", "aan", "gebruiker").is_err(), "ook niet als de gebruiker het in de chat typt");
+        assert!(voorstellen(&conn, &p, "agent.ceo.kennis_van", "finance", "ARIA").is_err());
+        let mut met_limiet = cfg.clone();
+        met_limiet.budget.tokens_per_day = Some(1000);
+        agentconfig::save(&conn, &p, ARIA_AGENT, &met_limiet, agentconfig::USER, "test").unwrap();
+        assert!(voorstellen(&conn, &p, "agent.ceo.budget.tokens_per_dag", "5000", "ARIA").is_err());
+        assert!(voorstellen(&conn, &p, "agent.ceo.budget.tokens_per_dag", "geen", "ARIA").is_err());
+        // Strenger mag wel, en het model kiezen ook (dat is geen recht).
+        assert!(voorstellen(&conn, &p, "agent.ceo.budget.tokens_per_dag", "500", "ARIA").is_ok());
+        let (g, h) = cfg.tools.iter().next().map(|(g, o)| (g.clone(), o[0].clone())).unwrap();
+        assert!(voorstellen(&conn, &p, &format!("agent.ceo.recht.{g}.{h}"), "uit", "ARIA").is_ok());
+        assert!(voorstellen(&conn, &p, "agent.ceo.model", "anthropic claude-haiku-5-5", "ARIA").is_ok());
+        // In de tabel staan de uit-schakelaars van de CEO-agent grijs, met uitleg.
+        let o = overzicht(&conn, &p, "agent ceo").unwrap();
+        let rij = o.rijen.iter().find(|r| r.sleutel == "agent.ceo.recht.bestanden").unwrap();
+        assert!(rij.opties.iter().filter(|x| !x.aan).all(|x| !x.wijzigbaar && x.uitleg.is_some()));
+        let lezen = rij.opties.iter().find(|x| x.sleutel.ends_with(".lezen")).unwrap();
+        assert!(lezen.uitleg.as_deref().is_some_and(|u| u.contains("ARIA")), "{:?}", lezen.uitleg);
+        // Een opgeslagen voorstel van vóór deze regel: bevestigen beoordeelt opnieuw en schrijft niets.
+        conn.execute(
+            "INSERT INTO instelling_wijzigingen (voorgesteld_at, voorgesteld_door, sleutel, label, oud, nieuw, gevolg, risico, status, resultaat) VALUES (?1, 'ARIA', 'agent.ceo.recht.bestanden.lezen', 'x', 'false', 'true', '', 'midden', 'voorgesteld', '')",
+            [store::now()],
+        )
+        .unwrap();
+        let id = conn.last_insert_rowid();
+        assert!(bevestigen(&conn, &p, id).is_err());
+        assert_ne!(get(&conn, id).unwrap().status, "toegepast");
+        assert!(!agentconfig::get(&conn, ARIA_AGENT).unwrap().config.tools.get("bestanden").is_some_and(|o| o.iter().any(|x| x == "lezen")));
+    }
+
+    #[test]
+    fn b559_kommagetal_afgerond_en_gecontroleerd() {
+        let (_d, p, conn) = setup();
+        // weergave.json bewaart f32: 1.1 komt terug als 1.100000023841858. Het overzicht toont 1.1 en de controle klopt.
+        let w = voorstellen(&conn, &p, "weergave.voice_speed", "1,1", "gebruiker").unwrap();
+        assert_eq!(w.straks, "1.1");
+        assert_eq!(bevestigen(&conn, &p, w.id).unwrap().status, "toegepast");
+        let rij = overzicht(&conn, &p, "weergave").unwrap().rijen.into_iter().find(|r| r.sleutel == "weergave.voice_speed").unwrap();
+        assert_eq!(rij.waarde, "1.1");
+        let w = voorstellen(&conn, &p, "weergave.voice_speed", "1.234", "gebruiker").unwrap();
+        assert_eq!(w.straks, "1.23");
+        assert_eq!(bevestigen(&conn, &p, w.id).unwrap().status, "toegepast");
+        assert!(voorstellen(&conn, &p, "weergave.voice_speed", "NaN", "gebruiker").is_err());
+    }
+
+    #[test]
+    fn b559_velden_voor_prompt() {
+        let v = velden_voor_prompt();
+        assert!(v.contains("brain: ") && v.contains("systeem.geheugen_bescherming (Geheugenbescherming)"), "{v}");
+        assert!(v.contains("weergave.voice_speed") && v.contains("systeem.computer_control"), "{v}");
+        assert!(SYSTEEM.iter().all(|f| v.contains(&format!("systeem.{} (", f.naam))), "elk veld staat erin");
     }
 
     #[test]

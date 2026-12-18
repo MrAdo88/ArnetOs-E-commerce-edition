@@ -1,3 +1,4 @@
+import { lokaleTijd, wieTekst } from "../lib/instellingenTekst";
 import { useState } from "react";
 import type { InstellingenOverzicht, InstellingRij, InstellingWijziging } from "../lib/types";
 
@@ -96,8 +97,9 @@ export function WijzigingenLijst({ lijst, onTerugzetten, busy }: { lijst: Instel
       {lijst.map((w) => (
         <li key={w.id}>
           <span className="aria-file-name small-text">
-            #{w.id} {w.voorgesteld_at.slice(0, 16).replace("T", " ")} · <strong>{w.label}</strong>: {w.nu} → {w.straks} · {w.status}
-            {w.terug_van ? ` (terugzetten van #${w.terug_van})` : ""} · door {w.voorgesteld_door}
+            #{w.id} {lokaleTijd(w.voorgesteld_at)} · <strong>{w.label}</strong>: {w.nu} → {w.straks} · {w.status}
+            {w.resultaat ? ` (${w.resultaat})` : ""}
+            {w.terug_van ? ` (terugzetten van #${w.terug_van})` : ""} · {wieTekst(w)}
           </span>
           {w.status === "toegepast" && (
             <button className="btn small ghost" disabled={busy} onClick={() => onTerugzetten(w.id)}>
