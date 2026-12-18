@@ -2,6 +2,8 @@
 
 pub mod aanbevolen;
 pub mod rekenen;
+pub mod belofte_controle;
+pub mod programmas_tonen;
 pub mod sleutels;
 pub mod winkelfeiten;
 #[cfg(test)]

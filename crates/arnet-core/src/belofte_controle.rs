@@ -1,0 +1,131 @@
+//! Controle op beloofde voorstellen (Fase 4, vaardigheid 2).
+//!
+//! Belooft een antwoord van ARIA dat er een voorstel, kaart of knop klaarstaat,
+//! terwijl er geen voorstel bij het antwoord hoort, dan geeft `corrigeer` een
+//! korte eerlijke correctiezin terug. Pure functies, zonder neveneffecten.
+
+/// De correctiezin die achter een loze belofte komt.
+pub const CORRECTIE: &str =
+    "Let op: bij dit antwoord staat geen voorstel of knop. Er is niets klaargezet; vraag het me opnieuw.";
+
+/// Stukjes tekst (kleine letters) die beloven dat er iets klaarstaat.
+const BELOFTES: &[&str] = &[
+    "klik op toepassen",
+    "klik op bevestigen",
+    "klik op uitvoeren",
+    "knop toepassen",
+    "knop bevestigen",
+    "knop uitvoeren",
+    "je ziet het voorstel",
+    "je ziet de wijziging",
+    "je ziet de kaart",
+    "als voorstel",
+    "stel de wijziging nu voor",
+    "stel ik nu voor",
+    "ik stel nu voor",
+];
+
+/// Stukjes tekst die juist zeggen dat er (nog) niets klaarstaat.
+const ONTKENNINGEN: &[&str] = &[
+    "nog geen",
+    "nog niets",
+    "geen voorstel",
+    "geen wijziging",
+    "geen kaart",
+    "geen knop",
+    "niets klaar",
+    "niet klaar",
+    "niet voorgesteld",
+];
+
+/// Waar het om moet gaan voordat "staat klaar" een belofte is ("De koffie staat klaar" is er geen).
+const ONDERWERPEN: &[&str] = &["voorstel", "wijziging", "kaart", "knop"];
+
+fn zin_belooft(zin: &str) -> bool {
+    if ONTKENNINGEN.iter().any(|o| zin.contains(o)) {
+        return false;
+    }
+    let klaar = (zin.contains("staat klaar") || zin.contains("staan klaar")) && ONDERWERPEN.iter().any(|o| zin.contains(o));
+    klaar || BELOFTES.iter().any(|b| zin.contains(b))
+}
+
+/// Geeft een correctiezin als `antwoord` een voorstel, kaart of knop belooft
+/// terwijl `heeft_voorstel` false is; anders `None`.
+pub fn corrigeer(antwoord: &str, heeft_voorstel: bool) -> Option<String> {
+    if heeft_voorstel {
+        return None;
+    }
+    let klein = antwoord.to_lowercase();
+    let belooft = klein
+        .split(|c: char| matches!(c, '.' | '!' | '?' | ';' | '\n'))
+        .any(|zin| zin_belooft(zin.trim()));
+    if belooft {
+        Some(CORRECTIE.to_string())
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn echte_zin_1_wijziging_als_voorstel() {
+        let r = corrigeer("Je ziet de wijziging als voorstel met de knop Toepassen.", false);
+        assert_eq!(r.as_deref(), Some(CORRECTIE));
+    }
+
+    #[test]
+    fn echte_zin_2_voorstel_met_knop() {
+        let r = corrigeer(
+            "Je ziet het voorstel met de knop Toepassen. Er verandert pas iets als jij klikt.",
+            false,
+        );
+        assert_eq!(r.as_deref(), Some(CORRECTIE));
+    }
+
+    #[test]
+    fn echte_zin_3_nog_geen_wijziging() {
+        assert_eq!(corrigeer("Ik heb nog geen wijziging voorgesteld.", false), None);
+    }
+
+    #[test]
+    fn met_voorstel_geen_correctie() {
+        assert_eq!(corrigeer("Klik op Toepassen om het door te voeren.", true), None);
+    }
+
+    #[test]
+    fn zonder_belofte_geen_correctie() {
+        assert_eq!(corrigeer("De omzet van deze week is nog niet bekend.", false), None);
+    }
+
+    #[test]
+    fn hoofdletters_maken_niet_uit() {
+        let r = corrigeer("KLIK OP BEVESTIGEN om door te gaan.", false);
+        assert_eq!(r.as_deref(), Some(CORRECTIE));
+    }
+
+    #[test]
+    fn er_staat_nog_geen_voorstel() {
+        assert_eq!(corrigeer("Er staat nog geen voorstel klaar.", false), None);
+    }
+
+    #[test]
+    fn voorstel_staat_klaar_en_uitvoeren() {
+        assert!(corrigeer("Het voorstel staat klaar.", false).is_some());
+        assert!(corrigeer("Klik op Uitvoeren!", false).is_some());
+        assert!(corrigeer("Ik stel de wijziging nu voor.", false).is_some());
+    }
+
+    #[test]
+    fn staat_klaar_over_iets_anders_is_geen_belofte() {
+        assert_eq!(corrigeer("Je rapport van deze week staat klaar in het scherm Rapporten.", false), None);
+        assert_eq!(corrigeer("De bestellingen staan klaar om te verzenden.", false), None);
+    }
+
+    #[test]
+    fn correctiezin_zelf_geeft_geen_correctie() {
+        assert_eq!(corrigeer(CORRECTIE, false), None);
+    }
+}

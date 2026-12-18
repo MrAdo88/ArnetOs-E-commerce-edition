@@ -3147,6 +3147,7 @@ pub fn run() {
             aria::aria_history,
             aria::aria_read_document,
             aria::aria_hardware,
+            aria::aria_programs,
             aria::aria_create_file,
             aria::aria_website,
             aria::aria_open_url,

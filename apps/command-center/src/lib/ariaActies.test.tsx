@@ -1090,6 +1090,15 @@ describe("ARIA-acties (B102)", () => {
     expect(p("what hardware do i have")).toEqual([{ type: "hardware" }]);
     const [hw] = await runAriaSteps(p("welke hardware heb ik?")!, d);
     expect(hw.outcome).toBe("gelukt");
+
+    // Live test 18-12: welke programma's zijn gekoppeld (alleen lezen); "draaien" blijft de lijst met open programma's.
+    for (const vraag of ["welke programma's zijn gekoppeld?", "Welke programmas mag je bedienen", "toon gekoppelde programma's", "which apps can you control?"]) {
+      expect(p(vraag), vraag).toEqual([{ type: "programs" }]);
+    }
+    expect(p("welke programma's draaien er?")).not.toEqual([{ type: "programs" }]);
+    const [pr] = await runAriaSteps(p("welke programma's zijn gekoppeld?")!, d);
+    expect(pr.outcome).toBe("gelukt");
+    expect(pr.message).toContain("mag ARIA openen en bedienen");
     expect(hw.message).toContain("Werkgeheugen (RAM)");
     expect(hw.message).toContain("Videokaart (GPU)");
 

@@ -829,7 +829,7 @@ pub fn bouw(conn: &rusqlite::Connection, paths: &crate::store::Paths, settings: 
     let endpoints = crate::ai::Endpoints::default();
     let gen = |systeem: &str, vraag: &str| {
         noodstop(paths)?;
-        crate::agentconfig::generate(conn, settings, &endpoints, crate::assistent::ARIA, systeem, vraag)
+        crate::agentconfig::generate(conn, settings, &endpoints, crate::instellingen_cockpit::ARIA_AGENT, systeem, vraag)
     };
     bouw_met(&basis(), naam, opdracht, &gen)
 }
@@ -837,6 +837,21 @@ pub fn bouw(conn: &rusqlite::Connection, paths: &crate::store::Paths, settings: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Live test 18-12: `bouw` vroeg het model op onder de naam "aria". Zo'n agent bestaat niet (ARIA werkt met het
+    /// model van de CEO-agent), dus elke echte bouw stopte met "Onbekende agent: aria". De AI is hier onbereikbaar:
+    /// de bouw mislukt dus nog steeds (vóórdat er een map is gemaakt), maar niet meer op de agent.
+    #[test]
+    fn bouw_gebruikt_een_agent_die_in_het_team_staat() {
+        let d = tempfile::tempdir().unwrap();
+        let p = crate::store::Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        let conn = crate::db::open_in_memory().unwrap();
+        assert!(crate::agents::get(&conn, crate::instellingen_cockpit::ARIA_AGENT).is_ok());
+        assert!(crate::agents::get(&conn, crate::assistent::ARIA).is_err(), "\"aria\" is geen agent in het team");
+        let s = crate::store::Settings { ai_provider: "ollama".into(), ai_model: "proef".into(), ollama_url: "http://127.0.0.1:9".into(), ..Default::default() };
+        let fout = bouw(&conn, &p, &s, "Proef", "Een kleine proefsite met één pagina").unwrap_err();
+        assert!(!fout.contains("Onbekende agent"), "{fout}");
+    }
 
     fn tijdelijk(naam: &str) -> PathBuf {
         let p = std::env::temp_dir().join(format!("arnet-websites-{naam}-{}", std::process::id()));

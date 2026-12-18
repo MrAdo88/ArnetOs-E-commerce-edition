@@ -388,7 +388,7 @@ const fn h(soort: &'static str, beschrijving: &'static str) -> Handeling {
 }
 
 /// Het register van ARIA's handelingen. Wat hier niet staat, kan ARIA niet aanvragen.
-const ARIA_HANDELINGEN: [Handeling; 35] = [
+const ARIA_HANDELINGEN: [Handeling; 36] = [
     h("website_openen", "Een website openen in je browser (alleen http(s), geen adressen in je eigen netwerk)"),
     h("zoeken_op_internet", "Een zoekpagina openen in je browser"),
     h("web_zoeken", "Op internet zoeken en de resultaten laten zien"),
@@ -400,6 +400,7 @@ const ARIA_HANDELINGEN: [Handeling; 35] = [
     h("map_openen", "Een bekende map op je computer openen (Bureaublad, Documenten, Downloads, Afbeeldingen, Video's, Muziek of de ARNET-map)"),
     h("winkel_ophalen", "Winkelgegevens ophalen (alleen lezen)"),
     h("hardware_tonen", "Laten zien welke hardware je computer heeft"),
+    h("programmas_tonen", "Laten zien welke programma's aan ARNET gekoppeld zijn (alleen lezen)"),
     h("arnet_code_status", "De stand van de eigen ArnetOS-broncode tonen"),
     h("arnet_code_zoeken", "Zoeken in de eigen ArnetOS-broncode (alleen lezen)"),
     h("arnet_code_lezen", "Een stuk van een broncodebestand lezen (hooguit 300 regels)"),
@@ -509,12 +510,13 @@ pub fn aria_handelingen() -> &'static [Handeling] {
 /// in `assistent.rs`). Website, programma, scherm of bestand openen staat hier bewust niet in: dat gebeurt op je scherm.
 /// B407: ook pagina's en documenten lezen telt mee (onderzoek: meerdere bronnen in één stap lezen).
 /// B410: en opzoeken (zoeken + de beste pagina's lezen op de achtergrond).
-const ALLEEN_LEZEN: [&str; 18] = [
+const ALLEEN_LEZEN: [&str; 19] = [
     "web_zoeken",
     "internet_opzoeken",
     "bestand_zoeken",
     "winkel_ophalen",
     "hardware_tonen",
+    "programmas_tonen",
     "arnet_code_status",
     "arnet_code_zoeken",
     "arnet_code_lezen",
@@ -599,7 +601,7 @@ const fn s(soort: &'static str, deur: &'static [&'static str], bevestigen: bool,
     AriaStap { soort, deur, bevestigen, bij_noodstop }
 }
 
-pub const ARIA_STAPPEN: [AriaStap; 82] = [
+pub const ARIA_STAPPEN: [AriaStap; 83] = [
     s("app", &["navigeren"], false, false),
     s("approvalDecide", &["arnet"], false, true),
     s("approvalList", &["arnet"], false, true),
@@ -641,6 +643,7 @@ pub const ARIA_STAPPEN: [AriaStap; 82] = [
     s("folder", &["navigeren"], false, false),
     s("followLink", &["navigeren", "lezen"], false, false),
     s("hardware", &["navigeren"], false, false),
+    s("programs", &["navigeren"], false, false),
     s("history", &["arnet"], false, false),
     s("latest", &["navigeren"], false, false),
     s("modelChoice", &["arnet"], false, false),
