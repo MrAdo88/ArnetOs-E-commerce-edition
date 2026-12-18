@@ -2646,7 +2646,8 @@ export function SettingsPage() {
       <section className="card" role="region" aria-label="Amazon koppelen">
         <h2>Amazon (Seller Central)</h2>
         <p className="muted">
-          Voor Amazon heb je een eigen ontwikkelaarsapp nodig (Seller Central → Apps en diensten → Apps ontwikkelen; rol "Product Listing"). Vul daarna de
+          Voor Amazon heb je een eigen ontwikkelaarsapp nodig (Seller Central → Apps en diensten → Apps ontwikkelen; rol "Product Listing", en voor je bestellingen ook
+          "Inventory and Order Tracking"). Vul daarna de
           Client ID, het Client secret, de vernieuwingssleutel (refresh token) en je Verkopers-ID (Seller Central → Instellingen → Accountgegevens) in. De
           marktplaats is standaard Nederland. Alles blijft in de beveiligde sleutelopslag van je computer. ARNET laat elke wijziging eerst door Amazon
           controleren en past pas daarna echt aan, alleen na jouw goedkeuring of als routine die jij zelf aanzet.

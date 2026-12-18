@@ -56,6 +56,10 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - **Onterechte bewijsnoot:** wat ARIA uit een andere sessie las, telde als haar eigen onderzoek op internet en zette de bewijscontrole aan. Nu niet meer.
 - **Getest:** kern 12/12 (`b549_…`, b535, b536), chattest `ChatTerminal.test.tsx`, tsc schoon. Niet live getest met de echte AI.
 
+## Amazon-bestellingen lezen; stille week ook voor Amazon (B566) (18-12)
+
+✅ Op main. ARNET leest bij elke Amazon-ronde de bestellingen van 35 dagen (Orders API, geen klantgegevens) en bewaart ze; de stille week kijkt nu ook naar Amazon. Nodig: rol "Inventory and Order Tracking" in je Amazon-ontwikkelaarsapp (Instellingen → Amazon zegt het erbij). Amazon-bestellingen tellen niet mee voor voorraad doortellen of verkopen per product (geen SKU per bestelling). Getest met een nagebootste Amazon (`amazon::tests::b566_*`, `stille_week::tests::b566_*`); nog niet tegen een echt Amazon-account.
+
 ## Stille week ook voor WooCommerce en bol.com (B565) (18-12)
 
 ✅ Op main. Vervolg op fase D (B558), die alleen Shopify deed.

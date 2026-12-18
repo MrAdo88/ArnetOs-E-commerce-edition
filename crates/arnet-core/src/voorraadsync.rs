@@ -326,6 +326,13 @@ pub fn refresh_channels(conn: &Connection, paths: &Paths, minutes: i64) -> Resul
             Ok(n) => {
                 append_log(paths, "Shopify", "Amazon-listings gelezen", &format!("{n} listing(s)"))?;
                 fresh.push("amazon");
+                // B566: bestellingen (35 dagen) bewaren, voor de stille week. Alleen lezen; geen klantgegevens.
+                let after = (chrono::Utc::now() - chrono::Duration::days(crate::amazon::BESTELLINGEN_DAGEN)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+                let r = crate::amazon::client().and_then(|a| a.orders(&after)).and_then(|o| crate::verkopen::store(conn, "amazon", &crate::verkopen::amazon_lines(&o)));
+                match r {
+                    Ok(_) => crate::verkopen::mark_read(conn, "amazon")?,
+                    Err(e) => append_log(paths, "Shopify", "Amazon-bestellingen lezen mislukt", &e)?,
+                }
             }
             Err(e) => {
                 crate::amazon::record_error(conn, &e)?;
@@ -453,7 +460,7 @@ fn new_lines(conn: &Connection, master: &str, since: &str) -> Result<Vec<Line>, 
     let mut stmt = conn
         .prepare(
             "SELECT c.channel, c.line_id, c.sku, c.quantity, c.at FROM channel_sales c
-             WHERE c.channel <> ?1 AND c.quantity > 0 AND c.at >= ?2 AND c.seen_at >= ?2
+             WHERE c.channel <> ?1 AND c.channel <> 'amazon' AND c.quantity > 0 AND c.at >= ?2 AND c.seen_at >= ?2
                AND NOT EXISTS (SELECT 1 FROM voorraad_aftrek_regels r WHERE r.channel = c.channel AND r.line_id = c.line_id)
              ORDER BY c.at, c.channel, c.line_id",
         )
