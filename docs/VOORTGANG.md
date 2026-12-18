@@ -51,6 +51,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - **Onterechte bewijsnoot:** wat ARIA uit een andere sessie las, telde als haar eigen onderzoek op internet en zette de bewijscontrole aan. Nu niet meer.
 - **Getest:** kern 12/12 (`b549_…`, b535, b536), chattest `ChatTerminal.test.tsx`, tsc schoon. Niet live getest met de echte AI.
 
+## Stille week ook voor WooCommerce en bol.com (B565) (18-12)
+
+✅ Op main. Vervolg op fase D (B558), die alleen Shopify deed.
+- **Kern (`stille_week.rs`):** dezelfde regels als bij Shopify, gelezen uit de bewaarde verkopen (`channel_sales`); eerst de koppeling (fout, niet meer ingesteld of bestellingen langer dan 24 uur niet opgehaald). Per winkel een eigen regel in de briefing en een eigen "één keer per week".
+- **Eerlijk:** bij bol.com staat erbij dat afgehandelde bestellingen maar 48 uur zichtbaar zijn. Amazon niet: ARNET leest geen Amazon-bestellingen.
+- **Getest:** `stille_week::tests` (WooCommerce: koppeling eerst, geannuleerd telt niet, twee regels van één bestelling tellen één keer; bol.com: weinig bestellingen is geen stille week, kanttekening 48 uur) en de bestaande `ceo::` en `verkopen` tests.
+
 ## Wie gebruikte een herinnering, leren van bijsturen, stille week (B558, ARIA-interview ronde 3 fase D) (16-12)
 
 ✅ Gebouwd en lokaal getest op de werktak `claude/aria-wensen-d` (nog niet samengevoegd). Database nu SCHEMA_V94.

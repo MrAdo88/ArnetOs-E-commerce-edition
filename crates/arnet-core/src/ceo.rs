@@ -334,6 +334,13 @@ fn facts(conn: &Connection, paths: &Paths, settings: &Settings) -> Result<Vec<St
     if let Ok(Some(regel)) = stille_week_regel(conn, settings, chrono::Local::now().date_naive()) {
         lines.push(regel);
     }
+    // B565: hetzelfde voor WooCommerce en bol.com (uit de bewaarde verkopen), elke winkel zijn eigen "één keer per week".
+    let vandaag = chrono::Local::now().date_naive();
+    for (sleutel, regel) in crate::stille_week::regels(conn, vandaag, chrono::Utc::now()) {
+        if let Ok(Some(regel)) = een_keer_per_week(conn, &sleutel, regel, vandaag) {
+            lines.push(regel);
+        }
+    }
     Ok(lines)
 }
 
@@ -346,6 +353,11 @@ pub const STILLE_WEEK_OPNIEUW_DAGEN: i64 = 7;
 fn stille_week_regel(conn: &Connection, settings: &Settings, vandaag: chrono::NaiveDate) -> Result<Option<String>, String> {
     let stand = crate::shopify::week_stand(conn, crate::shopify::is_configured(settings), vandaag, chrono::Utc::now())?;
     let Some((sleutel, regel)) = crate::shopify::week_regel(&stand) else { return Ok(None) };
+    een_keer_per_week(conn, sleutel, regel, vandaag)
+}
+
+/// Een melding hooguit één keer per `STILLE_WEEK_OPNIEUW_DAGEN` dagen (per sleutel); op de dag zelf blijft ze staan.
+fn een_keer_per_week(conn: &Connection, sleutel: &str, regel: String, vandaag: chrono::NaiveDate) -> Result<Option<String>, String> {
     let dag = vandaag.format("%Y-%m-%d").to_string();
     let gemeld: Option<String> = conn
         .query_row("SELECT dag FROM briefing_meldingen WHERE sleutel = ?1", [sleutel], |r| r.get(0))

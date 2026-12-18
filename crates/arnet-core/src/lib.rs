@@ -150,6 +150,7 @@ pub mod runtime;
 pub mod secrets;
 pub mod serverpakket;
 pub mod shopify;
+pub mod stille_week;
 pub mod shopify_schrijven;
 pub mod store;
 pub mod stream;
