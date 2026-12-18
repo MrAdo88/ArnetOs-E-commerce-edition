@@ -653,6 +653,22 @@ pub async fn aria_hardware() -> Result<arnet_core::studio_engine::HardwareReport
     .await
 }
 
+/// Programma's die ARIA mag bedienen (toegestaan en niet uitgesloten), als leesbare tekst. Zelfde filter als bediening_feit.
+#[tauri::command]
+pub async fn aria_programs() -> Result<String, String> {
+    crate::blocking_task(|| {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        aria_acties::check(&p, &settings, "navigeren")?;
+        let apps = arnet_core::desktop_apps::installed();
+        let namen: Vec<&str> = apps.iter().filter(|a| arnet_core::volledige_toegang::app_mag(&settings.aria_apps_allowed, &a.id) && arnet_core::desktop_apps::nooit_bedienen(&a.name).is_none()).map(|a| a.name.as_str()).collect();
+        let tekst = arnet_core::programmas_tonen::programmas_tekst(&namen);
+        let _ = aria_acties::record(&p, "lezen", "programma's", "gelukt", &format!("{} programma('s)", namen.len()));
+        Ok(tekst)
+    })
+    .await
+}
+
 /// Nieuw bestand aanmaken in een bekende map (nooit stilzwijgend overschrijven; geen uitvoerbare bestanden).
 #[tauri::command]
 pub async fn aria_create_file(folder: String, name: String, content: String, overwrite: bool, confirmed: bool) -> Result<aria_beheer::ActionReport, String> {

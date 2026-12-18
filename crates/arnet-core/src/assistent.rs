@@ -2906,7 +2906,7 @@ Antwoord met precies één JSON-object: {{\"antwoord\": \"<tekst>\", \"taken\": 
 Optioneel \"handeling\" (alleen lezen/openen): internet_opzoeken(vraag), eerdere_gesprekken_zoeken(vraag), sessie_lezen(sessie), website_openen(url), \
 zoeken_op_internet(zoekterm) (alleen als de gebruiker de zoekpagina wil zien), web_zoeken(tekst), \
 programma_openen(naam), scherm_openen(scherm), bestand_zoeken(zoekterm), bestand_openen(naam), \
-map_openen(map: bureaublad|documenten|downloads|afbeeldingen|videos|muziek|arnet), hardware_tonen, \
+map_openen(map: bureaublad|documenten|downloads|afbeeldingen|videos|muziek|arnet), hardware_tonen, programmas_tonen, \
 arnet_code_status, arnet_code_zoeken(tekst), arnet_code_lezen(bestand,van,tot), arnet_code_wijzigen(bestand,oud,nieuw,reden), \
 arnet_code_testen(onderdeel), goedkeuringen_tonen, openstaande_opdracht_hervatten(opdracht), winkel_ophalen(winkel), \
 bestand_lezen(naam), webpagina_lezen(url), terminal_opdracht(opdracht,map,reden) (een voorstel: de gebruiker klikt \
@@ -2993,7 +2993,7 @@ Antwoord met precies één JSON-object: {{\"antwoord\": \"<jouw bericht aan de g
 Laat \"taken\" leeg als je het zelf beantwoordt. \
 Vraagt de gebruiker je iets te DOEN op de computer of in ARNET, dan voer je het uit met \"handeling\": één object of \
 een lijst van hooguit 4 die na elkaar gebeuren (hooguit 8 als ze allemaal alleen lezen: web_zoeken, internet_opzoeken, \
-eerdere_gesprekken_zoeken, sessie_lezen, bestand_zoeken, winkel_ophalen, hardware_tonen, arnet_code_status, arnet_code_zoeken, arnet_code_lezen, goedkeuringen_tonen). Mogelijk zijn: \
+eerdere_gesprekken_zoeken, sessie_lezen, bestand_zoeken, winkel_ophalen, hardware_tonen, programmas_tonen, arnet_code_status, arnet_code_zoeken, arnet_code_lezen, goedkeuringen_tonen). Mogelijk zijn: \
 {{\"soort\": \"internet_opzoeken\", \"vraag\": \"<korte, goede zoekvraag, bijv. 'nieuwste iPhone prijs Nederland'>\"}} (ARNET \
 zoekt op internet en leest de beste pagina's op de achtergrond, zonder browser; daarna krijg je ze als genummerde bronnen terug \
 en antwoord je. Dit is je standaard om informatie op te zoeken; bij een vraag over meerdere dingen gerust 2 tot 3 in één lijst), \
@@ -3013,7 +3013,7 @@ lezen. Voor een gewone informatievraag is internet_opzoeken sneller), \
 {{\"soort\": \"bestand_openen\", \"naam\": \"<bestandsnaam>\"}}, \
 {{\"soort\": \"map_openen\", \"map\": \"bureaublad\" | \"documenten\" | \"downloads\" | \"afbeeldingen\" | \"videos\" | \"muziek\" | \"arnet\"}} \
 (opent die map op de computer, bijv. bij 'laat eens zien wat er in mijn downloadmap staat'; andere mappen kan ARNET niet openen), \
-{{\"soort\": \"hardware_tonen\"}}, {{\"soort\": \"arnet_code_status\"}}, \
+{{\"soort\": \"hardware_tonen\"}}, {{\"soort\": \"programmas_tonen\"}}, {{\"soort\": \"arnet_code_status\"}}, \
 {{\"soort\": \"arnet_code_zoeken\", \"tekst\": \"<zoekwoorden>\"}}, \
 {{\"soort\": \"arnet_code_lezen\", \"bestand\": \"<pad uit een zoekuitkomst>\", \"van\": <regel>, \"tot\": <regel>}} (hooguit 300 regels), \
 {{\"soort\": \"arnet_code_wijzigen\", \"bestand\": \"<pad>\", \"oud\": \"<exacte bestaande tekst>\", \"nieuw\": \"<nieuwe tekst>\", \"reden\": \"<waarom>\"}}, \
@@ -3649,6 +3649,8 @@ fn one_action(h: &serde_json::Value) -> Option<String> {
             safe.then(|| format!("open het bestand {name}"))
         }
         "hardware_tonen" => Some("welke hardware heb ik".into()),
+        // Live test 18-12: de lijst met programma's die ARIA mag openen en bedienen (alleen lezen).
+        "programmas_tonen" => Some("welke programma's zijn gekoppeld".into()),
         // Geen ";" of "," in de tekst: die zouden de opdrachtzin in meer opdrachten knippen.
         "web_zoeken" => plain(&h["tekst"], 160).filter(|q| q.chars().count() >= 2).map(|q| format!("zoek op internet naar {q}")),
         "arnet_code_status" => Some("toon arnetos broncode".into()),
@@ -5171,6 +5173,15 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     }
     if !voorgesteld.is_empty() {
         answer.push_str(&format!("\n\n{}", lang.memory_proposed(&voorgesteld)));
+    }
+    // Live test 18-12 (vaardigheid van ARIA zelf): zegt het antwoord dat er een voorstel, kaart of knop klaarstaat terwijl
+    // ARNET bij dit bericht niets toont, dan zegt ARNET dat er eerlijk onder (gezien: drie keer "klik op Toepassen"
+    // zonder knop). Alleen Nederlands: de herkenning kent alleen Nederlandse zinnen.
+    let heeft_voorstel = handelt || !started.is_empty() || !already.is_empty() || !scheduled.is_empty() || !voorgesteld.is_empty();
+    if speaker == ARIA && lang == Lang::Nl {
+        if let Some(correctie) = crate::belofte_controle::corrigeer(&answer, heeft_voorstel) {
+            answer.push_str(&format!("\n\n({correctie})"));
+        }
     }
     let message_id = add_message(conn, id, "assistent", &answer)?;
     if let Some(ref model_label) = used_model {
@@ -7400,6 +7411,23 @@ mod tests {
         let summary = seen.lock().unwrap()[1].2.clone();
         assert!(summary.contains("Zomerdeal") && summary.contains("Contentplanning 2 weken"));
         assert_eq!(seen.lock().unwrap().len(), 2, "precies twee AI-aanroepen: plan en samenvatting");
+    }
+
+    /// Live test 18-12: een beloofde knop zonder voorstel krijgt een eerlijke zin eronder; met een echt voorstel niet.
+    #[test]
+    fn beloofde_knop_zonder_voorstel_wordt_eerlijk_benoemd() {
+        let (_d, p, conn) = setup();
+        let (s, _) = ai(vec![
+            json!({"antwoord": "De oorzaak staat op regel 832. Je ziet het voorstel met de knop Toepassen.", "taken": []}).to_string(),
+            json!({"antwoord": "De oorzaak staat op regel 832; ik heb nog geen wijziging voorgesteld.", "taken": []}).to_string(),
+        ]);
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Waarom lukt de website niet?").unwrap();
+        let a = &v.messages[1].content;
+        assert!(a.contains(crate::belofte_controle::CORRECTIE), "{a}");
+        assert!(v.code_wijziging.is_none());
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "En nu?").unwrap();
+        let a = &v.messages.last().unwrap().content;
+        assert!(!a.contains(crate::belofte_controle::CORRECTIE), "{a}");
     }
 
     /// Meting fase 6 (B93, 7B): geen teambelofte zonder gestart werk, en een antwoord dat na

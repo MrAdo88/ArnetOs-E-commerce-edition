@@ -18,6 +18,12 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Live test van ARIA: herstellingen en twee eigen vaardigheden (B569) (18-12)
+
+✅ Gebouwd en getest. Een website bouwen via de chat werkt weer (gaf "Onbekende agent: aria"). ARIA kan nu ook wijzigingen van meer regels en in de grote bestanden aan haar eigen code voorstellen. Nieuw: "welke programma's zijn gekoppeld?" geeft de lijst met programma's die ARIA mag bedienen, en een beloofde knop die er niet is krijgt een eerlijke zin eronder.
+- **Getest:** kern (`websitebouwer`, `arnet_broncode`, `programmas_tonen`, `belofte_controle`, `beloofde_knop_zonder_voorstel_wordt_eerlijk_benoemd`, volledige `--lib`), Vitest `ariaActies`, tsc.
+- **Nog open:** ARIA's eigen testknop werkt alleen met de standaard-bouwketen; agent-rechten via de chat komen niet in de instellingen-geschiedenis.
+
 ## Instellingen-cockpit: één kaart per voorstel in de chat (B568) (18-12)
 
 ✅ Gebouwd en getest. Vraag je hetzelfde instellingen-voorstel twee keer, dan staat er nog maar één kaart met Bevestigen; de herhaling toont een korte regel dat het voorstel hierboven al klaarstaat.

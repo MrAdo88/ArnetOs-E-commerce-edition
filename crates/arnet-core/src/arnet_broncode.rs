@@ -20,7 +20,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 const MAX_LIST: usize = 300;
 const MAX_HITS: usize = 50;
-const MAX_WRITE: usize = 256 * 1024;
+// Live test 18-12: 256 KB sloot precies de bestanden uit waar ARIA het vaakst moet zijn (assistent.rs 538 KB, werk.rs
+// 471 KB, mock.ts 737 KB): elk voorstel daarin gaf "Resultaat te groot". 1 MB dekt ze met ruimte.
+const MAX_WRITE: usize = 1024 * 1024;
 
 static BACKUP_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -890,6 +892,18 @@ pub fn edit_file_in(
                 rep.message = rep.error.clone();
                 return rep;
             }
+            // Live test 18-12: op Windows staan de bestanden met CRLF op schijf, terwijl ARIA de tekst met losse \n
+            // aanlevert (zo leest ze hem ook). Elk voorstel van meer dan één regel mislukte daardoor met "staat niet
+            // (precies zo) in het bestand". Heeft het bestand CRLF en het voorstel niet, dan krijgen `oud` en `nieuw`
+            // dezelfde regeleinden als het bestand; zo blijft het bestand ook na de wijziging in één stijl.
+            let (old_crlf, new_crlf);
+            let (old, new_text) = if before.contains("\r\n") && !old.contains('\r') {
+                old_crlf = old.replace('\n', "\r\n");
+                new_crlf = new_text.replace("\r\n", "\n").replace('\n', "\r\n");
+                (old_crlf.as_str(), new_crlf.as_str())
+            } else {
+                (old, new_text)
+            };
             // Ook overlappende plekken tellen ("aa" komt in "aaa" twee keer voor): anders lijkt een plek uniek die het niet is.
             match (0..before.len()).filter(|&i| before.is_char_boundary(i) && before[i..].starts_with(old)).count() {
                 0 => {
@@ -1258,5 +1272,26 @@ mod tests {
         assert!(rep.message.contains("diff afgekapt") && rep.message.contains("regels niet getoond"), "{}", rep.message.lines().last().unwrap_or(""));
         assert!(rep.diff.contains("regel nummer 399"));
         assert_eq!(diff_kort("kort"), "kort");
+    }
+
+    /// Live test 18-12: een voorstel van meer dan één regel (met \n) moet ook passen op een bestand met
+    /// Windows-regeleinden, en het bestand houdt daarna overal CRLF.
+    #[test]
+    fn voorstel_van_meer_regels_past_op_een_bestand_met_windows_regeleinden() {
+        let (_d, paths, repo) = fake_repo();
+        let pad = repo.join("crates/arnet-core/src/win.rs");
+        std::fs::write(&pad, "const LIJST: [&str; 2] = [\r\n    \"een\",\r\n    \"twee\",\r\n];\r\n").unwrap();
+        let oud = "const LIJST: [&str; 2] = [\n    \"een\",\n";
+        let nieuw = "const LIJST: [&str; 3] = [\n    \"een\",\n    \"nieuw\",\n";
+        let rep = edit_file(&paths, &repo, "crates/arnet-core/src/win.rs", Some(oud), nieuw, "test", true);
+        assert!(rep.error.is_empty(), "{rep:?}");
+        let na = std::fs::read_to_string(&pad).unwrap();
+        assert_eq!(na, "const LIJST: [&str; 3] = [\r\n    \"een\",\r\n    \"nieuw\",\r\n    \"twee\",\r\n];\r\n");
+        // Een bestand met alleen \n blijft precies zo werken als voorheen.
+        let lf = repo.join("crates/arnet-core/src/lf.rs");
+        std::fs::write(&lf, "a\nb\nc\n").unwrap();
+        let rep = edit_file(&paths, &repo, "crates/arnet-core/src/lf.rs", Some("a\nb\n"), "a\nx\n", "test", true);
+        assert!(rep.error.is_empty(), "{rep:?}");
+        assert_eq!(std::fs::read_to_string(&lf).unwrap(), "a\nx\nc\n");
     }
 }

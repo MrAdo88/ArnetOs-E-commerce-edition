@@ -584,6 +584,8 @@ export interface Backend {
   ariaSearchConversations(query: string, excludeConversationId?: number | null, limit?: number): Promise<PastConversationHit[]>;
   /** B245: hardware-detectie voor ARIA. */
   ariaHardware(): Promise<AriaHardwareReport>;
+  /** Programma's die ARIA mag bedienen (toegestaan en niet uitgesloten), als leesbare tekst. */
+  ariaPrograms(): Promise<string>;
   /** B245: nieuw bestand aanmaken in een bekende map (nooit stilzwijgend overschrijven). */
   ariaCreateFile(folder: string, name: string, content: string, overwrite: boolean, confirmed: boolean): Promise<AriaActionReport>;
   /** B513: een website bouwen of klonen in een nieuwe map (na de klik op Bevestigen); de map hoort daarna bij het gesprek. */
@@ -1466,6 +1468,7 @@ export const tauriBackend: Backend = {
   ariaSearchConversations: (query, excludeConversationId, limit) =>
     invoke("aria_search_conversations", { query, excludeConversationId: excludeConversationId ?? null, limit: limit ?? null }),
   ariaHardware: () => invoke("aria_hardware"),
+  ariaPrograms: () => invoke("aria_programs"),
   ariaCreateFile: (folder, name, content, overwrite, confirmed) => invoke("aria_create_file", { folder, name, content, overwrite, confirmed }),
   ariaWebsite: (conversation, soort, naam, opdracht, url, paginas) => invoke("aria_website", { conversation, soort, naam, opdracht, url, paginas }),
   ariaOpenUrl: (input) => invoke("aria_open_url", { input }),

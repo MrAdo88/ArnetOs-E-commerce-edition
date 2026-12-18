@@ -78,6 +78,8 @@ export type AriaStep =
   | { type: "readSession"; id: number }
   /** B245: hardware-detectie opvragen via ARIA. */
   | { type: "hardware" }
+  /** Vaardigheid 1: tonen welke programma's gekoppeld zijn (alleen lezen). */
+  | { type: "programs" }
   /** B245: nieuw tekst-/codebestand aanmaken in een bekende map (nooit stilzwijgend overschrijven). */
   | { type: "createFile"; folder: string; name: string; content: string }
   /** B245: vrij openbaar webadres openen in de ARNET Browser (geen lokale/privé-adressen). */
@@ -567,6 +569,11 @@ function openNamedStep(body: string): AriaStep | null {
 const HARDWARE_RE =
   /^(?:welke\s+(?:hardware|videokaart|gpu|processor|cpu)(?:\s+(?:heb\s+ik|heeft\s+(?:deze|mijn)\s+(?:computer|pc|laptop)|zit(?:ten)?\s+er\s+in))?|hoeveel\s+(?:ram|werkgeheugen|vram|schijfruimte)(?:\s+heb\s+ik)?|(?:toon|laat(?:\s+me)?\s+zien|wat\s+(?:zijn|is))(?:\s+(?:mijn|de))?\s+(?:hardware|systeemspecificaties|specificaties|specs|hardware\s+detectie)|hardware(?:\s+detectie|\s+info|\s+status)?|what\s+hardware\s+do\s+i\s+have|(?:show|check)\s+(?:my\s+)?(?:hardware|system\s+specs)|system\s+specs)\??$/;
 
+// Live test 18-12 (vaardigheid van ARIA zelf): welke programma's zijn gekoppeld, dus mag ARIA openen en bedienen.
+// "welke programma's draaien" hoort hier niet bij (dat is runningApps).
+export const PROGRAMS_RE =
+  /^(?:welke\s+(?:programma'?s|apps|applicaties)\s+(?:zijn|staan)\s+(?:er\s+)?(?:gekoppeld|toegestaan)|welke\s+(?:programma'?s|apps|applicaties)\s+(?:mag|kun|kan)\s+(?:je|jij|aria)\s+(?:openen|bedienen|openen\s+en\s+bedienen|starten|gebruiken)|(?:toon|laat(?:\s+me)?\s+zien)\s+(?:(?:de|mijn|alle)\s+)?(?:gekoppelde|toegestane)\s+(?:programma'?s|apps|applicaties)|which\s+(?:programs|apps)\s+(?:are\s+(?:linked|connected|allowed)|can\s+you\s+(?:open|control|use)))\s*[?.!]*$/i;
+
 const ARNET_SRC_STATUS_RE =
   /^(?:(?:toon|laat(?:\s+me)?\s+zien|wat\s+is\s+de\s+status\s+van|inspecteer|check|show)\s+(?:(?:de|mijn|the)\s+)?(?:arnetos|arnet\s*os)\s+(?:eigen\s+)?(?:broncode|source(?:\s+code)?|code)|(?:arnetos|arnet\s*os)\s+(?:eigen\s+)?(?:broncode|source(?:\s+code)?)(?:\s+status)?)$/;
 
@@ -833,6 +840,7 @@ function today(): string {
 function manage(body: string, text: string, targets: AriaTargets, ctx: AriaContext | null | undefined): AriaStep | null {
   if (STOP_ALL.test(body)) return { type: "stopAll" };
   if (HARDWARE_RE.test(body)) return { type: "hardware" };
+  if (PROGRAMS_RE.test(body)) return { type: "programs" };
   if (ARNET_SRC_STATUS_RE.test(body)) return { type: "arnetSourceStatus" };
   if (ARNET_SRC_DIFF_RE.test(body)) return { type: "arnetSourceDiff" };
   if (ARNET_SRC_BACKUPS_RE.test(body)) return { type: "arnetSourceBackups" };
@@ -1624,6 +1632,9 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
       } else if (step.type === "hardware") {
         const hw = await d.backend.ariaHardware();
         r = { step, outcome: "gelukt", message: hw.summary };
+      } else if (step.type === "programs") {
+        const progs = await d.backend.ariaPrograms();
+        r = { step, outcome: "gelukt", message: progs };
       } else if (step.type === "createFile") {
         const rep = await d.backend.ariaCreateFile(step.folder, step.name, step.content, true, false);
         r = reportResult(step, rep);
@@ -3174,6 +3185,7 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
       case "followLink":
         return t("aria.say.open", { name: first.text });
       case "hardware":
+      case "programs":
       case "arnetSourceStatus":
       case "arnetSourceDiff":
       case "arnetSourceBackups":
