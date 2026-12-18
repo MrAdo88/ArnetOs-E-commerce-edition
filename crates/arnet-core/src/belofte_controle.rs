@@ -46,7 +46,12 @@ fn zin_belooft(zin: &str) -> bool {
         return false;
     }
     let klaar = (zin.contains("staat klaar") || zin.contains("staan klaar")) && ONDERWERPEN.iter().any(|o| zin.contains(o));
-    klaar || BELOFTES.iter().any(|b| zin.contains(b))
+    // Live gezien (18-12, na de eerste versie): "Ik stel nu de groene knop voor in index.html" en "Bevestig hem met
+    // Toepassen", zonder voorstel erbij. De woorden staan dan niet naast elkaar, dus per zin op de losse delen letten.
+    let knop = ["toepassen", "bevestigen", "uitvoeren"].iter().any(|k| zin.contains(&format!("met {k}")) || zin.contains(&format!("op {k}")));
+    let aangewezen = knop && ["bevestig", "klik"].iter().any(|w| zin.contains(w));
+    let stelt_voor = zin.contains(" nu ") && (zin.contains("ik stel ") || zin.contains("stel ik ")) && zin.contains(" voor");
+    klaar || aangewezen || stelt_voor || BELOFTES.iter().any(|b| zin.contains(b))
 }
 
 /// Geeft een correctiezin als `antwoord` een voorstel, kaart of knop belooft
@@ -122,6 +127,15 @@ mod tests {
     fn staat_klaar_over_iets_anders_is_geen_belofte() {
         assert_eq!(corrigeer("Je rapport van deze week staat klaar in het scherm Rapporten.", false), None);
         assert_eq!(corrigeer("De bestellingen staan klaar om te verzenden.", false), None);
+    }
+
+    #[test]
+    fn live_gezien_woorden_staan_niet_naast_elkaar() {
+        assert!(corrigeer("Ik stel nu de groene knop voor in index.html.", false).is_some());
+        assert!(corrigeer("De kleur is aangepast. Bevestig hem met Toepassen.", false).is_some());
+        assert!(corrigeer("Klik daar op Uitvoeren; dat lukt alleen als Node.js op je computer staat.", false).is_some());
+        assert_eq!(corrigeer("Ik stel voor dat je eerst de koppeling met Shopify vernieuwt.", false), None);
+        assert_eq!(corrigeer("Wijzigingen toepassen doe je in het scherm Instellingen.", false), None);
     }
 
     #[test]
