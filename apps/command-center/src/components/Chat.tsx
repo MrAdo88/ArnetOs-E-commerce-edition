@@ -564,6 +564,14 @@ export function Chat({
     // B320: "zoek dat op internet", "waar staat dat" na een eerder bericht: de zoekterm staat in het gesprek, niet in
     // deze zin. Dan beslist de AI (die het gesprek kent en zelf een zoekopdracht met de echte term kan aanvragen).
     if (!fromAi && lastMsgIdRef.current > 0 && refersBack(raw) && steps.every((s) => s.type === "search" || s.type === "webSearch")) return false;
+    // B560: "ga verder met de afbeeldingen voor Shopify" slaat meestal op het werk uit het gesprek, niet op een
+    // projectbestand. Is er geen bestand dat past, dan beslist de AI (die het gesprek kent) in plaats van "Mislukt".
+    if (!fromAi && steps.length === 1 && steps[0].type === "plan") {
+      const plan = steps[0];
+      const exts = [...new Set(plan.apps.flatMap((a) => a.project))];
+      const found = await backend.ariaLatestFiles(exts, plan.query, null).catch(() => null);
+      if (found !== null && found.length === 0) return false;
+    }
     const id = Date.now() + Math.random();
     setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id, text: raw, fromAi, results: null, steps, running: true }]);
     // Fase B: eerst hardop zeggen wat ARIA gaat doen; het echte resultaat volgt na de controle.
