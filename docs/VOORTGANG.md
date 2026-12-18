@@ -23,6 +23,12 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 ✅ Gebouwd en getest. Klik je twee keer op dezelfde schakelaar, dan krijg je hetzelfde voorstel terug in plaats van een tweede dat daarna mislukt. Zet je de schakelaar terug vóór Bevestigen, of stelt ARIA een andere waarde voor, dan vervalt het oude voorstel ("vervangen") en geldt alleen de nieuwste knop.
 - **Getest:** kern (`b561_een_open_voorstel_per_instelling`, alle `instellingen_cockpit`-tests en de volledige `--lib`), Vitest (`ariaActies`, `ChatTerminal`), tsc.
 
+## "Ga verder met …" pakt het gesprek op als er geen projectbestand is (B560) (18-12)
+
+- **Probleem:** "ga door met de afbeeldingen voor shopify" gaf "Mislukt: ik vind geen projectbestand", omdat de zin altijd als bestandsplan (B134) werd gelezen.
+- **Oplossing:** `Chat.tsx` kijkt bij een getypte zin eerst of er een passend projectbestand is. Zonder bestand gaat de zin naar de AI met het gesprek erbij; met bestand blijft het plan.
+- **Getest:** `ChatFollowUp.test.tsx` (twee nieuwe tests: zonder bestand naar de AI, met bestand het plan).
+
 ## Instellingen-cockpit: vijf punten uit de live test (B559) (18-12)
 
 ✅ Gebouwd en getest. Live test met ARIA (Claude Opus 5.5) op 18-12: tonen, wijzigen na Bevestigen met controle, geschiedenis, terugzetten, "Niet doen" en de grenzen werkten. Daaruit vijf punten:
