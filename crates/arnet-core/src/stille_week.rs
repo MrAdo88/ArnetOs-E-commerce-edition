@@ -8,7 +8,8 @@
 //! Een bestelling telt als er minstens één regel met een aantal boven 0 is (geannuleerd, terugbetaald of mislukt telt
 //! niet, zie `verkopen`). bol.com toont afgehandelde bestellingen maar 48 uur: ARNET bewaart elke ronde wat het ziet, maar
 //! was ARNET langer dan 2 dagen uit, dan kan er iets ontbreken. Daarom noemt de regel voor bol.com dat er eerlijk bij.
-//! Amazon: ARNET leest (nog) geen Amazon-bestellingen, dus daar is geen stille week te zien.
+//! Amazon (B566): sinds ARNET Amazon-bestellingen leest (35 dagen terug, Orders API) telt Amazon ook mee. Zolang de rol
+//! "Inventory and Order Tracking" ontbreekt, zijn er geen bestellingen gelezen: dan geen gegevens, geen melding.
 
 use crate::db::err;
 use crate::shopify::{WeekStand, KOPPELING_VEROUDERD_UUR, STILLE_WEEK_MIN_PER_WEEK};
@@ -23,6 +24,8 @@ pub struct Kanaal {
 
 pub const WOO: Kanaal = Kanaal { kanaal: "woo", sync_tabel: "woo_sync", naam: "je WooCommerce-winkel" };
 pub const BOL: Kanaal = Kanaal { kanaal: "bol", sync_tabel: "bol_sync", naam: "bol.com" };
+/// B566: sinds ARNET Amazon-bestellingen leest (Orders API, `amazon::orders`).
+pub const AMAZON: Kanaal = Kanaal { kanaal: "amazon", sync_tabel: "amazon_sync", naam: "Amazon" };
 
 /// De stand van de afgelopen week voor één kanaal. `ingesteld`: is de koppeling nog ingesteld (sleutels aanwezig)?
 pub fn kanaal_stand(conn: &Connection, k: &Kanaal, ingesteld: bool, vandaag: chrono::NaiveDate, nu: chrono::DateTime<chrono::Utc>) -> Result<WeekStand, String> {
@@ -86,7 +89,7 @@ pub fn kanaal_regel(k: &Kanaal, stand: &WeekStand) -> Option<(String, String)> {
 
 /// Alle kanalen met hun regel (alleen de kanalen waar iets te melden is). Een fout bij één kanaal laat de andere staan.
 pub fn regels(conn: &Connection, vandaag: chrono::NaiveDate, nu: chrono::DateTime<chrono::Utc>) -> Vec<(String, String)> {
-    [(WOO, crate::woo::is_configured()), (BOL, crate::bol::is_configured())]
+    [(WOO, crate::woo::is_configured()), (BOL, crate::bol::is_configured()), (AMAZON, crate::amazon::is_configured())]
         .into_iter()
         .filter_map(|(k, ingesteld)| kanaal_stand(conn, &k, ingesteld, vandaag, nu).ok().and_then(|s| kanaal_regel(&k, &s)))
         .collect()
@@ -189,5 +192,18 @@ mod tests {
         assert!(regel.starts_with("Stille week bij bol.com:") && regel.ends_with("dan kan er iets ontbreken"), "{regel}");
         // Woo zonder gelezen bestellingen geeft niets; `regels` leest alleen ingestelde kanalen (hier geen sleutels).
         assert_eq!(kanaal_stand(&conn, &WOO, true, vandaag, nu).unwrap(), WeekStand::GeenGegevens);
+    }
+
+    #[test]
+    fn b566_amazon_telt_mee_voor_de_stille_week() {
+        let (_d, _p, conn) = setup();
+        let vandaag = chrono::Local::now().date_naive();
+        normaal(&conn, "amazon");
+        // Nog nooit bestellingen gelezen (bijv. rol ontbreekt): geen gegevens.
+        assert_eq!(kanaal_stand(&conn, &AMAZON, true, vandaag, chrono::Utc::now()).unwrap(), WeekStand::GeenGegevens);
+        gelezen(&conn, "amazon", 1);
+        let (sleutel, regel) = kanaal_regel(&AMAZON, &kanaal_stand(&conn, &AMAZON, true, vandaag, chrono::Utc::now()).unwrap()).unwrap();
+        assert_eq!(sleutel, "stille_week:amazon");
+        assert!(regel.starts_with("Stille week bij Amazon: de afgelopen 7 dagen geen bestellingen"), "{regel}");
     }
 }
