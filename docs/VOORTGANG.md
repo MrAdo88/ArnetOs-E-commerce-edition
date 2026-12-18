@@ -35,7 +35,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - **Onterechte bewijsnoot:** wat ARIA uit een andere sessie las, telde als haar eigen onderzoek op internet en zette de bewijscontrole aan. Nu niet meer.
 - **Getest:** kern 12/12 (`b549_…`, b535, b536), chattest `ChatTerminal.test.tsx`, tsc schoon. Niet live getest met de echte AI.
 
-## Wie gebruikte een herinnering, leren van bijsturen, stille week (B554, ARIA-interview ronde 3 fase D) (16-12)
+## Wie gebruikte een herinnering, leren van bijsturen, stille week (B558, ARIA-interview ronde 3 fase D) (16-12)
 
 ✅ Gebouwd en lokaal getest op de werktak `claude/aria-wensen-d` (nog niet samengevoegd). Database nu SCHEMA_V94.
 - **Wie gebruikte een herinnering:** in Geheugen staat onder elke goedgekeurde herinnering "Gebruikt door: Marketing (3×, laatst …)" of "Nog door geen enkele agent gebruikt.". Het telt alleen als de herinnering echt meeging naar het taalmodel van een agent en er een antwoord kwam; bekijken, nakijken en evaluaties tellen niet. ARIA gebruikt de CEO-agent, dus haar gebruik staat als "CEO". De demo heeft geen echte AI: daar staat alles als nog niet gebruikt.

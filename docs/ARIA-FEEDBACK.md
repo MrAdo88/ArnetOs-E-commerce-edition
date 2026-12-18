@@ -137,7 +137,7 @@ ARIA en de agents haar niet meer en staat ze in Geheugen als verlopen, met verle
 einddatum, en ARIA zegt dat. Nog niet: zien welke specialisten een herinnering gebruikten, leren van opnieuw vragen of inkorten,
 automatisering voorstellen bij een patroon en een stille week opmerken.
 
-**Status fase D (B554, 16 december 2026): gebouwd op de werktak `claude/aria-wensen-d`, nog niet samengevoegd.** (1) In Geheugen
+**Status fase D (B558, 16 december 2026): gebouwd op de werktak `claude/aria-wensen-d`, nog niet samengevoegd.** (1) In Geheugen
 staat per herinnering welke agents haar gebruikten (hoe vaak, wanneer laatst), of "nog door geen enkele agent gebruikt"; het telt
 alleen als de herinnering echt naar het taalmodel ging. (2) Zeg je "ik bedoelde …" of vraag je kort daarna vrijwel hetzelfde
 opnieuw met een paar woorden erbij, dan stelt ARIA één voorkeur voor (wacht op jouw ja, nooit dubbel). (3) De briefing merkt
