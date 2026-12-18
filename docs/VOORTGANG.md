@@ -18,6 +18,11 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Instellingen-cockpit: één open voorstel per instelling (B561) (18-12)
+
+✅ Gebouwd en getest. Klik je twee keer op dezelfde schakelaar, dan krijg je hetzelfde voorstel terug in plaats van een tweede dat daarna mislukt. Zet je de schakelaar terug vóór Bevestigen, of stelt ARIA een andere waarde voor, dan vervalt het oude voorstel ("vervangen") en geldt alleen de nieuwste knop.
+- **Getest:** kern (`b561_een_open_voorstel_per_instelling`, alle `instellingen_cockpit`-tests en de volledige `--lib`), Vitest (`ariaActies`, `ChatTerminal`), tsc.
+
 ## Instellingen-cockpit: vijf punten uit de live test (B559) (18-12)
 
 ✅ Gebouwd en getest. Live test met ARIA (Claude Opus 5.5) op 18-12: tonen, wijzigen na Bevestigen met controle, geschiedenis, terugzetten, "Niet doen" en de grenzen werkten. Daaruit vijf punten:

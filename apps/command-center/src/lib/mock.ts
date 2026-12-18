@@ -4033,10 +4033,20 @@ export function createMockBackend(
   const cockpitVoorstel = (s: CockpitSleutel, nieuw: unknown, door: string, terugVan: number | null): InstellingWijziging => {
     const oud = s.lees();
     const basis = { sleutel: s.naam, label: s.label, nu: cockpitTekst(oud), straks: cockpitTekst(nieuw), resultaat: "", voorgesteld_at: now(), voorgesteld_door: door === "gebruiker" ? "gebruiker" : "ARIA", besloten_at: null, terug_van: terugVan };
-    if (JSON.stringify(oud) === JSON.stringify(nieuw)) return { ...basis, id: 0, gevolg: "Dat staat al zo; er verandert niets", risico: "laag", goedkeuring: false, verandert: false, status: "toegepast" };
+    // B561 (zoals de kern): één open voorstel per instelling; dezelfde waarde = hetzelfde voorstel, anders vervalt het oude.
+    const gelijk = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+    const open = cockpitLog.filter((x) => x.sleutel === s.naam && x.status === "voorgesteld" && Date.now() - new Date(x.voorgesteld_at).getTime() <= 15 * 60_000);
+    const zelfde = open.find((x) => gelijk(x.nieuwW, nieuw));
+    if (zelfde && !gelijk(oud, nieuw)) return cockpitPubliek(zelfde);
+    const vervallen = (reden: string) => open.forEach((x) => Object.assign(x, { status: "vervangen", resultaat: reden, besloten_at: now() }));
+    if (gelijk(oud, nieuw)) {
+      vervallen("Vervallen: de instelling blijft zoals ze is");
+      return { ...basis, id: 0, gevolg: "Dat staat al zo; er verandert niets", risico: "laag", goedkeuring: false, verandert: false, status: "toegepast" };
+    }
     const [risico, gevolg] = cockpitBeoordeel(s, oud, nieuw);
     const w = { ...basis, id: cockpitLog.length + 1, gevolg, risico, goedkeuring: true, verandert: true, status: "voorgesteld", oudW: oud, nieuwW: nieuw };
     cockpitLog.push(w);
+    vervallen(`Vervangen door voorstel #${w.id}`);
     return cockpitPubliek(w);
   };
   const cockpitPubliek = (w: InstellingWijziging & { oudW: unknown; nieuwW: unknown }): InstellingWijziging => {
@@ -6668,6 +6678,7 @@ Map: ${folder ?? "~"}
     async ariaInstellingBevestigen(id) {
       const w = cockpitLog.find((x) => x.id === id);
       if (!w) throw `Wijziging ${id} bestaat niet`;
+      if (w.status === "vervangen") throw `Voorstel #${id} is vervangen door een nieuwer voorstel voor ${w.label}. Gebruik de Bevestigen-knop van dat voorstel`;
       if (w.status !== "voorgesteld") throw `Wijziging ${id} is al ${w.status}`;
       if (Date.now() - new Date(w.voorgesteld_at).getTime() > 15 * 60_000) {
         Object.assign(w, { status: "verlopen", resultaat: "Niet op tijd bevestigd", besloten_at: now() });
