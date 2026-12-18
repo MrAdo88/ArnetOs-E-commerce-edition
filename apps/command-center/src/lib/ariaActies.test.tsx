@@ -1356,6 +1356,30 @@ describe("ARIA-acties (B102)", () => {
     expect(hist.record).toContain(lokaleTijd(w.voorgesteld_at));
   });
 
+  it("B561: twee keer dezelfde schakelaar = één voorstel; terug naar de huidige waarde laat het voorstel vervallen", async () => {
+    const backend = createMockBackend();
+    const t = await backend.ariaTargets();
+    const p = (text: string) => parseAriaCommand(text, PAGES_ALL, t);
+    const d = deps(backend);
+    const [a] = await runAriaSteps(p("wijzig instelling agent.shopify.recht.web.lezen naar aan")!, d);
+    const [b] = await runAriaSteps(p("wijzig instelling agent.shopify.recht.web.lezen naar aan")!, d);
+    expect(a.confirm).toMatchObject({ kind: "instelling" });
+    expect(b.confirm).toEqual(a.confirm);
+    // Toch twee keer op Bevestigen: één keer toegepast, de tweede zegt dat het al gebeurd is.
+    expect((await confirmAction(backend, a.confirm!)).ok).toBe(true);
+    expect((await confirmAction(backend, b.confirm!)).ok).toBe(false);
+    // Uit → weer aan vóór Bevestigen: het open voorstel vervalt en kan niet meer bevestigd worden.
+    const voor = (await backend.weergaveGet()).motion;
+    const [c] = await runAriaSteps(p(`wijzig instelling weergave.motion naar ${voor ? "uit" : "aan"}`)!, d);
+    await runAriaSteps(p(`wijzig instelling weergave.motion naar ${voor ? "aan" : "uit"}`)!, d);
+    const nee = await confirmAction(backend, c.confirm!);
+    expect(nee.ok).toBe(false);
+    expect(nee.message).toMatch(/vervangen/);
+    expect((await backend.weergaveGet()).motion).toBe(voor);
+    const [hist] = await runAriaSteps(p("wat is er vandaag gewijzigd")!, d);
+    expect(hist.record).toMatch(/vervangen door een nieuwer voorstel/);
+  });
+
   it("B559: lokaleTijd zet UTC om naar de tijd op deze computer", () => {
     const iso = "2026-12-18T00:52:47Z";
     const d = new Date(iso);

@@ -488,7 +488,7 @@ pub struct Wijziging {
     /// Altijd waar zolang er iets verandert: niets gaat door zonder jouw klik op Bevestigen.
     pub goedkeuring: bool,
     pub verandert: bool,
-    /// "voorgesteld", "toegepast", "mislukt", "afgewezen" of "verlopen".
+    /// "voorgesteld", "toegepast", "mislukt", "afgewezen", "verlopen" of "vervangen" (B561: een nieuwer voorstel voor dezelfde instelling).
     pub status: String,
     pub resultaat: String,
     pub voorgesteld_at: String,
@@ -529,10 +529,39 @@ fn door(d: &str) -> &'static str {
     if d == "gebruiker" { "gebruiker" } else { "ARIA" }
 }
 
+/// B561: open (nog geldige) voorstellen voor dezelfde instelling, met hun nieuwe waarde.
+fn open_voorstellen(conn: &Connection, sleutel: &str) -> Result<Vec<(i64, Value)>, String> {
+    let mut st = conn
+        .prepare("SELECT id, nieuw FROM instelling_wijzigingen WHERE sleutel = ?1 AND status = 'voorgesteld' AND voorgesteld_at >= ?2 ORDER BY id")
+        .map_err(err)?;
+    let rijen = st
+        .query_map(params![sleutel, store::minutes_ago(GELDIG_MINUTEN)], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+        .map_err(err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(err)?;
+    Ok(rijen.into_iter().map(|(id, n)| (id, serde_json::from_str(&n).unwrap_or(Value::Null))).collect())
+}
+
 fn voorstel_maken(conn: &Connection, paths: &Paths, s: &Sleutel, nieuw: Value, voorgesteld_door: &str, terug_van: Option<i64>) -> Result<Wijziging, String> {
     let oud = lees(conn, paths, s)?;
     let lab = label(conn, s);
+    // B561: één open voorstel per instelling. Twee keer op dezelfde schakelaar klikken gaf twee voorstellen; het tweede
+    // mislukte daarna als "intussen gewijzigd". Nu: dezelfde nieuwe waarde = hetzelfde voorstel terug; een andere waarde
+    // (of weer de huidige) sluit het oude af, zodat er nooit twee tegenstrijdige Bevestigen-knoppen openstaan.
+    let open = open_voorstellen(conn, &s.naam())?;
+    if oud != nieuw {
+        if let Some((id, _)) = open.iter().find(|(_, n)| n == &nieuw) {
+            return get(conn, *id);
+        }
+    }
+    let vervallen = |reden: &str| -> Result<(), String> {
+        for (id, _) in &open {
+            conn.execute("UPDATE instelling_wijzigingen SET status = 'vervangen', resultaat = ?2, besloten_at = ?3 WHERE id = ?1 AND status = 'voorgesteld'", params![id, reden, store::now()]).map_err(err)?;
+        }
+        Ok(())
+    };
     if oud == nieuw {
+        vervallen("Vervallen: de instelling blijft zoals ze is")?;
         return Ok(Wijziging {
             id: 0,
             sleutel: s.naam(),
@@ -558,7 +587,9 @@ fn voorstel_maken(conn: &Connection, paths: &Paths, s: &Sleutel, nieuw: Value, v
         params![store::now(), door(voorgesteld_door), s.naam(), lab, oud.to_string(), nieuw.to_string(), gevolg, risico, terug_van],
     )
     .map_err(err)?;
-    get(conn, conn.last_insert_rowid())
+    let id = conn.last_insert_rowid();
+    vervallen(&format!("Vervangen door voorstel #{id}"))?;
+    get(conn, id)
 }
 
 /// Stap 1: laat zien wat er verandert en leg het voorstel vast. Verandert zelf niets.
@@ -593,6 +624,9 @@ fn verlopen(w: &Wijziging) -> bool {
 /// Alleen het Tauri-commando achter de knop roept dit aan; ARIA kan alleen [`voorstellen`].
 pub fn bevestigen(conn: &Connection, paths: &Paths, id: i64) -> Result<Wijziging, String> {
     let w = get(conn, id)?;
+    if w.status == "vervangen" {
+        return Err(format!("Voorstel #{id} is vervangen door een nieuwer voorstel voor {}. Gebruik de Bevestigen-knop van dat voorstel", w.label));
+    }
     if w.status != "voorgesteld" {
         return Err(format!("Wijziging {id} is al {}", w.status));
     }
@@ -1221,6 +1255,41 @@ mod tests {
         assert!(v.contains("brain: ") && v.contains("systeem.geheugen_bescherming (Geheugenbescherming)"), "{v}");
         assert!(v.contains("weergave.voice_speed") && v.contains("systeem.computer_control"), "{v}");
         assert!(SYSTEEM.iter().all(|f| v.contains(&format!("systeem.{} (", f.naam))), "elk veld staat erin");
+    }
+
+    #[test]
+    fn b561_een_open_voorstel_per_instelling() {
+        let (_d, p, conn) = setup();
+        let k = "agent.boekhouding.recht.web.lezen";
+        let telt = |status: &str| -> i64 { conn.query_row("SELECT COUNT(*) FROM instelling_wijzigingen WHERE status = ?1", [status], |r| r.get(0)).unwrap() };
+        // Twee keer op dezelfde schakelaar: hetzelfde voorstel, geen tweede.
+        let a = voorstellen(&conn, &p, k, "aan", "gebruiker").unwrap();
+        let b = voorstellen(&conn, &p, k, "aan", "gebruiker").unwrap();
+        assert_eq!(a.id, b.id);
+        assert_eq!(telt("voorgesteld"), 1);
+        // Weer uit (de huidige waarde) voordat er bevestigd is: het open voorstel vervalt; er verandert niets.
+        let c = voorstellen(&conn, &p, k, "uit", "gebruiker").unwrap();
+        assert_eq!(c.id, 0);
+        assert_eq!(get(&conn, a.id).unwrap().status, "vervangen");
+        let fout = bevestigen(&conn, &p, a.id).unwrap_err();
+        assert!(fout.contains("vervangen"), "{fout}");
+        assert!(!agentconfig::get(&conn, "boekhouding").unwrap().config.tools.get("web").is_some_and(|o| o.iter().any(|x| x == "lezen")));
+        // Een andere nieuwe waarde vervangt het open voorstel; alleen het nieuwste is te bevestigen.
+        let d1 = voorstellen(&conn, &p, "weergave.text_size", "normaal", "gebruiker").unwrap();
+        let d2 = voorstellen(&conn, &p, "weergave.text_size", "extra", "ARIA").unwrap();
+        assert_ne!(d1.id, d2.id);
+        let oud = get(&conn, d1.id).unwrap();
+        assert_eq!((oud.status.as_str(), oud.resultaat.clone()), ("vervangen", format!("Vervangen door voorstel #{}", d2.id)));
+        assert!(bevestigen(&conn, &p, d1.id).is_err());
+        assert_eq!(bevestigen(&conn, &p, d2.id).unwrap().status, "toegepast");
+        // Een verlopen open voorstel telt niet mee: dan komt er een nieuw.
+        let e1 = voorstellen(&conn, &p, k, "aan", "gebruiker").unwrap();
+        conn.execute("UPDATE instelling_wijzigingen SET voorgesteld_at = ?2 WHERE id = ?1", params![e1.id, store::minutes_ago(GELDIG_MINUTEN + 1)]).unwrap();
+        let e2 = voorstellen(&conn, &p, k, "aan", "gebruiker").unwrap();
+        assert_ne!(e1.id, e2.id);
+        // Een geweigerde wijziging (betalen) laat een open voorstel voor iets anders staan.
+        assert!(voorstellen(&conn, &p, "agent.boekhouding.recht.geld.betalen", "aan", "ARIA").is_err());
+        assert_eq!(get(&conn, e2.id).unwrap().status, "voorgesteld");
     }
 
     #[test]

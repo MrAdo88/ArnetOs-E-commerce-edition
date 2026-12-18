@@ -4743,7 +4743,7 @@ export interface InstellingWijziging {
   risico: "laag" | "midden" | "hoog" | string;
   goedkeuring: boolean;
   verandert: boolean;
-  status: "voorgesteld" | "toegepast" | "mislukt" | "afgewezen" | "verlopen" | string;
+  status: "voorgesteld" | "toegepast" | "mislukt" | "afgewezen" | "verlopen" | "vervangen" | string;
   resultaat: string;
   voorgesteld_at: string;
   voorgesteld_door: string;

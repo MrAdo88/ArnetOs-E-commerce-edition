@@ -18,6 +18,11 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Instellingen-cockpit: één open voorstel per instelling (B561) (18-12)
+
+✅ Gebouwd en getest. Klik je twee keer op dezelfde schakelaar, dan krijg je hetzelfde voorstel terug in plaats van een tweede dat daarna mislukt. Zet je de schakelaar terug vóór Bevestigen, of stelt ARIA een andere waarde voor, dan vervalt het oude voorstel ("vervangen") en geldt alleen de nieuwste knop.
+- **Getest:** kern (`b561_een_open_voorstel_per_instelling`, alle `instellingen_cockpit`-tests en de volledige `--lib`), Vitest (`ariaActies`, `ChatTerminal`), tsc.
+
 ## "Ga verder met …" pakt het gesprek op als er geen projectbestand is (B560) (18-12)
 
 - **Probleem:** "ga door met de afbeeldingen voor shopify" gaf "Mislukt: ik vind geen projectbestand", omdat de zin altijd als bestandsplan (B134) werd gelezen.

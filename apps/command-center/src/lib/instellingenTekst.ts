@@ -17,5 +17,6 @@ export function wieTekst(w: InstellingWijziging): string {
   if (w.status === "toegepast" || w.status === "mislukt") return `${voorstel}, bevestigd door jou`;
   if (w.status === "afgewezen") return `${voorstel}, afgewezen door jou`;
   if (w.status === "verlopen") return `${voorstel}, niet op tijd bevestigd`;
+  if (w.status === "vervangen") return `${voorstel}, vervangen door een nieuwer voorstel`;
   return voorstel;
 }
