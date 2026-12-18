@@ -142,7 +142,7 @@ staat per herinnering welke agents haar gebruikten (hoe vaak, wanneer laatst), o
 alleen als de herinnering echt naar het taalmodel ging. (2) Zeg je "ik bedoelde …" of vraag je kort daarna vrijwel hetzelfde
 opnieuw met een paar woorden erbij, dan stelt ARIA één voorkeur voor (wacht op jouw ja, nooit dubbel). (3) De briefing merkt
 een stille week op (geen bestellingen terwijl er normaal wel zijn), maar meldt eerst "koppeling controleren" als de
-winkelkoppeling stuk of verouderd is; één keer per week, alleen Shopify. Nog niet: leren van inkorten en automatisering
+winkelkoppeling stuk of verouderd is; één keer per week; sinds B565 ook WooCommerce en bol.com (Amazon niet: ARNET leest geen Amazon-bestellingen). Nog niet: leren van inkorten en automatisering
 voorstellen bij een patroon.
 Na de review (16-12) aangescherpt: nakijken telt niet als gebruik, oude herinneringen tonen "nog niet gebruikt sinds <datum>",
 een vervangen woord of een vraag na "ik bedoel" is geen bijsturing, correcties gelden 30 minuten, namen komen niet in een
