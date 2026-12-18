@@ -467,6 +467,7 @@ export const nl = {
   "aria.confirm": "Bevestigen",
   "aria.apply": "Toepassen",
   "aria.dontApply": "Niet doen",
+  "aria.zelfdeVoorstel": "Hetzelfde voorstel (#{id}) staat hierboven al klaar. Eén keer Bevestigen is genoeg.",
   "aria.notApplied": "Niet toegepast: er is niets veranderd.",
   "aria.runCommand": "Uitvoeren",
   "aria.runWholeTask": "Hele taak goedkeuren",

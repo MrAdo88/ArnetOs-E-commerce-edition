@@ -463,6 +463,7 @@ export const ar: Record<Key, string> = {
   "aria.confirm": "تأكيد",
   "aria.apply": "تطبيق",
   "aria.dontApply": "لا تطبّق",
+  "aria.zelfdeVoorstel": "الاقتراح نفسه (#{id}) موجود أعلاه بالفعل. يكفي التأكيد مرة واحدة.",
   "aria.notApplied": "لم يُطبَّق: لم يتغير شيء.",
   "aria.runCommand": "تنفيذ",
   "aria.runWholeTask": "الموافقة على المهمة كاملة",

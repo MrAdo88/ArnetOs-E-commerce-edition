@@ -5,6 +5,7 @@ import { errorText, type Backend } from "../lib/api";
 import type { AriaTargets, AssistantAttachment, AssistantConversation, AssistantMessage, AssistantTeamTask, AssistantView, SessieOverzicht } from "../lib/types";
 import { classifyReply, refersBack } from "../lib/ariaIntent";
 import { SessieKaart, contextUitSessie, sessieUitContext } from "./SessieKaart";
+import { herhaaldeVoorstellen } from "../lib/instellingenTekst";
 import { aboutSourceCode, onlySourceActions, allowAndLaunch, ariaAnnounce, ariaRecordText, ariaSummary, confirmAction, contextFrom, mergeContext, openFoundFile, openWithProgram, parseAccessCommand, parseAriaCommand, shortcutProgram, unrunnableMessage, resumeIndex, runAriaSteps, undoCodeEdit, undoMove, websiteLabel, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
 import type { AriaItem, RejectReason } from "../lib/types";
 import { MemoryProposalNotice, RejectReasonPicker } from "./RejectReasonPicker";
@@ -423,7 +424,8 @@ export function Chat({
   // zelf zijn regels volgt) gaan met een getypt ja; een programma sluiten of een formulier versturen blijft de knop.
   const answerPending = async (raw: string, spoken: boolean, fromAi = false): Promise<boolean> => {
     if (fromAi) return false;
-    const last = [...acts].reverse().find((a) => a.results?.some((r, i) => (r.plan && !confirmed[`${a.id}-${i}-plan`]) || (r.confirm && !confirmed[`${a.id}-${i}`])));
+    const herhaald = herhaaldeVoorstellen(acts);
+    const last = [...acts].reverse().find((a) => !herhaald.has(a.id) && a.results?.some((r, i) => (r.plan && !confirmed[`${a.id}-${i}-plan`]) || (r.confirm && !confirmed[`${a.id}-${i}`])));
     if (!last?.results) return false;
     const i = last.results.findIndex((r, n) => (r.plan && !confirmed[`${last.id}-${n}-plan`]) || (r.confirm && !confirmed[`${last.id}-${n}`]));
     const r = last.results[i];
@@ -1168,8 +1170,11 @@ export function Chat({
   // B514: de status van deze sessie voor de linkerkolom. Het scherm meldt of het nog stappen uitvoert (draaiend icoontje)
   // en waar de sessie op jouw klik wacht (oranje stipje). Alleen voor de sessie die hier echt open staat: tijdens het
   // wisselen (gekozen sessie ≠ getoonde sessie) zegt dit scherm niets, zodat een andere sessie zijn stipje houdt.
+  // B568: een herhaald instellingen-voorstel krijgt geen tweede kaart.
+  const herhaald = useMemo(() => herhaaldeVoorstellen(acts), [acts]);
   const wachtOpKlik = useMemo(() => {
     for (const a of [...acts].reverse()) {
+      if (herhaald.has(a.id)) continue;
       const res = a.results ?? [];
       for (let i = 0; i < res.length; i++) {
         const r = res[i];
@@ -1184,7 +1189,7 @@ export function Chat({
       }
     }
     return "";
-  }, [acts, confirmed, confirmOpen, fileNote, fullAccess, t]);
+  }, [acts, herhaald, confirmed, confirmOpen, fileNote, fullAccess, t]);
   const schermBezig = acts.some((a) => a.running);
   const meldId = view?.conversation.id ?? null;
   const meldMag = meldId !== null && (conversationId === undefined || conversationId === meldId);
@@ -1264,7 +1269,20 @@ export function Chat({
   // B281: een ARIA-handeling staat in het gesprek waar hij gebeurde, niet vast onderaan.
   const renderAct = (a: (typeof acts)[number]) =>
     // B407/B412: zocht of las ARIA zelf op internet, dan kleine werkstappen met de sites en hun logo (zoals bij nadenken) i.p.v. een opdrachtzin.
-    a.fromAi && isResearch(a.steps) ? (
+    herhaald.has(a.id) ? (
+      <div key={a.id} className="chat-msg-group">
+        <div className="chat-msg user">
+          <div className="chat-bubble">
+            <p>{linkify(a.text)}</p>
+          </div>
+        </div>
+        <div className="chat-msg bot">
+          <div className="chat-bubble aria-act" role="status">
+            <span className="muted small-text">{t("aria.zelfdeVoorstel", { id: herhaald.get(a.id)! })}</span>
+          </div>
+        </div>
+      </div>
+    ) : a.fromAi && isResearch(a.steps) ? (
       <div key={a.id} className="chat-msg-group">
         <div className="chat-msg bot">
           <ResearchCard steps={a.steps!} results={a.results} running={a.running} />
