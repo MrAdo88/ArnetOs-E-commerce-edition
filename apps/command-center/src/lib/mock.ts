@@ -55,6 +55,8 @@ import { sttLang } from "./sttMotor";
 import { REJECT_NOTE_MAX, REJECT_PATTERN_REASONS, REJECT_REASONS, type RejectReason } from "./types";
 import { magToestaan } from "./nooitToestaan";
 import { bijnaVervallen, bijnaVervallenRegel, isDag, isVerlopen, leesEinddatum } from "./einddatum";
+import { bijsturingVoorstel, correctieKop } from "./bijsturen";
+import { eensPerWeek, weekRegel, weekStand } from "./stilleWeek";
 import { vraagtEigenKlik } from "./terminalKlik";
 import type { EigenModel, SessieStatus } from "./types";
 import type {
@@ -2310,6 +2312,8 @@ export function createMockBackend(
     });
     return true;
   };
+  // Fase D: meldingen die hooguit één keer per week in de briefing komen (zelfde als `briefing_meldingen` in de kern).
+  const briefingMeldingen = new Map<string, string>();
   const buildMockBriefing = (): Briefing => {
     const waitingApprovals = approvals.filter((a) => a.status === "wacht").length;
     const blockedToday = approvals.filter((a) => a.status === "geblokkeerd").length;
@@ -2365,6 +2369,11 @@ export function createMockBackend(
     // Fase C: seintje vóór geheugenvoorstellen vervallen (zelfde regel als `geheugen::bijna_vervallen_regel`).
     const bijna = bijnaVervallenRegel(bijnaVervallen(memories, VOORSTEL_DAGEN));
     if (bijna) lines.push(`• ${bijna}`);
+    // Fase D: stille week, of eerst de koppeling (zelfde als `ceo::stille_week_regel`); één keer per week.
+    const sum = shopSynced ? syncedSummary() : emptySummary();
+    const demoOrders = shopSynced ? [{ created_at: now(), financial_status: "PAID", cancelled: false }] : [];
+    const week = eensPerWeek(weekRegel(weekStand(demoOrders, sum, !!settings.shopify_shop.trim(), localDay())), briefingMeldingen, localDay());
+    if (week) lines.push(`• ${week}`);
     const todayDay = localDay();
     const overdueInvoices = invoices
       .filter((i) => i.status === "verstuurd" && Boolean(i.due_date) && (i.due_date ?? "") < todayDay)
@@ -5550,7 +5559,9 @@ Map: ${folder ?? "~"}
     },
     async memoryList(agentId) {
       const own = memories.filter((m) => m.agent_id === null || m.agent_id === agentId);
-      return own.sort((a, b) => Number(a.approved) - Number(b.approved) || b.id - a.id).map(memView);
+      // Fase D (zelfde als `geheugen::list`): wie gebruikte de herinnering. De demo heeft geen echte AI, dus geen enkele agent
+      // stuurde een herinnering naar een taalmodel: eerlijk "nog niet gebruikt" (lege lijst), geen verzonnen tellers.
+      return own.sort((a, b) => Number(a.approved) - Number(b.approved) || b.id - a.id).map((m) => ({ ...memView(m), gebruik: [] }));
     },
     async memoryAdd(n) {
       checkMemory(n);
@@ -12117,6 +12128,28 @@ Map: ${folder ?? "~"}
       for (const w of started) {
         const item = workItems.find((x) => x.id === w);
         if (item) onStage?.("team", `${item.agent_name} aan het werk gezet`);
+      }
+      // Fase D (zelfde als de kern): bijsturen ("ik bedoelde …" of vrijwel dezelfde vraag kort daarna) → één voorkeur als
+      // voorstel, dat wacht op ja. De vorige vraag is de laatste gewone vraag die zelf geen "ik bedoel …" was.
+      const vorigeVraag = [...eerder].reverse().find((m) => m.role === "gebruiker" && !correctieKop(m.content));
+      const en = /^(no|nope|sorry|i |what i|write|make|show|please)\b/i.test(t);
+      const bijgestuurd = vorigeVraag ? bijsturingVoorstel(vorigeVraag.content, vorigeVraag.created_at, t, en) : null;
+      if (bijgestuurd) {
+        vervallenVoorstellen();
+        if (!dubbeleHerinnering(agent === "aria" ? null : agent, "voorkeur", bijgestuurd.content)) {
+          const ts = now();
+          const door = agent === "aria" ? "ARIA" : (speaker?.name ?? agent);
+          memories.push({
+            id: Math.max(0, ...memories.map((x) => x.id)) + 1, agent_id: agent === "aria" ? null : agent, kind: "voorkeur", project: "",
+            title: bijgestuurd.title, content: bijgestuurd.content, source: `${door}, gesprek #${conv.id}: bijgestuurd (${bijgestuurd.hoe}) op ${localDay()}`,
+            approved: false, created_by: door, created_at: ts, updated_at: ts, checked_at: null,
+          });
+          append("Kennis voorgesteld", `${agent === "aria" ? "gedeeld" : door}: ${bijgestuurd.title}`, door);
+          const item = `“${bijgestuurd.title}: ${bijgestuurd.content.replace(/\.$/, "")}”`;
+          answer += en
+            ? `\n\nSuggested for my memory: ${item}. I'll only use it once you approve it under Agents → Settings → Memory.`
+            : `\n\nVoorstel voor mijn geheugen: ${item}. Ik gebruik het pas als jij het goedkeurt bij Agents → Instellingen → Geheugen.`;
+        }
       }
       const mid = add("assistent", answer);
       convModels.set(mid, conv.model_provider && conv.model_name ? `${conv.model_provider} · ${conv.model_name}` : "demo · voorbeeldmodel");

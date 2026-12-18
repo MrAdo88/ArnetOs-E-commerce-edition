@@ -1287,5 +1287,8 @@ mod tests {
         assert!(verzoeken[0].contains("tutoyeren") && verzoeken[0].contains("CONCEPT>>>"), "geheugen en concept gaan mee");
         let n = approvals::get(&conn, a.id).unwrap().nakijk.unwrap();
         assert_eq!((n.status.as_str(), n.punten[0].regel.as_str()), (PUNTEN, "voorkeur: tutoyeren"));
+        // Fase D (review M1): de herinnering ging mee naar het taalmodel, maar nakijken telt niet als gebruik.
+        let gebruik = crate::geheugen::list(&conn, Some("assistent")).unwrap().into_iter().find(|x| x.id == m.id).unwrap().gebruik.unwrap();
+        assert!(gebruik.is_empty(), "nakijken is geen gebruik: {gebruik:?}");
     }
 }

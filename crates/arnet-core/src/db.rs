@@ -1990,8 +1990,34 @@ CREATE TABLE IF NOT EXISTS instelling_wijzigingen (
 CREATE INDEX IF NOT EXISTS instelling_wijzigingen_tijd ON instelling_wijzigingen(voorgesteld_at);
 ";
 
+/// V93 is bewust overgeslagen (founder, 17-12: fase D krijgt V94). Gebruik geen V93 meer: een database die al op 94 staat,
+/// zou een latere V93 nooit uitvoeren. De volgende nieuwe migratie is V95.
+///
+/// V94 (ARIA's wensen ronde 3, fase D): (1) welke agent een herinnering gebruikte: per herinnering en agent één regel met
+/// een teller en het laatste moment (UTC), geen logboek van elke keer; weg met de herinnering. (2) Meldingen in de
+/// briefing die hooguit één keer per week mogen komen (stille week): per soort de lokale dag van de laatste melding.
+/// (3) Review M2: vanaf wanneer ARNET gebruik telt (UTC); van daarvóór is niets bekend, dus "nog niet gebruikt sinds …".
+pub const SCHEMA_V94: &str = "
+CREATE TABLE IF NOT EXISTS geheugen_gebruik (
+    memory_id       INTEGER NOT NULL REFERENCES agent_memories(id) ON DELETE CASCADE,
+    agent_id        TEXT NOT NULL,
+    aantal          INTEGER NOT NULL DEFAULT 0,
+    laatst_gebruikt TEXT NOT NULL,
+    PRIMARY KEY (memory_id, agent_id)
+);
+CREATE TABLE IF NOT EXISTS briefing_meldingen (
+    sleutel     TEXT PRIMARY KEY,
+    dag         TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS geheugen_gebruik_sinds (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    sinds       TEXT NOT NULL
+);
+INSERT OR IGNORE INTO geheugen_gebruik_sinds (id, sinds) VALUES (1, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));
+";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 92;
+pub const LATEST: i64 = 94;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2449,6 +2475,11 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     if version < 92 {
         conn.execute_batch(&format!("{SCHEMA_V92} PRAGMA user_version = 92;")).map_err(err)?;
     }
+    // V93 bestaat niet (overgeslagen, zie SCHEMA_V94).
+    if version < 94 {
+        // Wie gebruikte een herinnering, en meldingen die één keer per week mogen komen (fase D).
+        conn.execute_batch(&format!("{SCHEMA_V94} PRAGMA user_version = 94;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -2686,6 +2717,33 @@ mod tests {
             .query_row("SELECT content, geldig_tot, (SELECT user_version FROM pragma_user_version) FROM agent_memories WHERE title = 'Oude herinnering'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .unwrap();
         assert_eq!((inhoud.as_str(), tot, versie, kolom(&v90)), ("De winkel heet Zonnig", None, LATEST, 1), "V91: oude herinnering blijft, zonder einddatum");
+        // V94 (fase D): een database van versie 91 met een herinnering; na de upgrade staat die er nog, nog door niemand
+        // gebruikt, en is er nog geen weekmelding.
+        let v91 = open_in_memory().unwrap();
+        v91.execute(
+            "INSERT INTO agent_memories (agent_id, kind, title, content, source, approved, created_by, created_at, updated_at) \
+             VALUES (NULL, 'voorkeur', 'Oude voorkeur', 'Altijd tutoyeren', 'gebruiker', 1, 'gebruiker', '2026-10-20T10:00:00', '2026-10-20T10:00:00')",
+            [],
+        )
+        .unwrap();
+        v91.execute_batch("DROP TABLE geheugen_gebruik; DROP TABLE briefing_meldingen; PRAGMA user_version = 91;").unwrap();
+        migrate(&v91).unwrap();
+        let (oud, gebruik, meldingen, versie): (String, i64, i64, i64) = v91
+            .query_row(
+                "SELECT content, (SELECT COUNT(*) FROM geheugen_gebruik), (SELECT COUNT(*) FROM briefing_meldingen), (SELECT user_version FROM pragma_user_version) \
+                 FROM agent_memories WHERE title = 'Oude voorkeur'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!((oud.as_str(), gebruik, meldingen, versie), ("Altijd tutoyeren", 0, 0, LATEST), "V94: herinnering blijft, nog niet gebruikt");
+        // Review M2: de oude herinnering is van vóór het tellen: Geheugen zegt "nog niet gebruikt sinds <moment>", geen 0.
+        let m = crate::geheugen::list(&v91, None).unwrap().into_iter().find(|m| m.title == "Oude voorkeur").unwrap();
+        let sinds: String = v91.query_row("SELECT sinds FROM geheugen_gebruik_sinds", [], |r| r.get(0)).unwrap();
+        assert!(sinds.ends_with('Z') && sinds.as_str() > "2026-10-20", "{sinds}");
+        assert_eq!((m.gebruik, m.gebruik_sinds), (Some(Vec::new()), Some(sinds)));
+        let gebruik_fase3: i64 = conn.query_row("SELECT COUNT(*) FROM geheugen_gebruik", [], |r| r.get(0)).unwrap();
+        assert_eq!(gebruik_fase3, 0, "V94: tabel bestaat ook na upgrade vanaf fase 3");
         // V86 (fase A): bestaande testgevallen blijven antwoordgevallen.
         let mode_col: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('eval_cases') WHERE name = 'mode')", [], |r| r.get(0)).unwrap();
         assert!(mode_col, "eval_cases.mode ontbreekt na de upgrade");

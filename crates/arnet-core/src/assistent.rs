@@ -4229,6 +4229,15 @@ fn respond_inner(
             (markering(&vraag.content).is_none() && !vraagt_markeringen(&vraag.content)).then(|| (gewoon[i].content.clone(), vraag.content.clone()))
         })
     };
+    // Fase D (ronde 3): de vorige gewone vraag van de gebruiker met haar tijd (UTC), om bijsturen te herkennen
+    // ("ik bedoelde …" of vrijwel dezelfde vraag kort daarna opnieuw).
+    let vorige_vraag: Option<(String, String)> =
+        model_messages
+            .iter()
+            .rev()
+            .filter(|m| m.soort != OPDRACHT && m.role == "gebruiker")
+            .find(|m| !crate::bijsturen::correctie_kop(&m.content))
+            .map(|m| (m.content.clone(), m.created_at.clone()));
     // Taal en onderwerpen uit dit bericht plus de vorige berichten van de gebruiker (vervolgvragen).
     let earlier: Vec<String> = model_messages.into_iter().filter(|m| m.role == "gebruiker").map(|m| m.content).collect();
     // Bij twijfel (bijv. "Oké") de vorige taal, anders de gekozen gesprekstaal (B100).
@@ -5142,6 +5151,20 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
         };
         if crate::brain_core::herinnering(conn, paths, crate::brain_core::Verzoek::StelHerinneringVoor { herinnering: &n, door: &name }).is_ok() {
             voorgesteld.push(p);
+        }
+    }
+    // Fase D (ronde 3): leren van bijsturen. Zei de gebruiker "ik bedoelde …" of stelde die vrijwel dezelfde vraag kort na
+    // elkaar opnieuw, dan één voorkeur als voorstel (regels, geen AI; alleen de eigen woorden). Niet als de AI al iets
+    // voorstelde; `geheugen::propose` weigert wat er al staat of al wacht.
+    if voorgesteld.is_empty() && !vervolg_beurt {
+        let agent = (speaker != ARIA).then_some(speaker);
+        let bijgestuurd = vorige_vraag
+            .as_ref()
+            .and_then(|(vraag, tijd)| crate::bijsturen::voorstel(vraag, tijd, text, agent, &name, id, lang == Lang::En));
+        if let Some(n) = bijgestuurd {
+            if crate::brain_core::herinnering(conn, paths, crate::brain_core::Verzoek::StelHerinneringVoor { herinnering: &n, door: &name }).is_ok() {
+                voorgesteld.push(format!("{}: {}", n.title, n.content.trim_end_matches('.')));
+            }
         }
     }
     if !voorgesteld.is_empty() {
@@ -6187,6 +6210,43 @@ mod tests {
         let v = ask(&conn, &p, &s, &Endpoints::default(), Some(v.conversation.id), "Ja, ik verstuur alleen op vrijdag").unwrap();
         assert!(!v.messages[3].content.contains("Voorstel voor mijn geheugen"));
         assert_eq!(crate::geheugen::list(&conn, None).unwrap().len(), 1);
+    }
+
+    /// Fase D (ronde 3): "ik bedoelde …" of vrijwel dezelfde vraag kort daarna opnieuw: ARIA stelt één voorkeur voor via
+    /// het geheugen (wacht op ja), niet dubbel. "Ik bedoelde het niet zo" en precies dezelfde vraag leveren niets op.
+    #[test]
+    fn fase_d_aria_stelt_een_voorkeur_voor_na_bijsturen() {
+        let (_d, p, conn) = setup();
+        let antwoord = || json!({"antwoord": "Hier is een voorstel.", "taken": []}).to_string();
+        let (s, _) = ai((0..8).map(|_| antwoord()).collect());
+        let laatste = |v: &ConversationView| v.messages.last().unwrap().content.clone();
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Maak een post over de nieuwe yogamat").unwrap();
+        let id = v.conversation.id;
+        // Precies dezelfde vraag opnieuw: niets te leren.
+        let v = ask(&conn, &p, &s, &Endpoints::default(), Some(id), "Maak een post over de nieuwe yogamat").unwrap();
+        assert!(!laatste(&v).contains("Voorstel voor mijn geheugen"));
+        // Vrijwel dezelfde vraag kort daarna, met woorden erbij: één voorstel (aanvulling), dat wacht op ja.
+        let v = ask(&conn, &p, &s, &Endpoints::default(), Some(id), "Maak een korte post over de nieuwe yogamat met prijs").unwrap();
+        assert!(laatste(&v).contains("Voorstel voor mijn geheugen: “Bij \"Maak een post over de nieuwe yogamat\": De gebruiker wil ook: korte, prijs”"), "{}", laatste(&v));
+        // Niets bruikbaars na "ik bedoelde": geen voorstel.
+        let v = ask(&conn, &p, &s, &Endpoints::default(), Some(id), "ik bedoelde het niet zo").unwrap();
+        assert!(!laatste(&v).contains("Voorstel voor mijn geheugen"));
+        assert_eq!(crate::geheugen::voorstellen(&conn).unwrap().len(), 1);
+        // Een correctie met inhoud slaat op de laatste echte vraag (niet op "ik bedoelde het niet zo").
+        let v = ask(&conn, &p, &s, &Endpoints::default(), Some(id), "Nee, ik bedoelde voor Instagram").unwrap();
+        assert!(
+            laatste(&v).contains("Voorstel voor mijn geheugen: “Bij \"Maak een korte post over de nieuwe yogamat met prijs\": De gebruiker bedoelt: voor Instagram”"),
+            "{}",
+            laatste(&v)
+        );
+        let voorstellen = crate::geheugen::voorstellen(&conn).unwrap();
+        assert_eq!(voorstellen.len(), 2);
+        assert!(voorstellen.iter().all(|m| !m.approved && m.agent_id.is_none() && m.kind == "voorkeur"));
+        // Dezelfde correctie in een nieuw gesprek: niet nog eens.
+        let w = ask(&conn, &p, &s, &Endpoints::default(), None, "Maak een korte post over de nieuwe yogamat met prijs").unwrap();
+        let w = ask(&conn, &p, &s, &Endpoints::default(), Some(w.conversation.id), "ik bedoelde voor Instagram").unwrap();
+        assert!(!laatste(&w).contains("Voorstel voor mijn geheugen"));
+        assert_eq!(crate::geheugen::voorstellen(&conn).unwrap().len(), 2);
     }
 
     #[test]
