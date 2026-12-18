@@ -607,7 +607,7 @@ export function Chat({
   const runUserSteps = async (steps: AriaStep[], text: string) => {
     const id = Date.now() + Math.random();
     setActs((a) => [...a.slice(-5), { after: lastMsgIdRef.current, id, text, fromAi: false, results: null, steps, running: true }]);
-    await executeSteps(id, steps, [], false);
+    return executeSteps(id, steps, [], false);
   };
 
   /** Stappen uitvoeren met live voortgang en Stop (fase C); `prior` = al gedane stappen bij "Verder". */
@@ -1482,7 +1482,11 @@ export function Chat({
                     <InstellingenTabel
                       overzicht={r.instellingen}
                       busy={!!a.running}
-                      onVoorstel={(sleutel, waarde) => void runUserSteps([{ type: "instellingWijzigen", sleutel, waarde, door: "gebruiker" }], `wijzig instelling ${sleutel} naar ${waarde}`)}
+                      onVoorstel={async (sleutel, waarde) => {
+                        // B567: alleen een echt voorstel (met Bevestigen) laat de tabel "wacht op Bevestigen" tonen.
+                        const [res] = await runUserSteps([{ type: "instellingWijzigen", sleutel, waarde, door: "gebruiker" }], `wijzig instelling ${sleutel} naar ${waarde}`);
+                        return res?.confirm?.kind === "instelling" ? { id: res.confirm.id, straks: waarde } : null;
+                      }}
                       onBekijk={(onderwerp) => void runUserSteps([{ type: "instellingenTonen", onderwerp }], `toon instellingen ${onderwerp}`)}
                     />
                   )}

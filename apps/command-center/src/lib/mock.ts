@@ -6668,6 +6668,12 @@ Map: ${folder ?? "~"}
         rijen.push(cockpitRij(cockpitSleutel(`agent.${a.id}.autonomie`), ["0", "1", "2", "3", "4"]), cockpitRij(cockpitSleutel(`agent.${a.id}.model`)));
         out = { onderwerp: `agent ${a.id}`, titel: `Instellingen van ${a.name}`, rijen };
       }
+      // B567 (zoals de kern): een open voorstel staat bij zijn rij of schakelaar.
+      const open = new Map(cockpitLog.filter((x) => x.status === "voorgesteld" && Date.now() - new Date(x.voorgesteld_at).getTime() <= 15 * 60_000).map((x) => [x.sleutel, { id: x.id, straks: x.straks }]));
+      for (const r of out.rijen) {
+        r.wacht = open.get(r.sleutel) ?? null;
+        for (const op of r.opties) op.wacht = open.get(op.sleutel) ?? null;
+      }
       return structuredClone(out);
     },
     async ariaInstellingVoorstellen(sleutel, waarde, door) {
@@ -6678,6 +6684,7 @@ Map: ${folder ?? "~"}
     async ariaInstellingBevestigen(id) {
       const w = cockpitLog.find((x) => x.id === id);
       if (!w) throw `Wijziging ${id} bestaat niet`;
+      if (w.status === "vervangen" && w.resultaat.startsWith("Vervallen")) throw `Voorstel #${id} is vervallen: ${w.label} bleef zoals het was. Er is niets veranderd`;
       if (w.status === "vervangen") throw `Voorstel #${id} is vervangen door een nieuwer voorstel voor ${w.label}. Gebruik de Bevestigen-knop van dat voorstel`;
       if (w.status !== "voorgesteld") throw `Wijziging ${id} is al ${w.status}`;
       if (Date.now() - new Date(w.voorgesteld_at).getTime() > 15 * 60_000) {

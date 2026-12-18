@@ -3236,6 +3236,10 @@ html[dir="rtl"] .section-title, html[dir="rtl"] .nav-label { letter-spacing: 0; 
 .aria-act-msg { white-space: pre-line; flex: 1 1 200px; min-width: 0; max-width: 100%; }
 .aria-act-msg:has(.cb) { flex-basis: 100%; }
 /* B557: de echte instellingen als tabel in de chat met ARIA. */
+.aria-instellingen-wacht {
+  color: var(--warn);
+  font-weight: 600;
+}
 .aria-instellingen { flex-basis: 100%; margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
 .aria-instellingen-tabel { border-collapse: collapse; width: 100%; }
 .aria-instellingen-tabel th { text-align: left; font-weight: 500; padding: 3px 8px 3px 0; vertical-align: top; white-space: nowrap; }

@@ -4708,12 +4708,18 @@ export interface AgentWijzigingUitkomst {
   verandert: boolean;
 }
 /** B557: ARIA als cockpit voor alle instellingen (`instellingen_cockpit.rs`). */
+/** B567: er staat al een voorstel open voor deze instelling (wacht op Bevestigen). */
+export interface InstellingWacht {
+  id: number;
+  straks: string;
+}
 export interface InstellingOptie {
   sleutel: string;
   label: string;
   aan: boolean;
   wijzigbaar: boolean;
   uitleg: string | null;
+  wacht?: InstellingWacht | null;
 }
 export interface InstellingRij {
   sleutel: string;
@@ -4726,6 +4732,7 @@ export interface InstellingRij {
   opties: InstellingOptie[];
   wijzigbaar: boolean;
   uitleg: string | null;
+  wacht?: InstellingWacht | null;
 }
 export interface InstellingenOverzicht {
   onderwerp: string;

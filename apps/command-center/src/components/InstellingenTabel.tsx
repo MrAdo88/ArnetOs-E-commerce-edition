@@ -1,13 +1,30 @@
 import { lokaleTijd, wieTekst } from "../lib/instellingenTekst";
 import { useState } from "react";
-import type { InstellingenOverzicht, InstellingRij, InstellingWijziging } from "../lib/types";
+import type { InstellingenOverzicht, InstellingRij, InstellingWacht, InstellingWijziging } from "../lib/types";
+
+/** B567: geeft het open voorstel terug (of null als het geweigerd werd of al zo stond). */
+type OnVoorstel = (sleutel: string, waarde: string) => Promise<InstellingWacht | null> | void;
+type WachtMap = Record<string, InstellingWacht>;
+
+/** B567: "wacht op Bevestigen (#12: aan)" naast een schakelaar of veld met een open voorstel. */
+function WachtLabel({ w }: { w: InstellingWacht | null | undefined }) {
+  if (!w) return null;
+  return <span className="aria-instellingen-wacht small-text" role="status"> · wacht op Bevestigen (#{w.id}: {w.straks})</span>;
+}
 
 /**
  * B557: de echte instellingen als tabel in de chat met ARIA. Een schakelaar of "Voorstellen" verandert niets: het wordt
  * een voorstel (nu → straks, gevolg) dat pas na Bevestigen gebeurt. Wat de chat niet mag (ARIA's eigen rechten omhoog,
  * betalen, veiligheid omlaag) staat grijs, met de uitleg waar je het zelf doet.
  */
-export function InstellingenTabel({ overzicht, onVoorstel, onBekijk, busy }: { overzicht: InstellingenOverzicht; onVoorstel: (sleutel: string, waarde: string) => void; onBekijk: (onderwerp: string) => void; busy?: boolean }) {
+export function InstellingenTabel({ overzicht, onVoorstel, onBekijk, busy }: { overzicht: InstellingenOverzicht; onVoorstel: OnVoorstel; onBekijk: (onderwerp: string) => void; busy?: boolean }) {
+  // B567: wat je in déze tabel net voorstelde. De tabel is een momentopname; zonder dit leek een klik niets te doen
+  // (de schakelaar blijft de echte waarde tonen tot Bevestigen) en klikte je nog eens.
+  const [wacht, setWacht] = useState<WachtMap>({});
+  const stel = async (sleutel: string, waarde: string) => {
+    const w = await onVoorstel(sleutel, waarde);
+    if (w) setWacht((m) => ({ ...m, [sleutel]: w }));
+  };
   return (
     <div className="aria-instellingen" aria-label={overzicht.titel}>
       <strong className="small-text">{overzicht.titel}</strong>
@@ -19,7 +36,7 @@ export function InstellingenTabel({ overzicht, onVoorstel, onBekijk, busy }: { o
                 {r.label}
               </th>
               <td>
-                <Waarde rij={r} onVoorstel={onVoorstel} onBekijk={onBekijk} busy={busy} />
+                <Waarde rij={r} onVoorstel={stel} onBekijk={onBekijk} busy={busy} wacht={wacht} />
               </td>
             </tr>
           ))}
@@ -29,31 +46,37 @@ export function InstellingenTabel({ overzicht, onVoorstel, onBekijk, busy }: { o
   );
 }
 
-function Waarde({ rij, onVoorstel, onBekijk, busy }: { rij: InstellingRij; onVoorstel: (sleutel: string, waarde: string) => void; onBekijk: (onderwerp: string) => void; busy?: boolean }) {
+function Waarde({ rij, onVoorstel, onBekijk, busy, wacht }: { rij: InstellingRij; onVoorstel: (sleutel: string, waarde: string) => void; onBekijk: (onderwerp: string) => void; busy?: boolean; wacht: WachtMap }) {
   const [tekst, setTekst] = useState(rij.waarde === "geen" || rij.waarde === "(leeg)" ? "" : rij.waarde);
+  const rijWacht = wacht[rij.sleutel] ?? rij.wacht ?? null;
   if (rij.soort === "rechten") {
     return (
       <span className="aria-instellingen-opties">
-        {rij.opties.map((o) => (
-          <label key={o.sleutel} title={o.uitleg ?? undefined} className="small-text">
-            <input
-              type="checkbox"
-              checked={o.aan}
-              disabled={busy || !o.wijzigbaar}
-              aria-label={`${rij.label}: ${o.label}`}
-              onChange={() => onVoorstel(o.sleutel, o.aan ? "uit" : "aan")}
-            />{" "}
-            {o.label}
-          </label>
-        ))}
+        {rij.opties.map((o) => {
+          const w = wacht[o.sleutel] ?? o.wacht ?? null;
+          return (
+            <label key={o.sleutel} title={o.uitleg ?? undefined} className="small-text">
+              <input
+                type="checkbox"
+                checked={o.aan}
+                disabled={busy || !o.wijzigbaar || !!w}
+                aria-label={`${rij.label}: ${o.label}`}
+                onChange={() => !w && onVoorstel(o.sleutel, o.aan ? "uit" : "aan")}
+              />{" "}
+              {o.label}
+              <WachtLabel w={w} />
+            </label>
+          );
+        })}
       </span>
     );
   }
   if (rij.soort === "aanuit") {
     return (
       <label title={rij.uitleg ?? undefined} className="small-text">
-        <input type="checkbox" checked={!!rij.aan} disabled={busy || !rij.wijzigbaar} aria-label={rij.label} onChange={() => onVoorstel(rij.sleutel, rij.aan ? "uit" : "aan")} />{" "}
+        <input type="checkbox" checked={!!rij.aan} disabled={busy || !rij.wijzigbaar || !!rijWacht} aria-label={rij.label} onChange={() => !rijWacht && onVoorstel(rij.sleutel, rij.aan ? "uit" : "aan")} />{" "}
         {rij.waarde}
+        <WachtLabel w={rijWacht} />
         {!rij.wijzigbaar && rij.uitleg && <span className="muted"> · {rij.uitleg}</span>}
       </label>
     );
@@ -70,7 +93,8 @@ function Waarde({ rij, onVoorstel, onBekijk, busy }: { rij: InstellingRij; onVoo
   }
   if (rij.soort === "keuze") {
     return (
-      <select className="small-text" value={rij.waarde} disabled={busy || !rij.wijzigbaar} aria-label={rij.label} onChange={(e) => onVoorstel(rij.sleutel, e.target.value)}>
+      <span>
+      <select className="small-text" value={rij.waarde} disabled={busy || !rij.wijzigbaar || !!rijWacht} aria-label={rij.label} onChange={(e) => !rijWacht && onVoorstel(rij.sleutel, e.target.value)}>
         {!rij.keuzes.includes(rij.waarde) && <option value={rij.waarde}>{rij.waarde}</option>}
         {rij.keuzes.map((k) => (
           <option key={k} value={k}>
@@ -78,14 +102,17 @@ function Waarde({ rij, onVoorstel, onBekijk, busy }: { rij: InstellingRij; onVoo
           </option>
         ))}
       </select>
+      <WachtLabel w={rijWacht} />
+      </span>
     );
   }
   return (
     <span className="small-text">
       <input className="small-text" value={tekst} aria-label={rij.label} disabled={busy} onChange={(e) => setTekst(e.target.value)} size={Math.min(28, Math.max(6, tekst.length + 2))} />{" "}
-      <button className="btn small ghost" disabled={busy || tekst.trim() === rij.waarde} onClick={() => onVoorstel(rij.sleutel, tekst.trim() || "geen")}>
+      <button className="btn small ghost" disabled={busy || tekst.trim() === rij.waarde || !!rijWacht} onClick={() => !rijWacht && onVoorstel(rij.sleutel, tekst.trim() || "geen")}>
         Voorstellen
       </button>
+      <WachtLabel w={rijWacht} />
     </span>
   );
 }
