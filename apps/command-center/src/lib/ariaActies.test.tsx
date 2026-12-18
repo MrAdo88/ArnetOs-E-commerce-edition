@@ -1374,10 +1374,30 @@ describe("ARIA-acties (B102)", () => {
     await runAriaSteps(p(`wijzig instelling weergave.motion naar ${voor ? "aan" : "uit"}`)!, d);
     const nee = await confirmAction(backend, c.confirm!);
     expect(nee.ok).toBe(false);
-    expect(nee.message).toMatch(/vervangen/);
+    expect(nee.message).toMatch(/vervallen/);
     expect((await backend.weergaveGet()).motion).toBe(voor);
     const [hist] = await runAriaSteps(p("wat is er vandaag gewijzigd")!, d);
     expect(hist.record).toMatch(/vervangen door een nieuwer voorstel/);
+  });
+
+  it("B567: tabel toont een open voorstel; een vervallen voorstel zegt eerlijk dat er niets veranderde", async () => {
+    const backend = createMockBackend();
+    const t = await backend.ariaTargets();
+    const p = (text: string) => parseAriaCommand(text, PAGES_ALL, t);
+    const d = deps(backend);
+    const [a] = await runAriaSteps(p("wijzig instelling agent.shopify.recht.web.lezen naar aan")!, d);
+    const [tabel] = await runAriaSteps(p("toon instellingen agent shopify")!, d);
+    const lezen = tabel.instellingen!.rijen.find((r) => r.sleutel === "agent.shopify.recht.web")!.opties.find((o) => o.label === "lezen")!;
+    expect(lezen.wacht).toEqual({ id: a.confirm!.kind === "instelling" ? a.confirm!.id : -1, straks: "aan" });
+    expect(lezen.aan).toBe(false);
+    // Weer de huidige waarde: vervallen, geen verwijzing naar een nieuwer voorstel dat niet bestaat.
+    await runAriaSteps(p("wijzig instelling agent.shopify.recht.web.lezen naar uit")!, d);
+    const nee = await confirmAction(backend, a.confirm!);
+    expect(nee.ok).toBe(false);
+    expect(nee.message).toMatch(/vervallen.*niets veranderd/);
+    expect(nee.message).not.toMatch(/nieuwer voorstel/);
+    const [weer] = await runAriaSteps(p("toon instellingen agent shopify")!, d);
+    expect(weer.instellingen!.rijen.flatMap((r) => r.opties).every((o) => !o.wacht)).toBe(true);
   });
 
   it("B559: lokaleTijd zet UTC om naar de tijd op deze computer", () => {

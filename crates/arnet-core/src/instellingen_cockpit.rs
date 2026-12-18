@@ -625,6 +625,10 @@ fn verlopen(w: &Wijziging) -> bool {
 pub fn bevestigen(conn: &Connection, paths: &Paths, id: i64) -> Result<Wijziging, String> {
     let w = get(conn, id)?;
     if w.status == "vervangen" {
+        // B567: "Vervallen" = de gebruiker koos weer de huidige waarde; dan is er geen nieuwer voorstel om naar te verwijzen.
+        if w.resultaat.starts_with("Vervallen") {
+            return Err(format!("Voorstel #{id} is vervallen: {} bleef zoals het was. Er is niets veranderd", w.label));
+        }
         return Err(format!("Voorstel #{id} is vervangen door een nieuwer voorstel voor {}. Gebruik de Bevestigen-knop van dat voorstel", w.label));
     }
     if w.status != "voorgesteld" {
@@ -740,6 +744,8 @@ pub struct Optie {
     /// Kun je dit vanuit de chat omzetten? Zo niet: `uitleg` zegt waar wel.
     pub wijzigbaar: bool,
     pub uitleg: Option<String>,
+    /// B567: zie [`Wacht`].
+    pub wacht: Option<Wacht>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -754,6 +760,16 @@ pub struct Rij {
     pub opties: Vec<Optie>,
     pub wijzigbaar: bool,
     pub uitleg: Option<String>,
+    /// B567: er staat al een voorstel open voor deze instelling (wacht op Bevestigen).
+    pub wacht: Option<Wacht>,
+}
+
+/// B567: een open voorstel bij een rij of schakelaar, zodat de tabel "wacht op Bevestigen" toont in plaats van de
+/// gebruiker nog eens te laten klikken (wat eerder een tweede voorstel gaf).
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Wacht {
+    pub id: i64,
+    pub straks: String,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -785,7 +801,7 @@ fn rij_voor(conn: &Connection, paths: &Paths, s: Sleutel, keuzes: Vec<String>) -
         (Value::Array(_), _) => "lijst",
         _ => "tekst",
     };
-    Ok(Rij { sleutel: s.naam(), label: label(conn, &s), waarde: tekst(&v), soort: soort.into(), aan: v.as_bool(), keuzes, opties: Vec::new(), wijzigbaar, uitleg })
+    Ok(Rij { sleutel: s.naam(), label: label(conn, &s), waarde: tekst(&v), soort: soort.into(), aan: v.as_bool(), keuzes, opties: Vec::new(), wijzigbaar, uitleg, wacht: None })
 }
 
 fn agent_rijen(conn: &Connection, paths: &Paths, agent: &str) -> Result<Vec<Rij>, String> {
@@ -799,7 +815,7 @@ fn agent_rijen(conn: &Connection, paths: &Paths, agent: &str) -> Result<Vec<Rij>
                 let s = Sleutel::Recht { agent: agent.into(), gereedschap: g, handeling: h };
                 let aan = ops.iter().any(|o| o == h);
                 let (wijzigbaar, uitleg) = uitleg_voor(&s, &json!(aan));
-                Optie { sleutel: s.naam(), label: hl.to_string(), aan, wijzigbaar, uitleg }
+                Optie { sleutel: s.naam(), label: hl.to_string(), aan, wijzigbaar, uitleg, wacht: None }
             })
             .collect();
         rijen.push(Rij {
@@ -812,6 +828,7 @@ fn agent_rijen(conn: &Connection, paths: &Paths, agent: &str) -> Result<Vec<Rij>
             opties,
             wijzigbaar: true,
             uitleg: None,
+            wacht: None,
         });
     }
     rijen.push(rij_voor(conn, paths, Sleutel::Autonomie { agent: agent.into() }, (0..=4).map(|n| n.to_string()).collect())?);
@@ -843,6 +860,7 @@ pub fn overzicht(conn: &Connection, paths: &Paths, onderwerp: &str) -> Result<Ov
                     opties: Vec::new(),
                     wijzigbaar: false,
                     uitleg: Some(format!("toon instellingen agent {}", a.id)),
+                    wacht: None,
                 });
             }
             ("agents".to_string(), "Je agents".to_string(), rijen)
@@ -887,7 +905,34 @@ pub fn overzicht(conn: &Connection, paths: &Paths, onderwerp: &str) -> Result<Ov
             (format!("agent {id}"), format!("Instellingen van {}", a.name), agent_rijen(conn, paths, &id)?)
         }
     };
+    let mut rijen = rijen;
+    markeer_wachtend(conn, &mut rijen)?;
     Ok(Overzicht { onderwerp, titel, rijen })
+}
+
+/// B567: zet bij elke rij of schakelaar met een open (nog geldig) voorstel het nummer en de nieuwe waarde.
+fn markeer_wachtend(conn: &Connection, rijen: &mut [Rij]) -> Result<(), String> {
+    let mut st = conn
+        .prepare("SELECT id, sleutel, nieuw FROM instelling_wijzigingen WHERE status = 'voorgesteld' AND voorgesteld_at >= ?1 ORDER BY id")
+        .map_err(err)?;
+    let open: std::collections::HashMap<String, Wacht> = st
+        .query_map([store::minutes_ago(GELDIG_MINUTEN)], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))
+        .map_err(err)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(err)?
+        .into_iter()
+        .map(|(id, sleutel, nieuw)| (sleutel, Wacht { id, straks: tekst(&serde_json::from_str(&nieuw).unwrap_or(Value::Null)) }))
+        .collect();
+    if open.is_empty() {
+        return Ok(());
+    }
+    for rij in rijen.iter_mut() {
+        rij.wacht = open.get(&rij.sleutel).cloned();
+        for o in rij.opties.iter_mut() {
+            o.wacht = open.get(&o.sleutel).cloned();
+        }
+    }
+    Ok(())
 }
 
 /// Korte tekst van een overzicht voor ARIA's vervolgbeurt (zodat ze de echte sleutels kent).
@@ -1272,7 +1317,7 @@ mod tests {
         assert_eq!(c.id, 0);
         assert_eq!(get(&conn, a.id).unwrap().status, "vervangen");
         let fout = bevestigen(&conn, &p, a.id).unwrap_err();
-        assert!(fout.contains("vervangen"), "{fout}");
+        assert!(fout.contains("vervallen"), "{fout}");
         assert!(!agentconfig::get(&conn, "boekhouding").unwrap().config.tools.get("web").is_some_and(|o| o.iter().any(|x| x == "lezen")));
         // Een andere nieuwe waarde vervangt het open voorstel; alleen het nieuwste is te bevestigen.
         let d1 = voorstellen(&conn, &p, "weergave.text_size", "normaal", "gebruiker").unwrap();
@@ -1290,6 +1335,32 @@ mod tests {
         // Een geweigerde wijziging (betalen) laat een open voorstel voor iets anders staan.
         assert!(voorstellen(&conn, &p, "agent.boekhouding.recht.geld.betalen", "aan", "ARIA").is_err());
         assert_eq!(get(&conn, e2.id).unwrap().status, "voorgesteld");
+    }
+
+    #[test]
+    fn b567_tabel_toont_open_voorstel_en_vervallen_tekst() {
+        let (_d, p, conn) = setup();
+        let w = voorstellen(&conn, &p, "agent.boekhouding.recht.web.lezen", "aan", "gebruiker").unwrap();
+        let o = overzicht(&conn, &p, "agent boekhouding").unwrap();
+        let web = o.rijen.iter().find(|r| r.sleutel == "agent.boekhouding.recht.web").unwrap();
+        let lezen = web.opties.iter().find(|x| x.sleutel.ends_with(".lezen")).unwrap();
+        assert_eq!(lezen.wacht, Some(Wacht { id: w.id, straks: "aan".into() }));
+        assert!(!lezen.aan, "de schakelaar blijft de echte waarde tonen");
+        assert!(web.opties.iter().filter(|x| !x.sleutel.ends_with(".lezen")).all(|x| x.wacht.is_none()));
+        let t = voorstellen(&conn, &p, "weergave.text_size", "extra", "ARIA").unwrap();
+        let rij = overzicht(&conn, &p, "weergave").unwrap().rijen.into_iter().find(|r| r.sleutel == "weergave.text_size").unwrap();
+        assert_eq!(rij.wacht.map(|x| x.id), Some(t.id));
+        // Weer de huidige waarde: het voorstel vervalt, de tabel wacht niet meer, en de oude knop zegt eerlijk wat er is.
+        voorstellen(&conn, &p, "agent.boekhouding.recht.web.lezen", "uit", "gebruiker").unwrap();
+        let fout = bevestigen(&conn, &p, w.id).unwrap_err();
+        assert!(fout.contains("vervallen") && fout.contains("niets veranderd") && !fout.contains("nieuwer voorstel"), "{fout}");
+        let o = overzicht(&conn, &p, "agent boekhouding").unwrap();
+        assert!(o.rijen.iter().flat_map(|r| r.opties.iter()).all(|x| x.wacht.is_none()));
+        // Vervangen door een ander voorstel: dan wel naar het nieuwere voorstel verwijzen.
+        let t2 = voorstellen(&conn, &p, "weergave.text_size", "normaal", "gebruiker").unwrap();
+        assert!(bevestigen(&conn, &p, t.id).unwrap_err().contains("nieuwer voorstel"));
+        let rij = overzicht(&conn, &p, "weergave").unwrap().rijen.into_iter().find(|r| r.sleutel == "weergave.text_size").unwrap();
+        assert_eq!(rij.wacht.map(|x| x.id), Some(t2.id));
     }
 
     #[test]

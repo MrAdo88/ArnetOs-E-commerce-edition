@@ -18,6 +18,11 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Instellingen-cockpit: "wacht op Bevestigen" in de tabel (B567) (18-12)
+
+✅ Gebouwd en getest. Klik je in de instellingen-tabel een schakelaar om, dan staat er meteen "wacht op Bevestigen (#12: aan)" bij en kun je hem niet nog eens klikken; open je de tabel opnieuw terwijl het voorstel open staat, dan zie je dat ook. Een voorstel dat vervalt omdat je weer de huidige waarde koos, zegt nu "er is niets veranderd" in plaats van naar een niet-bestaand nieuwer voorstel te verwijzen.
+- **Getest:** kern (`b567_tabel_toont_open_voorstel_en_vervallen_tekst`, alle `instellingen_cockpit`-tests, volledige `--lib`), Vitest (`InstellingenTabel.test.tsx` nieuw, `ariaActies`, `ChatTerminal`), tsc.
+
 ## Instellingen-cockpit: één open voorstel per instelling (B561) (18-12)
 
 ✅ Gebouwd en getest. Klik je twee keer op dezelfde schakelaar, dan krijg je hetzelfde voorstel terug in plaats van een tweede dat daarna mislukt. Zet je de schakelaar terug vóór Bevestigen, of stelt ARIA een andere waarde voor, dan vervalt het oude voorstel ("vervangen") en geldt alleen de nieuwste knop.
