@@ -5,6 +5,7 @@
 // gebeurde; "gelukt" pas na die controle. Begrijpt ARIA de zin niet helemaal, dan gaat hij gewoon
 // naar het gesprek (zonder actie).
 
+import { lokaleTijd, wieTekst } from "./instellingenTekst";
 import type { Backend } from "./api";
 import { routeIntent } from "./ariaIntent";
 import { PAGES, type Page } from "./navigatie";
@@ -1907,11 +1908,12 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
         try {
           const lijst = await d.backend.ariaInstellingenGeschiedenis(step.periode, null);
           const wanneer = step.periode === "alles" ? "" : ` (${step.periode})`;
-          const regels = lijst.map((w) => `#${w.id} ${w.voorgesteld_at.slice(0, 16).replace("T", " ")} ${w.label}: ${w.nu} → ${w.straks} · ${w.status}${w.resultaat ? ` (${w.resultaat})` : ""} · voorgesteld door ${w.voorgesteld_door}`).join("\n");
+          const regels = lijst.map((w) => `#${w.id} ${lokaleTijd(w.voorgesteld_at)} ${w.label}: ${w.nu} → ${w.straks} · ${w.status}${w.resultaat ? ` (${w.resultaat})` : ""} · ${wieTekst(w)}`).join("\n");
           r = {
             step,
             outcome: "gelukt",
-            message: lijst.length ? `Gewijzigde instellingen${wanneer}:\n${regels}` : `Er zijn geen instellingen gewijzigd${wanneer}.`,
+            // B559: de details staan in de lijst eronder (met Terugzetten); de chat herhaalt ze niet. ARIA leest ze via `record`.
+            message: lijst.length ? `Gewijzigde instellingen${wanneer}: ${lijst.length === 1 ? "1 wijziging" : `${lijst.length} wijzigingen`}.` : `Er zijn geen instellingen gewijzigd${wanneer}.`,
             record: regels,
             wijzigingen: lijst,
           };

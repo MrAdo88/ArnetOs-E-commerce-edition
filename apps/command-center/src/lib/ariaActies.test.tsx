@@ -8,6 +8,7 @@ import { ariaPageStateOf } from "./mock";
 import { ariaRecordText, confirmAction, contextFrom, mergeContext, openFoundFile, pickFile, parseAriaCommand, resumeIndex, runAriaSteps, parseAccessCommand, searchTermOf, shortcutProgram, unrunnableMessage, undoMove, type AriaDeps, type AriaStep } from "./ariaActies";
 import { allowedPages, type Page } from "./navigatie";
 import type { Backend } from "./api";
+import { lokaleTijd } from "./instellingenTekst";
 
 afterEach(() => cleanup());
 
@@ -1328,6 +1329,39 @@ describe("ARIA-acties (B102)", () => {
     expect(await webLezen()).toBe(true);
     expect((await confirmAction(backend, terug.confirm!)).ok).toBe(true);
     expect(await webLezen()).toBe(false);
+  });
+
+  it("B559: CEO-agent (ARIA zelf) niet ruimer; geschiedenis in lokale tijd, één keer, met wie bevestigde", async () => {
+    const backend = createMockBackend();
+    const t = await backend.ariaTargets();
+    const p = (text: string) => parseAriaCommand(text, PAGES_ALL, t);
+    const d = deps(backend);
+    // ARIA werkt als de CEO-agent: een recht erbij is geweigerd, niet eens een voorstel.
+    const [ceo] = await runAriaSteps(p("wijzig instelling agent.ceo.recht.bestanden.lezen naar aan")!, d);
+    expect(ceo.outcome).toBe("geblokkeerd");
+    expect(ceo.message).toMatch(/ARIA/);
+    expect(ceo.confirm).toBeUndefined();
+
+    const [ask] = await runAriaSteps(p("wijzig instelling agent.shopify.recht.web.lezen naar aan")!, d);
+    await confirmAction(backend, ask.confirm!);
+    const [nee] = await runAriaSteps(p("wijzig instelling weergave.theme naar licht")!, d);
+    if (nee.confirm?.kind === "instelling") await backend.ariaInstellingAfwijzen(nee.confirm.id);
+    const [hist] = await runAriaSteps(p("wat is er vandaag gewijzigd")!, d);
+    // De chat noemt alleen het aantal; de details staan in de lijst (en voor ARIA in record).
+    expect(hist.message).toBe("Gewijzigde instellingen (vandaag): 2 wijzigingen.");
+    expect(hist.wijzigingen).toHaveLength(2);
+    expect(hist.record).toMatch(/voorgesteld door ARIA, bevestigd door jou/);
+    expect(hist.record).toMatch(/voorgesteld door ARIA, afgewezen door jou/);
+    const w = hist.wijzigingen!.find((x) => x.status === "toegepast")!;
+    expect(hist.record).toContain(lokaleTijd(w.voorgesteld_at));
+  });
+
+  it("B559: lokaleTijd zet UTC om naar de tijd op deze computer", () => {
+    const iso = "2026-12-18T00:52:47Z";
+    const d = new Date(iso);
+    const p2 = (n: number) => String(n).padStart(2, "0");
+    expect(lokaleTijd(iso)).toBe(`${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`);
+    expect(lokaleTijd("geen datum")).toBe("geen datum");
   });
 
   it("B557: systeem, model, koppeling en workflow vanuit de chat; niet bevestigd = geen effect; grenzen", async () => {
