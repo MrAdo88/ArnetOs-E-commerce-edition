@@ -462,6 +462,7 @@ export const en: Record<Key, string> = {
   "aria.confirm": "Confirm",
   "aria.apply": "Apply",
   "aria.dontApply": "Don't apply",
+  "aria.zelfdeVoorstel": "The same proposal (#{id}) is already waiting above. Confirming it once is enough.",
   "aria.notApplied": "Not applied: nothing was changed.",
   "aria.runCommand": "Run",
   "aria.runWholeTask": "Approve the whole task",

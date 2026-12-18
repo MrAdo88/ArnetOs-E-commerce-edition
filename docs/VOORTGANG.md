@@ -18,6 +18,11 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Instellingen-cockpit: één kaart per voorstel in de chat (B568) (18-12)
+
+✅ Gebouwd en getest. Vraag je hetzelfde instellingen-voorstel twee keer, dan staat er nog maar één kaart met Bevestigen; de herhaling toont een korte regel dat het voorstel hierboven al klaarstaat.
+- **Getest:** Vitest `ChatEenVoorstel.test.tsx` (nieuw), alle `Chat*`-tests (17 bestanden), `InstellingenTabel`, `ariaActies`; tsc.
+
 ## Instellingen-cockpit: "wacht op Bevestigen" in de tabel (B567) (18-12)
 
 ✅ Gebouwd en getest. Klik je in de instellingen-tabel een schakelaar om, dan staat er meteen "wacht op Bevestigen (#12: aan)" bij en kun je hem niet nog eens klikken; open je de tabel opnieuw terwijl het voorstel open staat, dan zie je dat ook. Een voorstel dat vervalt omdat je weer de huidige waarde koos, zegt nu "er is niets veranderd" in plaats van naar een niet-bestaand nieuwer voorstel te verwijzen.

@@ -1,4 +1,22 @@
 import type { InstellingWijziging } from "./types";
+import type { AriaResult } from "./ariaActies";
+
+/**
+ * B568: vraag je hetzelfde instellingen-voorstel nog eens (dubbelklik, of de zin opnieuw), dan geeft de kern het
+ * bestaande voorstel terug (B561). Die tweede handeling krijgt geen eigen kaart met knoppen: alleen een regel dat het
+ * voorstel hierboven al klaarstaat. Geeft per act-id het voorstelnummer van zo'n herhaling.
+ */
+export function herhaaldeVoorstellen(acts: { id: number; results: AriaResult[] | null }[]): Map<number, number> {
+  const gezien = new Set<number>();
+  const uit = new Map<number, number>();
+  for (const a of acts) {
+    const res = a.results ?? [];
+    const ids = res.map((r) => (r.confirm?.kind === "instelling" ? r.confirm.id : null));
+    if (res.length > 0 && ids.every((x): x is number => x !== null && gezien.has(x))) uit.set(a.id, ids[0]);
+    for (const x of ids) if (x !== null) gezien.add(x);
+  }
+  return uit;
+}
 
 /** B559: een UTC-moment uit de kern ("2026-12-18T00:52:47Z") als lokale tijd "2026-12-18 01:52". */
 export function lokaleTijd(iso: string): string {
