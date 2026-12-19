@@ -45,13 +45,18 @@ fn zin_belooft(zin: &str) -> bool {
     if ONTKENNINGEN.iter().any(|o| zin.contains(o)) {
         return false;
     }
-    let klaar = (zin.contains("staat klaar") || zin.contains("staan klaar")) && ONDERWERPEN.iter().any(|o| zin.contains(o));
+    // B572: ook "Daarna staat de testknop voor core klaar" herkennen (onderwerp tussen "staat" en "klaar").
+    let staat_klaar = (zin.contains("staat klaar")
+        || zin.contains("staan klaar")
+        || (zin.contains("staat ") && (zin.ends_with("klaar") || zin.contains(" klaar")))
+        || (zin.contains("staan ") && (zin.ends_with("klaar") || zin.contains(" klaar"))))
+        && ONDERWERPEN.iter().any(|o| zin.contains(o));
     // Live gezien (18-12, na de eerste versie): "Ik stel nu de groene knop voor in index.html" en "Bevestig hem met
     // Toepassen", zonder voorstel erbij. De woorden staan dan niet naast elkaar, dus per zin op de losse delen letten.
     let knop = ["toepassen", "bevestigen", "uitvoeren"].iter().any(|k| zin.contains(&format!("met {k}")) || zin.contains(&format!("op {k}")));
     let aangewezen = knop && ["bevestig", "klik"].iter().any(|w| zin.contains(w));
     let stelt_voor = zin.contains(" nu ") && (zin.contains("ik stel ") || zin.contains("stel ik ")) && zin.contains(" voor");
-    klaar || aangewezen || stelt_voor || BELOFTES.iter().any(|b| zin.contains(b))
+    staat_klaar || aangewezen || stelt_voor || BELOFTES.iter().any(|b| zin.contains(b))
 }
 
 /// Geeft een correctiezin als `antwoord` een voorstel, kaart of knop belooft
@@ -60,7 +65,12 @@ pub fn corrigeer(antwoord: &str, heeft_voorstel: bool) -> Option<String> {
     if heeft_voorstel {
         return None;
     }
-    let klein = antwoord.to_lowercase();
+    // B572: opmaaktekens (zoals **Toepassen** of `Uitvoeren`) weghalen zodat markdown-nadruk de controle niet omzeilt.
+    let klein: String = antwoord
+        .to_lowercase()
+        .chars()
+        .filter(|c| !matches!(c, '*' | '_' | '`' | '\'' | '"'))
+        .collect();
     let belooft = klein
         .split(['.', '!', '?', ';', '\n'])
         .any(|zin| zin_belooft(zin.trim()));
@@ -141,5 +151,15 @@ mod tests {
     #[test]
     fn correctiezin_zelf_geeft_geen_correctie() {
         assert_eq!(corrigeer(CORRECTIE, false), None);
+    }
+
+    #[test]
+    fn b572_markdown_nadruk_en_testknop_staat_klaar_worden_gevangen() {
+        assert_eq!(corrigeer("Klik op **Toepassen** als de diff klopt.", false).as_deref(), Some(CORRECTIE));
+        assert_eq!(corrigeer("Klik per wijziging op **Toepassen** en daarna op de testknop.", false).as_deref(), Some(CORRECTIE));
+        assert_eq!(corrigeer("Daarna staat de testknop voor core klaar.", false).as_deref(), Some(CORRECTIE));
+        assert_eq!(corrigeer("Klik op `Uitvoeren` om te starten.", false).as_deref(), Some(CORRECTIE));
+        assert_eq!(corrigeer("Er staat nog geen knop klaar.", false), None);
+        assert_eq!(corrigeer("De koffie staat op tafel klaar.", false), None);
     }
 }

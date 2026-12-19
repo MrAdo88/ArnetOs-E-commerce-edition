@@ -672,7 +672,7 @@ fn msvc_beschikbaar() -> bool {
 }
 
 #[cfg(windows)]
-fn windows_cargo_toolchain(args: &[String]) -> Option<String> {
+pub(crate) fn windows_cargo_toolchain(args: &[String]) -> Option<String> {
     let env_tc = std::env::var("RUSTUP_TOOLCHAIN").ok();
     if env_tc.as_deref().is_some_and(|s| !s.trim().is_empty()) || args.first().is_some_and(|a| a.starts_with('+')) {
         return None;

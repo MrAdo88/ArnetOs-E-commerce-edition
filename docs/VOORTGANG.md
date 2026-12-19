@@ -18,6 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Nachtelijke ARIA live test: vier herstellingen (waarvan één door ARIA zelf gecodeerd) (B572) (19-12)
+
+✅ Gebouwd, getest en samengevoegd. Direct uit de live tests met ARIA op downloaden/installeren, tool-koppeling en zelf-codering:
+- **Notepad++ sluiten werkt weer (door ARIA zelf gecodeerd):** `veilige_windows_exe` in `desktop_apps.rs` laat nu ook `+` toe (zoals `notepad++.exe`), met unit-test `plus_mag_in_windows_procesnaam` die ARIA zelf schreef en via Toepassen invoegde.
+- **Bureaublad-snelkoppelingen op Windows herkend:** `desktop_apps` scant na het Startmenu ook losse `.lnk`-bestanden op het bureaublad (alleen bovenste laag; Startmenu houdt altijd voorrang), zodat stille winget-installaties zoals SumatraPDF direct worden gevonden en gekoppeld kunnen worden.
+- **Beloftecontrole scherper:** `belofte_controle.rs` stript markdown-opmaak (`**Toepassen**`) en vangt ook `"staat de testknop … klaar"` zonder voorstel.
+- **Gerichte `cargo test` in ARIA's terminal op Windows zonder MSVC:** `aria_terminal::shell` kiest nu ook automatisch de GNU-bouwketen als MSVC ontbreekt.
+
 ## Lange zelfprogrammeer-gesprekken met ARIA verbeterd (B571) (19-12)
 
 ✅ Gebouwd en getest. Vervolg op fase 4 van de live test (18-12):
