@@ -3465,7 +3465,7 @@ fn is_korte_voortzetting(text: &str) -> bool {
     let t: String = text
         .trim()
         .to_lowercase()
-        .trim_end_matches(|c: char| matches!(c, '.' | '!' | '?' | ',' | ';' | ':'))
+        .trim_end_matches(['.', '!', '?', ',', ';', ':'])
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ");

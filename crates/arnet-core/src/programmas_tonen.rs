@@ -6,7 +6,7 @@
 pub fn programmas_tekst(namen: &[&str]) -> String {
     let mut lijst: Vec<&str> = namen.iter().map(|n| n.trim()).filter(|n| !n.is_empty()).collect();
     lijst.sort_by_key(|n| n.to_lowercase());
-    lijst.dedup_by(|a, b| a.eq_ignore_ascii_case(*b));
+    lijst.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
     if lijst.is_empty() {
         return "Er staan nog geen programma's op de lijst die ARIA mag openen en bedienen. Je zet ze aan bij Instellingen → ARIA-acties.".to_string();
     }

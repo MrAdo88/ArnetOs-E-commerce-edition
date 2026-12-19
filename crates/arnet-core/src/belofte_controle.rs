@@ -62,7 +62,7 @@ pub fn corrigeer(antwoord: &str, heeft_voorstel: bool) -> Option<String> {
     }
     let klein = antwoord.to_lowercase();
     let belooft = klein
-        .split(|c: char| matches!(c, '.' | '!' | '?' | ';' | '\n'))
+        .split(['.', '!', '?', ';', '\n'])
         .any(|zin| zin_belooft(zin.trim()));
     if belooft {
         Some(CORRECTIE.to_string())
