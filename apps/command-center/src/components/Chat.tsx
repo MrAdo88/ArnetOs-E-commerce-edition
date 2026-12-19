@@ -37,6 +37,8 @@ export const ARIA_VERVOLG = "/vervolg";
 export const MAX_AUTO = 3;
 /** B535: na onderzoek op internet mag ARIA doorzetten tot het bewezen is (de kern bewaakt dezelfde grens). */
 export const MAX_AUTO_ONDERZOEK = 5;
+/** B571: bij werk in de broncode of werkmap mag ARIA meer lees-/zoekstappen achter elkaar doen (kern: MAX_VERVOLG_CODE). */
+export const MAX_AUTO_CODE = 6;
 
 /** Werkstroomstatus in gewone taal (zelfde staten als werk.rs). */
 const STATE_TEXT: Record<string, string> = {
@@ -467,7 +469,7 @@ export function Chat({
         const lbl = r.confirm.kind === "arnetEdit" ? `Toepassen: ${r.confirm.path}` : r.confirm.kind === "terminal" ? `Uitvoeren in terminal: ${r.confirm.command}` : r.confirm.kind === "website" ? websiteLabel(r.confirm) : `Tests laten draaien (${r.confirm.target})`;
         queueRecord(lbl, res.message, last.id);
         autoSteps.current = 0;
-        void followUpRef.current();
+        void followUpRef.current(r.confirm.kind === "arnetEdit" || r.confirm.kind === "arnetTest" || r.confirm.kind === "terminal" ? "code" : "normaal");
       } else {
         say(res.message, res.ok ? "gelukt" : "mislukt");
       }
@@ -934,8 +936,8 @@ export function Chat({
   // geen bericht van de gebruiker bij (de kern beantwoordt de laatste echte vraag met de uitkomst).
   const autoSteps = useRef(0);
   const questionSeq = useRef(0);
-  const followUp = async (onderzoek = false, vanGesprek?: number) => {
-    const max = onderzoek ? MAX_AUTO_ONDERZOEK : MAX_AUTO;
+  const followUp = async (mode: "normaal" | "onderzoek" | "code" = "normaal", vanGesprek?: number) => {
+    const max = mode === "onderzoek" ? MAX_AUTO_ONDERZOEK : mode === "code" ? MAX_AUTO_CODE : MAX_AUTO;
     if (agent !== "aria" || autoSteps.current >= max || stop?.active) return;
     const question = questionSeq.current;
     await recordChain.current;
@@ -1066,7 +1068,8 @@ export function Chat({
       // Ook na het terugkijken in eerdere gesprekken denkt ARIA zelf verder met de gevonden fragmenten.
       if (a.fromAi && done === 0 && !cancelled.current[a.id] && (a.steps ?? []).some((st) => st.type === "arnetSourceSearch" || st.type === "arnetSourceRead" || st.type === "werkmapList" || st.type === "werkmapRead" || st.type === "werkmapSearch" || st.type === "readNamedDoc" || st.type === "readUrl" || st.type === "webSearch" || st.type === "webResearch" || st.type === "searchPastConversations" || st.type === "readSession")) {
         const onderzoek = (a.steps ?? []).every((st) => st.type === "readUrl" || st.type === "webSearch" || st.type === "webResearch");
-        void followUpRef.current(onderzoek, actConv.current.get(a.id));
+        const code = (a.steps ?? []).some((st) => st.type === "arnetSourceSearch" || st.type === "arnetSourceRead" || st.type === "werkmapList" || st.type === "werkmapRead" || st.type === "werkmapSearch");
+        void followUpRef.current(onderzoek ? "onderzoek" : code ? "code" : "normaal", actConv.current.get(a.id));
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1092,7 +1095,7 @@ export function Chat({
       const label = c.kind === "arnetEdit" ? `Toepassen: ${c.path}` : c.kind === "terminal" ? `Uitvoeren in terminal: ${c.command}` : c.kind === "website" ? websiteLabel(c) : `Tests laten draaien (${c.kind === "arnetTest" ? c.target : ""})`;
       queueRecord(label, res.message, a.id);
       autoSteps.current = 0;
-      void followUpRef.current();
+      void followUpRef.current(c.kind === "arnetEdit" || c.kind === "arnetTest" || c.kind === "terminal" ? "code" : "normaal");
     } else {
       noteResult(key, res.message, a.id);
     }

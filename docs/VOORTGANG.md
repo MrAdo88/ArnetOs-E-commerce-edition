@@ -18,6 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Lange zelfprogrammeer-gesprekken met ARIA verbeterd (B571) (19-12)
+
+✅ Gebouwd en getest. Vervolg op fase 4 van de live test (18-12):
+- **Oorspronkelijke opdracht blijft zichtbaar:** ook na 40+ berichten of kliks blijft het begin van de opdracht (tot 1200 tekens) vast bovenaan de context staan, naast een compact lijstje van eerder toegepaste bestanden en testruns. Klik-opdrachten drukken echte gebruikersberichten niet meer weg.
+- **`"ga verder"` houdt het echte doel vast:** bij automatische vervolgstappen na `"ga verder"` ziet ARIA de laatste inhoudelijke opdracht in plaats van alleen `"ga verder"`.
+- **Tot 6 automatische stappen bij code-/werkmapwerk** (in kern, `Chat.tsx` en `mock.ts`), terwijl gewone vervolgstappen op 3 blijven en internetonderzoek op 5. Elke wijziging en test blijft achter jouw klik op Toepassen/Bevestigen.
+- **Getest:** alle `assistent`-kerntests (114/114), TypeScript (`tsc --noEmit`), `npm run build`, en Vitest (`ChatBroncode`, `ChatFollowUp`, `ChatTerminal`: 15/15). **Niet getest:** nog niet live in een nieuw 40-stappen AI-gesprek en nog niet opnieuw als desktop-exe geïnstalleerd.
+
 ## Drie open punten uit de ARIA live test hersteld (B570) (19-12)
 
 ✅ Gebouwd en getest. Vervolg op de live test van 18-12 (B569):
