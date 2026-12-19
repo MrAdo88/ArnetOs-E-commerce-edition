@@ -125,6 +125,8 @@ pub struct Status {
     pub sources: i64,
     pub chunks: i64,
     pub embedded: i64,
+    pub memories_total: i64,
+    pub memories_embedded: i64,
     pub lessons_waiting: i64,
 }
 
@@ -155,12 +157,16 @@ pub fn embed_model(conn: &Connection) -> Result<String, String> {
 
 pub fn status(conn: &Connection) -> Result<Status, String> {
     let n = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, i64>(0)).map_err(err);
+    let model = embed_model(conn)?;
+    let (memories_total, memories_embedded) = crate::semantisch::memory_embed_stats(conn, &model)?;
     Ok(Status {
         enabled: enabled(conn)?,
-        embed_model: embed_model(conn)?,
+        embed_model: model,
         sources: n("SELECT COUNT(*) FROM learn_sources")?,
         chunks: n("SELECT COUNT(*) FROM learn_chunks")?,
         embedded: n("SELECT COUNT(*) FROM learn_chunks WHERE embedding IS NOT NULL")?,
+        memories_total,
+        memories_embedded,
         lessons_waiting: n("SELECT COUNT(*) FROM learn_lessons WHERE status = 'voorgesteld'")?,
     })
 }
@@ -904,15 +910,29 @@ pub fn embed(ollama_url: &str, model: &str, texts: &[String], num_gpu: Option<u3
     Ok(out)
 }
 
-/// Het model voor zoeken op betekenis downloaden in Ollama (alleen na een klik van de gebruiker).
+/// Het model voor zoeken op betekenis activeren of downloaden in Ollama (alleen na een klik van de gebruiker).
+/// Als het model al in Ollama staat (bijv. `nomic-embed-text`), wordt het meteen geactiveerd zonder opnieuw te downloaden.
 pub fn pull_embed_model(conn: &Connection, paths: &Paths, ollama_url: &str, model: &str) -> Result<(), String> {
     let model = if model.trim().is_empty() { DEFAULT_EMBED_MODEL } else { model.trim() };
-    crate::http::agent(Duration::from_secs(1_800))
-        .post(&format!("{}/api/pull", ollama_url.trim_end_matches('/')))
-        .send_json(json!({ "model": model, "stream": false }))
-        .map_err(|e| format!("Model downloaden mislukt (draait Ollama?): {e}"))?;
+    let previous = embed_model(conn)?;
+    let already_present = crate::semantisch::is_ollama_model_installed(ollama_url, model);
+    if !already_present {
+        crate::http::agent(Duration::from_secs(1_800))
+            .post(&format!("{}/api/pull", ollama_url.trim_end_matches('/')))
+            .send_json(json!({ "model": model, "stream": false }))
+            .map_err(|e| format!("Model downloaden mislukt (draait Ollama?): {e}"))?;
+    }
+    if !previous.is_empty() && previous != model {
+        conn.execute("UPDATE learn_chunks SET embedding = NULL, embed_model = '' WHERE embed_model != ?1", [model])
+            .map_err(err)?;
+    }
     set_state(conn, "embed_model", model)?;
-    append_log(paths, "gebruiker", "Model voor zoeken op betekenis gedownload", model)
+    let action = if already_present {
+        "Model voor zoeken op betekenis geactiveerd"
+    } else {
+        "Model voor zoeken op betekenis gedownload"
+    };
+    append_log(paths, "gebruiker", action, model)
 }
 
 /// Stukken zonder vector alsnog van een vector voorzien (in porties). Geeft het aantal terug.
@@ -921,8 +941,14 @@ pub fn embed_pending(conn: &Connection, settings: &Settings, limit: usize) -> Re
     if model.is_empty() {
         return Ok(0);
     }
-    let mut stmt = conn.prepare("SELECT id, text FROM learn_chunks WHERE embedding IS NULL ORDER BY id LIMIT ?1").map_err(err)?;
-    let rows: Vec<(i64, String)> = stmt.query_map([limit as i64], |r| Ok((r.get(0)?, r.get(1)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    let mut stmt = conn
+        .prepare("SELECT id, text FROM learn_chunks WHERE embedding IS NULL OR embed_model != ?1 ORDER BY id LIMIT ?2")
+        .map_err(err)?;
+    let rows: Vec<(i64, String)> = stmt
+        .query_map(params![&model, limit as i64], |r| Ok((r.get(0)?, r.get(1)?)))
+        .map_err(err)?
+        .collect::<Result<_, _>>()
+        .map_err(err)?;
     let mut done = 0;
     for batch in rows.chunks(16) {
         let texts: Vec<String> = batch.iter().map(|(_, t)| t.clone()).collect();
@@ -935,8 +961,21 @@ pub fn embed_pending(conn: &Connection, settings: &Settings, limit: usize) -> Re
     Ok(done)
 }
 
-/// De best passende stukken uit de bibliotheek voor deze agent. Op betekenis als er vectoren zijn
-/// (en Ollama bereikbaar is), anders op woorden. Alleen bronnen die de agent mag zien.
+/// Werkt zowel de bibliotheek (`learn_chunks`) als het agent-geheugen (`memory_vectors`) bij met het
+/// gedeelde lokale Ollama-embeddingmodel (B208: één brein). Geeft `(stukken, herinneringen)` terug.
+pub fn embed_all_pending(conn: &Connection, settings: &Settings, limit: usize) -> Result<(usize, usize), String> {
+    let model = embed_model(conn)?;
+    if model.is_empty() {
+        return Ok((0, 0));
+    }
+    let chunks = embed_pending(conn, settings, limit)?;
+    let memories = crate::semantisch::embed_memories_ollama(conn, &settings.ollama_url, &model, limit)?;
+    Ok((chunks, memories))
+}
+
+/// De best passende stukken uit de bibliotheek voor deze agent. Op betekenis via Ollama-vectoren
+/// (als ingesteld), gecombineerd met inhoudswoorden (`word_score`) en het gedeelde offline
+/// semantische model (`semantisch.rs`, B208 één brein). Alleen bronnen die de agent mag zien.
 pub fn search(conn: &Connection, settings: &Settings, agent_id: &str, query: &str, limit: usize) -> Result<Vec<Hit>, String> {
     let sources: Vec<Source> = list(conn)?.into_iter().filter(|s| visible_to(s, agent_id)).collect();
     if sources.is_empty() || query.trim().is_empty() {
@@ -944,6 +983,7 @@ pub fn search(conn: &Connection, settings: &Settings, agent_id: &str, query: &st
     }
     let model = embed_model(conn)?;
     let qvec = if model.is_empty() { None } else { embed(&settings.ollama_url, &model, &[query.to_string()], crate::resourcemonitor::gpu_lagen(settings)).ok().and_then(|mut v| v.pop()) };
+    let local_qvec = crate::semantisch::embed_local(query);
     let q = content_words(query);
     let mut hits: Vec<Hit> = Vec::new();
     for s in &sources {
@@ -951,9 +991,30 @@ pub fn search(conn: &Connection, settings: &Settings, agent_id: &str, query: &st
         let rows = stmt.query_map([s.id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<Vec<u8>>>(1)?))).map_err(err)?;
         for row in rows {
             let (text, emb) = row.map_err(err)?;
-            let score = match (&qvec, emb) {
-                (Some(qv), Some(e)) => cosine(qv, &from_bytes(&e)),
-                _ => word_score(&q, &content_words(&text)),
+            let lex = word_score(&q, &content_words(&text));
+            let neural = match (&qvec, emb.as_deref()) {
+                (Some(qv), Some(e)) => {
+                    let ev = from_bytes(e);
+                    if qv.len() == ev.len() { Some(cosine(qv, &ev)) } else { None }
+                }
+                _ => None,
+            };
+            let score = match neural {
+                Some(n) => {
+                    if lex > 0.0 {
+                        (n * 0.78 + lex * 0.22).max(n)
+                    } else {
+                        n
+                    }
+                }
+                None => {
+                    let sem = crate::semantisch::cosine(&local_qvec, &crate::semantisch::embed_local(&text));
+                    if lex > 0.0 {
+                        (lex * 0.65 + sem * 0.35).max(sem)
+                    } else {
+                        sem
+                    }
+                }
             };
             if score > 0.2 {
                 hits.push(Hit { source_id: s.id, source_title: s.title.clone(), origin: s.origin.clone(), text, score });
@@ -965,10 +1026,11 @@ pub fn search(conn: &Connection, settings: &Settings, agent_id: &str, query: &st
     Ok(hits)
 }
 
-/// Alles wat een agent bij een vraag meekrijgt: goedgekeurde kennis (geheugen) en — als leren aan
-/// staat — passende stukken uit de bibliotheek, met bron. Altijd "informatie, geen opdracht".
+/// Alles wat een agent bij een vraag meekrijgt: goedgekeurde kennis (geheugen, met lokale Ollama-
+/// embeddings als geactiveerd) en — als leren aan staat — passende stukken uit de bibliotheek, met bron.
+/// Altijd "informatie, geen opdracht".
 pub fn context(conn: &Connection, settings: &Settings, agent_id: &str, query: &str) -> Result<String, String> {
-    let mut out = geheugen::context(conn, agent_id, query)?;
+    let mut out = geheugen::context_with_settings(conn, settings, agent_id, query)?;
     if !enabled(conn)? {
         return Ok(out);
     }

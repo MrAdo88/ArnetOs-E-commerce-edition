@@ -1931,8 +1931,51 @@ CREATE TABLE IF NOT EXISTS afwijs_patronen (
 );
 ";
 
+/// V89: hybride semantische RAG-index voor agent-geheugen (SQLite FTS5 + vector-opslag met
+/// samengestelde sleutel `(memory_id, model)` zodat offline `arnet-ngram-512` en lokale
+/// Ollama-embeddings zoals `nomic-embed-text` of `bge-m3` naast elkaar bewaard blijven).
+pub const SCHEMA_V89: &str = "
+CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
+    memory_id UNINDEXED,
+    title,
+    content,
+    project,
+    kind,
+    tokenize = 'unicode61'
+);
+CREATE TABLE IF NOT EXISTS memory_vectors (
+    memory_id   INTEGER NOT NULL REFERENCES agent_memories(id) ON DELETE CASCADE,
+    model       TEXT NOT NULL,
+    dims        INTEGER NOT NULL,
+    vector      BLOB NOT NULL,
+    updated_at  TEXT NOT NULL,
+    PRIMARY KEY (memory_id, model)
+);
+CREATE INDEX IF NOT EXISTS memory_vectors_model ON memory_vectors (model);
+";
+
+/// V90: zelfverbeterlus — uitgebreide deterministische evaluatiemethoden ('bevat_niet', 'regex',
+/// 'json_velden') naast 'bevat' en 'ai-oordeel', met behoud van alle bestaande kolommen (`mode`, `tools`).
+pub const SCHEMA_V90: &str = "
+CREATE TABLE IF NOT EXISTS eval_cases_v90 (
+    id          INTEGER PRIMARY KEY,
+    agent_id    TEXT NOT NULL REFERENCES agents (id),
+    name        TEXT NOT NULL,
+    prompt      TEXT NOT NULL,
+    expected    TEXT NOT NULL,
+    method      TEXT NOT NULL CHECK (method IN ('bevat', 'bevat_niet', 'regex', 'json_velden', 'ai-oordeel')),
+    created_at  TEXT NOT NULL,
+    mode        TEXT NOT NULL DEFAULT 'antwoord',
+    tools       TEXT NOT NULL DEFAULT ''
+);
+INSERT OR IGNORE INTO eval_cases_v90 (id, agent_id, name, prompt, expected, method, created_at, mode, tools)
+    SELECT id, agent_id, name, prompt, expected, method, created_at, mode, tools FROM eval_cases;
+DROP TABLE eval_cases;
+ALTER TABLE eval_cases_v90 RENAME TO eval_cases;
+";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 88;
+pub const LATEST: i64 = 90;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2370,6 +2413,12 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
         // B514: status per sessie (stipjes in de linkerkolom) en wat je al gelezen hebt; bestaande sessies gelden als gelezen.
         conn.execute_batch(&format!("{} PRAGMA user_version = 88;", crate::sessiegeheugen::SCHEMA)).map_err(err)?;
     }
+    if version < 89 {
+        conn.execute_batch(&format!("{SCHEMA_V89} PRAGMA user_version = 89;")).map_err(err)?;
+    }
+    if version < 90 {
+        conn.execute_batch(&format!("{SCHEMA_V90} PRAGMA user_version = 90;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -2668,8 +2717,19 @@ mod tests {
         // V56 (B171): vaardighedenregister bestaat, leeg; de versie is de nieuwste.
         let skills: i64 = conn.query_row("SELECT COUNT(*) FROM vaardigheden", [], |r| r.get(0)).unwrap();
         assert_eq!(skills, 0);
+        // V89: semantische geheugenindex (FTS5 + multi-model vector-tabel).
+        let vecs: i64 = conn.query_row("SELECT COUNT(*) FROM memory_vectors", [], |r| r.get(0)).unwrap();
+        let fts: i64 = conn.query_row("SELECT COUNT(*) FROM memory_fts", [], |r| r.get(0)).unwrap();
+        assert_eq!((vecs, fts), (0, 0), "V89: semantische geheugenindex");
+        // V90: uitgebreide evaluatiemethoden met behoud van mode/tools.
+        conn.execute(
+            "INSERT INTO eval_cases (agent_id, name, prompt, expected, method, created_at, mode, tools) VALUES ('ceo', 'V90 check', 'vraag', 'sk-', 'bevat_niet', '2026-12-16T00:00:00Z', 'antwoord', '')",
+            [],
+        )
+        .unwrap();
+        conn.execute("DELETE FROM eval_cases WHERE name = 'V90 check'", []).unwrap();
         let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert!(v >= 56);
+        assert_eq!(v, LATEST);
     }
 
     #[test]

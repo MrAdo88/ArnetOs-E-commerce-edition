@@ -1,0 +1,12 @@
+# Minimale SearXNG-configuratie voor lokaal gebruik met ARNET / ARIA.
+# JSON-uitvoer staat aan zodat ARNET zoekresultaten veilig kan inlezen via /search?format=json.
+use_default_settings: true
+
+server:
+  limiter: false
+  image_proxy: false
+
+search:
+  formats:
+    - html
+    - json

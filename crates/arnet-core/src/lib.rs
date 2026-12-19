@@ -59,6 +59,7 @@ pub mod facturatie;
 pub mod fastpath;
 pub mod fastpath_lokaal;
 pub mod geheugen;
+pub mod semantisch;
 pub mod github;
 pub mod gitwerk;
 pub mod snel;

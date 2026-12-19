@@ -873,6 +873,12 @@ function AriaActionsCard() {
   const [error, setError] = useState<string | null>(null);
   const [brave, setBrave] = useState<SecretStatus | null>(null);
   const [ghRead, setGhRead] = useState<SecretStatus | null>(null);
+  const [searxInput, setSearxInput] = useState<string>(settings?.searxng_url ?? "");
+  const [searxStatus, setSearxStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [searxBusy, setSearxBusy] = useState(false);
+  useEffect(() => {
+    setSearxInput(settings?.searxng_url ?? "");
+  }, [settings?.searxng_url]);
   const loadBrave = useCallback(() => {
     backend
       .secretStatus()
@@ -884,6 +890,36 @@ function AriaActionsCard() {
   }, [backend]);
   useEffect(loadBrave, [loadBrave]);
   if (!settings) return null;
+  const saveSearxng = async (raw: string) => {
+    const v = raw.trim();
+    if (v === (settings.searxng_url ?? "")) return;
+    setError(null);
+    setSearxStatus(null);
+    try {
+      await backend.patchSettings({ searxng_url: v, revision: settings.revision ?? "" });
+      await reloadSettings();
+      setSearxStatus({ ok: true, text: v ? "SearXNG-adres opgeslagen." : "SearXNG-adres gewist." });
+    } catch (err) {
+      setSearxStatus({ ok: false, text: errorText(err) });
+    }
+  };
+  const testSearxng = async () => {
+    const v = searxInput.trim();
+    setSearxBusy(true);
+    setSearxStatus(null);
+    try {
+      if (v !== (settings.searxng_url ?? "")) {
+        await backend.patchSettings({ searxng_url: v, revision: settings.revision ?? "" });
+        await reloadSettings();
+      }
+      const msg = await backend.ariaTestSearxng(v);
+      setSearxStatus({ ok: true, text: msg });
+    } catch (err) {
+      setSearxStatus({ ok: false, text: errorText(err) });
+    } finally {
+      setSearxBusy(false);
+    }
+  };
   const toggle = async (key: "aria_navigeren" | "aria_lezen" | "aria_opdrachten" | "aria_beheren", value: boolean) => {
     setError(null);
     try {
@@ -1004,9 +1040,28 @@ function AriaActionsCard() {
       </label>
       <div className="stack">
         <span>
-          <b>Zoeken op internet</b> (B158): zonder sleutel zoekt ARIA in Wikipedia (gratis). Met een eigen Brave Search-sleutel (Brave heeft een gratis
-          abonnement) zoekt ARIA op het hele internet. De sleutel staat alleen in de beveiligde sleutelopslag van je computer.
+          <b>Zoeken op internet</b> (B158): ARNET kiest automatisch in deze volgorde: <b>1. Eigen SearXNG</b> (privé, onbeperkt en gratis zonder API-sleutel),{" "}
+          <b>2. Brave Search</b> (met je eigen sleutel in de beveiligde sleutelopslag), <b>3. DuckDuckGo + Wikipedia</b> (standaard, gratis zonder sleutel).
         </span>
+        <label className="field">
+          <span>Eigen SearXNG-adres (optioneel)</span>
+          <div className="row">
+            <input
+              aria-label="Eigen SearXNG-adres"
+              value={searxInput}
+              placeholder="http://127.0.0.1:8888 of https://zoek.jouwdomein.nl"
+              onChange={(e) => setSearxInput(e.target.value)}
+              onBlur={(e) => void saveSearxng(e.target.value)}
+            />
+            <button type="button" className="btn ghost" disabled={searxBusy || !searxInput.trim()} onClick={() => void testSearxng()}>
+              {searxBusy ? "Testen…" : "Test SearXNG"}
+            </button>
+          </div>
+          <span className="muted small">
+            Alleen <code>http://127.0.0.1</code>, <code>http://localhost</code> of <code>https://</code>. Startpakket voor Docker staat klaar in <code>tools/searxng/</code> (zet <code>json</code> aan onder <code>search.formats</code>).
+          </span>
+        </label>
+        {searxStatus && <Message feedback={searxStatus} />}
         {brave && <SecretField status={brave} onChanged={loadBrave} />}
       </div>
       <AriaProgramsList />

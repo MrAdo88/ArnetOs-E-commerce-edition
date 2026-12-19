@@ -1,0 +1,20 @@
+# ARNET + SearXNG (privé, onbeperkt webzoeken zonder betaalde API-sleutel)
+# Poort alleen op 127.0.0.1:8888 (alleen bereikbaar vanaf deze computer).
+# Geheim komt uitsluitend via omgevingsvariabele ARNET_SEARXNG_SECRET, nooit vast in dit bestand.
+services:
+  searxng:
+    image: ${ARNET_IMAGE_SEARXNG:-docker.io/searxng/searxng:latest}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${ARNET_SEARXNG_PORT:-8888}:8080"
+    environment:
+      SEARXNG_BASE_URL: http://127.0.0.1:${ARNET_SEARXNG_PORT:-8888}/
+      SEARXNG_SECRET: ${ARNET_SEARXNG_SECRET:?Stel eerst ARNET_SEARXNG_SECRET in (zie README.md)}
+    volumes:
+      - ./settings.yml:/etc/searxng/settings.yml:ro
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID

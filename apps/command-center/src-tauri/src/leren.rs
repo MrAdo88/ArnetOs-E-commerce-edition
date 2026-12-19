@@ -15,6 +15,13 @@ pub struct Choice {
 }
 
 #[derive(Serialize)]
+pub struct EmbedModelOption {
+    id: &'static str,
+    label: &'static str,
+    approx_mb: u64,
+}
+
+#[derive(Serialize)]
 pub struct LearnOverview {
     status: Status,
     sources: Vec<Source>,
@@ -22,16 +29,29 @@ pub struct LearnOverview {
     kinds: Vec<Choice>,
     scopes: Vec<Choice>,
     default_embed_model: &'static str,
+    detected_embed_model: Option<String>,
+    embed_models: Vec<EmbedModelOption>,
 }
 
 fn choices(list: &[(&'static str, &'static str)]) -> Vec<Choice> {
     list.iter().map(|(id, label)| Choice { id, label }).collect()
 }
 
+fn embed_model_options() -> Vec<EmbedModelOption> {
+    arnet_core::semantisch::EMBED_MODELS
+        .iter()
+        .map(|(id, label, approx_mb)| EmbedModelOption { id, label, approx_mb: *approx_mb })
+        .collect()
+}
+
 #[tauri::command]
 pub async fn learn_overview() -> Result<LearnOverview, String> {
     blocking(|| {
-        let c = db::open(&paths()?)?;
+        let p = paths()?;
+        let c = db::open(&p)?;
+        let detected_embed_model = store::load_settings(&p)
+            .ok()
+            .and_then(|s| arnet_core::semantisch::detect_ollama_embed_model(&s.ollama_url));
         Ok(LearnOverview {
             status: leren::status(&c)?,
             sources: leren::list(&c)?,
@@ -39,6 +59,8 @@ pub async fn learn_overview() -> Result<LearnOverview, String> {
             kinds: choices(&leren::KINDS),
             scopes: choices(&leren::SCOPES),
             default_embed_model: leren::DEFAULT_EMBED_MODEL,
+            detected_embed_model,
+            embed_models: embed_model_options(),
         })
     })
     .await
@@ -108,7 +130,7 @@ pub async fn learn_set_enabled(on: bool) -> Result<Status, String> {
     .await
 }
 
-/// Model voor zoeken op betekenis downloaden (alleen na een klik) en de bibliotheek bijwerken.
+/// Model voor zoeken op betekenis activeren of downloaden (alleen na een klik) en zowel bibliotheek als agent-geheugen bijwerken.
 #[tauri::command]
 pub async fn learn_embed_model(model: String) -> Result<Status, String> {
     let p = paths()?;
@@ -116,7 +138,7 @@ pub async fn learn_embed_model(model: String) -> Result<Status, String> {
     blocking(move || {
         let c = db::open(&p)?;
         leren::pull_embed_model(&c, &p, &settings.ollama_url, &model)?;
-        leren::embed_pending(&c, &settings, 20_000)?;
+        leren::embed_all_pending(&c, &settings, 20_000)?;
         leren::status(&c)
     })
     .await

@@ -70,7 +70,24 @@ fn row(r: &Row) -> rusqlite::Result<Memory> {
 /// Lijkt dit op een geheime sleutel of wachtwoord? Die horen in de keyring, nooit in het geheugen.
 pub fn looks_secret(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
-    let tokens = ["sk-", "sk_live", "ghp_", "github_pat_", "xoxb-", "akia", "-----begin", "shpat_", "shpss_"];
+    let tokens = [
+        "sk-",
+        "sk_live",
+        "sk-ant-",
+        "ghp_",
+        "github_pat_",
+        "glpat-",
+        "xoxb-",
+        "akia",
+        "gsk_",
+        "xai-",
+        "aiza",
+        "npm_",
+        "-----begin",
+        "shpat_",
+        "shpss_",
+        "bearer ",
+    ];
     tokens.iter().any(|t| lower.contains(t)) || lower.contains("wachtwoord:") || lower.contains("password:") || lower.contains("api key:") || lower.contains("api-sleutel:")
 }
 
@@ -126,6 +143,7 @@ fn insert(conn: &Connection, paths: &Paths, n: &NewMemory, approved: bool, by: &
     )
     .map_err(err)?;
     let m = get(conn, conn.last_insert_rowid())?;
+    let _ = crate::semantisch::sync_memory(conn, &m);
     append_log(paths, by, if approved { "Kennis toegevoegd" } else { "Kennis voorgesteld" }, &format!("{}: {}", who(conn, &m), m.title))?;
     Ok(m)
 }
@@ -153,6 +171,37 @@ pub fn propose(conn: &Connection, paths: &Paths, n: &NewMemory, agent: &str) -> 
     insert(conn, paths, n, false, agent)
 }
 
+/// Gededupliceerd voorstel door een agent of de zelfverbeterlus: weigert prompt-injecties
+/// en slaat voorstellen over als er voor deze agent al een vergelijkbare herinnering bestaat
+/// (B394 tekstovereenkomst of semantische overlap >= 0.88 cosinus).
+pub fn propose_unique(conn: &Connection, paths: &Paths, n: &NewMemory, agent: &str) -> Result<Option<Memory>, String> {
+    validate(n)?;
+    if !crate::injectie::scan(&n.title).schoon || !crate::injectie::scan(&n.content).schoon {
+        return Err("Voorgestelde les bevat mogelijke prompt-injectie en wordt geweigerd".into());
+    }
+    vervallen(conn, paths)?;
+    if dubbel(conn, n)?.is_some() {
+        return Ok(None);
+    }
+    let norm_title = n.title.trim().to_lowercase();
+    let cand_vec = crate::semantisch::embed_local(&format!("{} {}", n.title, n.content));
+    let existing = list(conn, n.agent_id.as_deref())?;
+    let duplicate = existing.iter().any(|m| {
+        if m.agent_id != n.agent_id {
+            return false;
+        }
+        if m.title.trim().to_lowercase() == norm_title && m.content.trim().to_lowercase() == n.content.trim().to_lowercase() {
+            return true;
+        }
+        let m_vec = crate::semantisch::embed_local(&format!("{} {}", m.title, m.content));
+        crate::semantisch::cosine(&cand_vec, &m_vec) >= 0.88
+    });
+    if duplicate {
+        return Ok(None);
+    }
+    insert(conn, paths, n, false, agent).map(Some)
+}
+
 /// B394: zo lang wacht een voorstel op de gebruiker; daarna vervalt het. Wat na een maand nog niemand heeft
 /// goedgekeurd, was blijkbaar niet nodig, en een eindeloze stapel wordt nooit meer doorgelopen.
 pub const VOORSTEL_DAGEN: i64 = 30;
@@ -162,6 +211,7 @@ pub fn vervallen(conn: &Connection, paths: &Paths) -> Result<usize, String> {
     let grens = (chrono::Utc::now() - chrono::Duration::days(VOORSTEL_DAGEN)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     let n = conn.execute("DELETE FROM agent_memories WHERE approved = 0 AND created_at < ?1", [grens]).map_err(err)?;
     if n > 0 {
+        let _ = crate::semantisch::prune_orphans(conn);
         append_log(paths, "ARNET", "Geheugenvoorstellen vervallen", &format!("{n} voorstel(len) wachtten langer dan {VOORSTEL_DAGEN} dagen"))?;
     }
     Ok(n)
@@ -401,6 +451,7 @@ pub fn update(conn: &Connection, paths: &Paths, id: i64, n: &NewMemory) -> Resul
     )
     .map_err(err)?;
     let m = get(conn, id)?;
+    let _ = crate::semantisch::sync_memory(conn, &m);
     append_log(paths, "gebruiker", "Kennis gewijzigd", &format!("{}: {}", who(conn, &m), m.title))?;
     Ok(m)
 }
@@ -421,6 +472,7 @@ pub fn mark_checked(conn: &Connection, paths: &Paths, id: i64) -> Result<Memory,
 pub fn approve(conn: &Connection, paths: &Paths, id: i64) -> Result<Memory, String> {
     conn.execute("UPDATE agent_memories SET approved = 1, updated_at = ?1 WHERE id = ?2", params![now(), id]).map_err(err)?;
     let m = get(conn, id)?;
+    let _ = crate::semantisch::sync_memory(conn, &m);
     append_log(paths, "gebruiker", "Kennis goedgekeurd", &format!("{}: {}", who(conn, &m), m.title))?;
     Ok(m)
 }
@@ -428,6 +480,7 @@ pub fn approve(conn: &Connection, paths: &Paths, id: i64) -> Result<Memory, Stri
 pub fn delete(conn: &Connection, paths: &Paths, id: i64) -> Result<(), String> {
     let m = get(conn, id)?;
     conn.execute("DELETE FROM agent_memories WHERE id = ?1", [id]).map_err(err)?;
+    let _ = crate::semantisch::remove_memory(conn, id);
     append_log(paths, "gebruiker", "Kennis gewist", &format!("{}: {}", who(conn, &m), m.title))?;
     Ok(())
 }
@@ -486,6 +539,7 @@ pub fn wis(conn: &Connection, paths: &Paths, agent_id: Option<&str>) -> Result<u
         None => conn.execute("DELETE FROM agent_memories", []),
     }
     .map_err(err)?;
+    let _ = crate::semantisch::prune_orphans(conn);
     let wie = agent_id.map(|a| agents::get(conn, a).map(|x| x.name).unwrap_or_else(|_| a.to_string())).unwrap_or_else(|| "alle agents".into());
     append_log(paths, "gebruiker", "Kennis gewist", &format!("{wie}: {n} items"))?;
     Ok(n)
@@ -496,7 +550,32 @@ fn words(s: &str) -> Vec<String> {
 }
 
 /// De meest passende **goedgekeurde** kennis voor een vraag of opdracht (eigen + gedeeld), met bron.
+/// Gebruikt hybride zoeken (SQLite FTS5 + offline semantische vectoren via RRF) zodat ook
+/// samenstellingen, vervoegingen en meertalige termen (NL/EN/AR) gevonden worden.
 pub fn search(conn: &Connection, agent_id: &str, query: &str, limit: usize) -> Result<Vec<Memory>, String> {
+    search_inner(conn, agent_id, query, limit, None, None)
+}
+
+/// Zoals `search`, maar gebruikt óók het ingestelde lokale Ollama-embeddingmodel uit `learn_state`
+/// (B208: één brein) als dat geactiveerd is; valt stil en direct terug als Ollama niet draait.
+pub fn search_with_settings(conn: &Connection, settings: &crate::store::Settings, agent_id: &str, query: &str, limit: usize) -> Result<Vec<Memory>, String> {
+    let model = crate::semantisch::active_embed_model(conn).unwrap_or_default();
+    let (url, mdl) = if model.is_empty() {
+        (None, None)
+    } else {
+        (Some(settings.ollama_url.as_str()), Some(model.as_str()))
+    };
+    search_inner(conn, agent_id, query, limit, url, mdl)
+}
+
+fn search_inner(
+    conn: &Connection,
+    agent_id: &str,
+    query: &str,
+    limit: usize,
+    ollama_url: Option<&str>,
+    neural_model: Option<&str>,
+) -> Result<Vec<Memory>, String> {
     let q = words(query);
     // Eigen en gedeelde kennis, plus de goedgekeurde kennis van agents die de gebruiker hiervoor heeft
     // aangezet (B153, `kennis_van`). Een agent die zelf niet (meer) zichtbaar is, telt niet mee.
@@ -508,17 +587,30 @@ pub fn search(conn: &Connection, agent_id: &str, query: &str, limit: usize) -> R
         }
         pool.extend(list(conn, Some(&other))?.into_iter().filter(|m| m.agent_id.as_deref() == Some(other.as_str())));
     }
-    let mut scored: Vec<(usize, Memory)> = pool
+    let approved: Vec<Memory> = pool.into_iter().filter(|m| m.approved).collect();
+    let allowed_ids: Vec<i64> = approved.iter().map(|m| m.id).collect();
+    let hybrid: std::collections::HashMap<i64, f32> =
+        crate::semantisch::search_hybrid_with_ollama(conn, &allowed_ids, query, approved.len().max(limit), ollama_url, neural_model)
+            .unwrap_or_default()
+            .into_iter()
+            .collect();
+    let mut scored: Vec<(f32, Memory)> = approved
         .into_iter()
-        .filter(|m| m.approved)
         .map(|m| {
             let text = words(&format!("{} {} {} {}", m.title, m.content, m.project, m.kind));
-            let score = q.iter().filter(|w| text.contains(w)).count() + if m.kind == "voorkeur" { 1 } else { 0 };
+            let exact = q.iter().filter(|w| text.contains(w)).count() as f32;
+            let sem = hybrid.get(&m.id).copied().unwrap_or(0.0);
+            let kind_boost = match m.kind.as_str() {
+                "voorkeur" => 0.05,
+                "les" if exact > 0.0 || sem > 0.0 => 0.008,
+                _ => 0.0,
+            };
+            let score = exact * 0.1 + sem + kind_boost;
             (score, m)
         })
-        .filter(|(s, _)| *s > 0)
+        .filter(|(s, _)| *s > 0.0)
         .collect();
-    scored.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.id.cmp(&a.1.id)));
+    scored.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.id.cmp(&a.1.id)));
     Ok(scored.into_iter().take(limit).map(|(_, m)| m).collect())
 }
 
@@ -972,6 +1064,7 @@ pub fn save_connector_preference(
         )
         .map_err(err)?;
         let m = get(conn, id)?;
+        let _ = crate::semantisch::sync_memory(conn, &m);
         append_log(paths, by, "Koppelingsvoorkeur bijgewerkt", &format!("{project}: {}", m.title))?;
         return Ok(m);
     }
@@ -1017,7 +1110,15 @@ pub fn connector_preferences_context(conn: &Connection, query: &str) -> Result<S
 
 /// Kennis als tekst voor een AI-opdracht ("informatie, geen opdracht"), of leeg.
 pub fn context(conn: &Connection, agent_id: &str, query: &str) -> Result<String, String> {
-    let found = search(conn, agent_id, query, 5)?;
+    format_context(conn, agent_id, query, &search(conn, agent_id, query, 5)?)
+}
+
+/// Kennis als tekst met ondersteuning voor lokale Ollama-embeddings (als geactiveerd).
+pub fn context_with_settings(conn: &Connection, settings: &crate::store::Settings, agent_id: &str, query: &str) -> Result<String, String> {
+    format_context(conn, agent_id, query, &search_with_settings(conn, settings, agent_id, query, 5)?)
+}
+
+fn format_context(conn: &Connection, agent_id: &str, query: &str, found: &[Memory]) -> Result<String, String> {
     let rules_asked = about_changing_rules(query);
     let prefs = connector_preferences_context(conn, query)?;
     if found.is_empty() {

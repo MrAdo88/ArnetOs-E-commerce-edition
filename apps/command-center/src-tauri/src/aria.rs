@@ -559,17 +559,24 @@ pub async fn aria_weather(place: String, day: u8) -> Result<arnet_core::live::We
     .await
 }
 
-/// Zoeken op internet (B158): Brave Search met de eigen sleutel van de gebruiker, anders Wikipedia.
+/// Zoeken op internet (B158): eigen SearXNG, Brave Search met eigen sleutel, anders DuckDuckGo + Wikipedia.
 #[tauri::command]
 pub async fn aria_web_search(query: String) -> Result<arnet_core::zoeken::Zoekresultaat, String> {
     crate::blocking_task(move || {
         let p = paths()?;
-        aria_acties::check(&p, &store::load_settings(&p)?, "lezen")?;
-        let r = arnet_core::zoeken::zoek(&arnet_core::ai::Endpoints::default(), &query);
+        let settings = store::load_settings(&p)?;
+        aria_acties::check(&p, &settings, "lezen")?;
+        let r = arnet_core::zoeken::zoek_met_instellingen(&arnet_core::ai::Endpoints::default(), &settings, &query);
         let _ = aria_acties::record(&p, "zoeken", &format!("internet: {}", query.chars().take(80).collect::<String>()), if r.is_ok() { "gelukt" } else { "mislukt" }, r.as_ref().err().map(String::as_str).unwrap_or(""));
         r
     })
     .await
+}
+
+/// Test of een eigen SearXNG-instantie bereikbaar is en JSON-resultaten teruggeeft.
+#[tauri::command]
+pub async fn aria_test_searxng(url: String) -> Result<String, String> {
+    crate::blocking_task(move || arnet_core::zoeken::test_searxng(&url)).await
 }
 
 /// B410: informatie opzoeken zoals een chatassistent: zoeken en de beste pagina's op de achtergrond lezen (geen
@@ -578,8 +585,9 @@ pub async fn aria_web_search(query: String) -> Result<arnet_core::zoeken::Zoekre
 pub async fn aria_web_research(query: String) -> Result<arnet_core::zoeken::Onderzoek, String> {
     crate::blocking_task(move || {
         let p = paths()?;
-        aria_acties::check(&p, &store::load_settings(&p)?, "lezen")?;
-        let r = arnet_core::zoeken::onderzoek(&arnet_core::ai::Endpoints::default(), &query);
+        let settings = store::load_settings(&p)?;
+        aria_acties::check(&p, &settings, "lezen")?;
+        let r = arnet_core::zoeken::onderzoek_met_instellingen(&arnet_core::ai::Endpoints::default(), &settings, &query);
         let detail = match &r {
             Ok(o) => format!("{}: {} bron(nen), {} gelezen", o.aanbieder, o.bronnen.len(), o.bronnen.iter().filter(|b| !b.alleen_fragment).count()),
             Err(e) => e.clone(),

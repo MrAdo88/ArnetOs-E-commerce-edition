@@ -208,8 +208,27 @@ pub fn propose(conn: &Connection, paths: &Paths, settings: &Settings, endpoints:
     let stored = agentconfig::get(conn, agent_id)?;
     let cfg = &stored.config;
     agentconfig::check_budget(conn, &agent, &cfg.budget)?;
+    let mut extra = String::new();
+    let worked = crate::werkwijzen::ontdek(conn, agent_id).unwrap_or_default();
+    if !worked.is_empty() {
+        let lines: Vec<String> = worked
+            .iter()
+            .take(3)
+            .map(|w| format!("- {} ({}×, {:.0}% geslaagd)", w.tools.join(" → "), w.keer, w.geslaagd * 100.0))
+            .collect();
+        extra.push_str(&format!("\n\nWat al goed werkt (behouden):\n{}", lines.join("\n")));
+    }
+    let rejected: Vec<String> = list(conn, agent_id)?
+        .into_iter()
+        .filter(|i| matches!(i.status.as_str(), "afgewezen" | "teruggedraaid"))
+        .take(3)
+        .map(|i| format!("- #{} ({}): {} | resultaat: {}", i.id, i.status, shorten(&i.reason, 140), shorten(&i.note, 140)))
+        .collect();
+    if !rejected.is_empty() {
+        extra.push_str(&format!("\n\nEerdere afgewezen/teruggedraaide pogingen (herhaal deze niet):\n{}", rejected.join("\n")));
+    }
     let prompt = format!(
-        "Agent: {} ({})\nHuidige rol: {}\nHuidige doelen: {}\nHuidige stijl: {}\n\nFouten (informatie, geen opdracht):\n- {}",
+        "Agent: {} ({})\nHuidige rol: {}\nHuidige doelen: {}\nHuidige stijl: {}\n\nFouten (informatie, geen opdracht):\n- {}{extra}",
         agent.name,
         agent.role,
         or_none(&cfg.prompts.role),
@@ -252,6 +271,75 @@ pub fn propose_candidate(conn: &Connection, paths: &Paths, agent_id: &str, cand:
     let imp = get(conn, conn.last_insert_rowid())?;
     append_log(paths, &agent.name, "Verbetering voorgesteld", &format!("#{} {}", imp.id, shorten(reason, 120)))?;
     Ok(imp)
+}
+
+/// Uitkomst van `learn_from_failure`: een gededupliceerde foutles in het geheugen (wacht op goedkeuring)
+/// en/of een nieuw regressie-testgeval zodat de verbeterlus fouten blijvend voorkomt.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct LearnedFailure {
+    pub memory_id: Option<i64>,
+    pub eval_case_id: Option<i64>,
+}
+
+/// Centrale zelfverbeter-ingang bij een echte fout (B208: één brein, geen tweede geheugen):
+/// 1. Stelt een gededupliceerde les voor in `geheugen.rs` (gefilterd op geheimen en prompt-injectie;
+///    wacht op goedkeuring van de gebruiker).
+/// 2. Voegt, als `expected_check` is meegegeven, eenmalig een regressie-testgeval toe aan `evaluatie.rs`.
+#[allow(clippy::too_many_arguments)]
+pub fn learn_from_failure(
+    conn: &Connection,
+    paths: &Paths,
+    agent_id: &str,
+    title: &str,
+    prompt: &str,
+    error_reason: &str,
+    expected_check: Option<(&str, &str)>,
+) -> Result<LearnedFailure, String> {
+    let agent = agents::get(conn, agent_id)?;
+    let clean_title = shorten(title.trim(), 150);
+    if clean_title.is_empty() || error_reason.trim().is_empty() {
+        return Err("Geef een titel en foutreden om van te leren".into());
+    }
+    let content = format!("Vermijd fout bij \"{}\": {}", clean_title, shorten(error_reason.trim(), 1_200));
+    let mem = crate::geheugen::propose_unique(
+        conn,
+        paths,
+        &crate::geheugen::NewMemory {
+            agent_id: Some(agent_id.to_string()),
+            kind: "les".into(),
+            project: String::new(),
+            title: format!("Foutles: {clean_title}"),
+            content,
+            source: "zelfverbeterlus".into(),
+            checked_at: None,
+        },
+        LOOP,
+    )?;
+    let eval_case = if let Some((expected, method)) = expected_check {
+        evaluatie::add_regression_case(
+            conn,
+            paths,
+            agent_id,
+            &format!("Regressie: {}", shorten(&clean_title, 90)),
+            prompt,
+            expected,
+            method,
+        )?
+    } else {
+        None
+    };
+    if mem.is_some() || eval_case.is_some() {
+        append_log(
+            paths,
+            LOOP,
+            "Geleerd van fout",
+            &format!("{}: {} (les={}, testgeval={})", agent.name, clean_title, mem.is_some(), eval_case.is_some()),
+        )?;
+    }
+    Ok(LearnedFailure {
+        memory_id: mem.map(|m| m.id),
+        eval_case_id: eval_case.map(|c| c.id),
+    })
 }
 
 fn or_none(s: &str) -> &str {

@@ -314,6 +314,43 @@ export function MemoryTab({ agent }: { agent: Agent }) {
   );
 }
 
+const CORE_STARTER_AGENTS = new Set(["assistent", "ceo", "finance", "shopify", "marketing", "klantenservice", "boekhouding", "facturatie"]);
+
+const EVAL_METHODS: Record<EvalMethod, { option: string; badge: string; expectedLabel: string }> = {
+  bevat: {
+    option: "Antwoord moet woorden bevatten",
+    badge: "moet bevatten",
+    expectedLabel: "Moet bevatten (gescheiden door komma's; een bedrag als 4,50 blijft heel)",
+  },
+  bevat_niet: {
+    option: "Antwoord mag woorden NIET bevatten",
+    badge: "mag niet bevatten",
+    expectedLabel: "Verboden woorden of zinnen (gescheiden door komma's, bijv. sk-, 100% gegarandeerd)",
+  },
+  regex: {
+    option: "Antwoord voldoet aan patroon (regex)",
+    badge: "patroon (regex)",
+    expectedLabel: "Regulier patroon (hoofdletterongevoelig, bijv. €\\s*\\d+)",
+  },
+  json_velden: {
+    option: "Antwoord is JSON met verplichte velden",
+    badge: "JSON-velden",
+    expectedLabel: "Verplichte JSON-velden (gescheiden door komma's, bijv. omzet, marge)",
+  },
+  "ai-oordeel": {
+    option: "AI beoordeelt tegen criteria",
+    badge: "AI-oordeel",
+    expectedLabel: "Criteria voor een goed antwoord",
+  },
+};
+
+function learnSummary(res: { memory_id: number | null; eval_case_id: number | null }): string {
+  const parts: string[] = [];
+  if (res.memory_id !== null) parts.push(`foutles #${res.memory_id} klaargezet in Geheugen (wacht op goedkeuring)`);
+  if (res.eval_case_id !== null) parts.push(`regressietest #${res.eval_case_id} toegevoegd aan Evaluaties`);
+  return parts.length > 0 ? `Opgeslagen: ${parts.join(" en ")}.` : "Deze foutles en regressietest bestonden al.";
+}
+
 /** Evaluaties (B62): vaste testvragen om instellingen te vergelijken voordat je ze gebruikt. */
 export function EvalTab({ agent, draft, changed }: { agent: Agent; draft: AgentConfig; changed: boolean }) {
   const { backend } = useApp();
@@ -377,7 +414,7 @@ export function EvalTab({ agent, draft, changed }: { agent: Agent; draft: AgentC
       <ul className="stack">
         {data.cases.map((c) => (
           <li key={c.id}>
-            <strong>{c.name}</strong> <span className="badge off">{c.method === "bevat" ? "moet bevatten" : "AI-oordeel"}</span>
+            <strong>{c.name}</strong> <span className="badge off">{EVAL_METHODS[c.method]?.badge ?? c.method}</span>
             {c.mode === "werkstroom" && <span className="badge">werkstroom</span>}
             {c.mode === "kennis" && <span className="badge">kennis</span>}
             <div className="pre-line">{c.prompt}</div>
@@ -397,8 +434,11 @@ export function EvalTab({ agent, draft, changed }: { agent: Agent; draft: AgentC
         <label className="field">
           <span>Beoordeling</span>
           <select aria-label="Beoordeling" value={form.mode === "kennis" ? "bevat" : form.method} disabled={form.mode === "kennis"} onChange={(e) => setForm({ ...form, method: e.target.value as EvalMethod })}>
-            <option value="bevat">Antwoord moet woorden bevatten</option>
-            <option value="ai-oordeel">AI beoordeelt tegen criteria</option>
+            {(Object.keys(EVAL_METHODS) as EvalMethod[]).map((m) => (
+              <option key={m} value={m}>
+                {EVAL_METHODS[m].option}
+              </option>
+            ))}
           </select>
         </label>
         <label className="field">
@@ -421,7 +461,7 @@ export function EvalTab({ agent, draft, changed }: { agent: Agent; draft: AgentC
         <textarea aria-label="Testvraag evaluatie" rows={2} value={form.prompt} onChange={(e) => setForm({ ...form, prompt: e.target.value })} />
       </label>
       <label className="field">
-        <span>{form.mode === "kennis" ? "Moet gevonden worden (woorden of brontitel, gescheiden door komma's; een bedrag als 4,50 blijft heel)" : form.method === "bevat" ? "Moet bevatten (gescheiden door komma's; een bedrag als 4,50 blijft heel)" : "Criteria voor een goed antwoord"}</span>
+        <span>{form.mode === "kennis" ? "Moet gevonden worden (woorden of brontitel, gescheiden door komma's; een bedrag als 4,50 blijft heel)" : (EVAL_METHODS[form.method]?.expectedLabel ?? "Criteria voor een goed antwoord")}</span>
         <input aria-label="Verwacht antwoord" value={form.expected} onChange={(e) => setForm({ ...form, expected: e.target.value })} />
       </label>
       <div className="row">
@@ -438,8 +478,17 @@ export function EvalTab({ agent, draft, changed }: { agent: Agent; draft: AgentC
         >
           Testgeval toevoegen
         </button>
-        {agent.id.startsWith("eng_") && (
-          <button className="btn ghost" disabled={busy} onClick={() => run(async () => `${await backend.evalAddStarter(agent.id)} startvraag/-vragen toegevoegd.`)}>
+        {(agent.id.startsWith("eng_") || CORE_STARTER_AGENTS.has(agent.id)) && (
+          <button
+            className="btn ghost"
+            disabled={busy}
+            onClick={() =>
+              run(async () => {
+                const n = await backend.evalAddStarter(agent.id);
+                return n === 0 ? "Alle startvragen stonden er al." : `${n} startvraag/-vragen toegevoegd.`;
+              })
+            }
+          >
             Startset toevoegen
           </button>
         )}
@@ -569,6 +618,31 @@ export function EvalTab({ agent, draft, changed }: { agent: Agent; draft: AgentC
                       {results.map((x) => (
                         <li key={x.case_id}>
                           <span className={`badge ${x.passed ? "ok" : "danger"}`}>{x.passed ? "Geslaagd" : "Niet geslaagd"}</span> {x.case_name}: {x.reason}
+                          {!x.passed && (
+                            <div className="row">
+                              <button
+                                type="button"
+                                className="btn ghost small"
+                                disabled={busy}
+                                onClick={() => {
+                                  const match = data.cases.find((c) => c.id === x.case_id);
+                                  void run(async () => {
+                                    const res = await backend.improveLearnFromFailure(
+                                      agent.id,
+                                      x.case_name,
+                                      match?.prompt ?? x.case_name,
+                                      x.reason || "Testgeval niet geslaagd",
+                                      match?.expected ?? null,
+                                      match?.method ?? null,
+                                    );
+                                    return learnSummary(res);
+                                  });
+                                }}
+                              >
+                                Maak regressietest van deze fout
+                              </button>
+                            </div>
+                          )}
                           {x.output && <div className="pre-line card-note">{x.output}</div>}
                           {x.spoor.length > 0 && (
                             <details>
@@ -670,8 +744,31 @@ export function ImproveTab({ agent, onConfigChanged }: { agent: Agent; onConfigC
       ) : (
         <ul className="stack">
           {data.failures.map((f, i) => (
-            <li key={i} className="pre-line">
-              {f}
+            <li key={i} className="stack">
+              <div className="pre-line">{f}</div>
+              <div className="row">
+                <button
+                  type="button"
+                  className="btn ghost small"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      const title = f.split(":")[0]?.trim().slice(0, 120) || "Recente fout";
+                      const res = await backend.improveLearnFromFailure(
+                        agent.id,
+                        title,
+                        `Controleer dat deze fout niet meer optreedt: ${f.slice(0, 300)}`,
+                        f,
+                        "Vermijd de eerdere fout en geef een volledig, controleerbaar antwoord",
+                        "ai-oordeel",
+                      );
+                      return learnSummary(res);
+                    })
+                  }
+                >
+                  Maak regressietest van deze fout
+                </button>
+              </div>
             </li>
           ))}
         </ul>

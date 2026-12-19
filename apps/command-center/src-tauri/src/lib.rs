@@ -873,7 +873,7 @@ fn eval_delete_case(id: i64) -> Result<(), String> {
 
 #[tauri::command]
 fn eval_add_starter(agent_id: String) -> Result<usize, String> {
-    arnet_core::engineering::add_starter(&conn()?, &paths()?, &agent_id)
+    arnet_core::evaluatie::add_starter_cases(&conn()?, &paths()?, &agent_id)
 }
 
 #[tauri::command]
@@ -934,6 +934,23 @@ async fn improve_propose(agent_id: String) -> Result<verbetering::Improvement, S
     let p = paths()?;
     let settings = store::load_settings(&p)?;
     blocking(move || verbetering::propose(&db::open(&p)?, &p, &settings, &Endpoints::default(), &agent_id)).await
+}
+
+/// Maakt met één klik een gededupliceerde foutles (wacht op goedkeuring) en optioneel een regressie-testgeval.
+#[tauri::command]
+fn improve_learn_from_failure(
+    agent_id: String,
+    title: String,
+    prompt: String,
+    error_reason: String,
+    expected: Option<String>,
+    method: Option<String>,
+) -> Result<verbetering::LearnedFailure, String> {
+    let expected_check = match (expected.as_deref(), method.as_deref()) {
+        (Some(e), Some(m)) if !e.trim().is_empty() && !m.trim().is_empty() => Some((e, m)),
+        _ => None,
+    };
+    verbetering::learn_from_failure(&conn()?, &paths()?, &agent_id, &title, &prompt, &error_reason, expected_check)
 }
 
 #[tauri::command]
@@ -3041,6 +3058,7 @@ pub fn run() {
             aria::aria_weather,
             aria::aria_news,
             aria::aria_web_search,
+            aria::aria_test_searxng,
             aria::aria_web_research,
             aria::aria_search_conversations,
             aria::ai_usage_by_model,
@@ -3466,6 +3484,7 @@ pub fn run() {
             improve_overview,
             improve_set_policy,
             improve_propose,
+            improve_learn_from_failure,
             improve_test,
             improve_activate,
             improve_reject,

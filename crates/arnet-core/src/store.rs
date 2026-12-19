@@ -241,6 +241,9 @@ pub struct Settings {
     pub aria_beheren: bool,
     /// Plaats voor "wat voor weer is het?" als de gebruiker er geen noemt (B156). Leeg = vragen.
     pub weer_plaats: String,
+    /// Optioneel adres van een eigen SearXNG-zoekinstantie voor privé, onbeperkt webzoeken zonder API-sleutel.
+    #[serde(default)]
+    pub searxng_url: String,
     /// Growth Commander: OAuth-client-ID (type "Desktop-app") uit het eigen Google Cloud-project.
     /// Het client-secret en de vernieuwingssleutel staan in de keyring.
     pub youtube_client_id: String,
@@ -440,6 +443,7 @@ impl Default for Settings {
             aria_opdrachten: true,
             aria_beheren: false,
             weer_plaats: String::new(),
+            searxng_url: String::new(),
         }
     }
 }
@@ -628,6 +632,9 @@ impl Settings {
             crate::github::check_repo(&self.arnet_source_github).map_err(|e| format!("ArnetOS-broncode op GitHub: {e}"))?;
         }
         crate::broncode_github::check_branch(&self.arnet_source_github_branch).map_err(|e| format!("ArnetOS-broncode op GitHub: {e}"))?;
+        if !self.searxng_url.trim().is_empty() {
+            crate::zoeken::validate_searxng_url(&self.searxng_url)?;
+        }
         Ok(())
     }
 
@@ -699,6 +706,8 @@ impl Settings {
         cmp("Proxy", old, new_url);
         let (old, new_url) = url_change(&self.ai_compat_url, &new.ai_compat_url);
         cmp("Eigen AI-adres", old, new_url);
+        let (old, new_url) = url_change(&self.searxng_url, &new.searxng_url);
+        cmp("SearXNG-adres", old, new_url);
         cmp("Projectmap", self.projects_dir.clone(), new.projects_dir.clone());
         cmp("ArnetOS-broncodemap", self.arnet_source_dir.clone(), new.arnet_source_dir.clone());
         cmp("ArnetOS-broncode via GitHub", self.arnet_source_github.clone(), new.arnet_source_github.clone());

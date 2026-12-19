@@ -130,6 +130,7 @@ import type {
   LearnStatus,
   NewLearnSource,
   ImproveOverview,
+  LearnedFailure,
   ImprovePolicy,
   Memory,
   NewMemory,
@@ -570,6 +571,8 @@ export interface Backend {
   ariaNews(topic: string): Promise<AriaNews>;
   /** B159: zoeken op internet (Brave met eigen sleutel, anders Wikipedia). */
   ariaWebSearch(query: string): Promise<AriaWebSearch>;
+  /** Controleert of een eigen SearXNG-adres bereikbaar is en JSON-zoekresultaten teruggeeft. */
+  ariaTestSearxng(url: string): Promise<string>;
   /** B410: opzoeken zoals een chatassistent: zoeken en de beste pagina's op de achtergrond lezen (geen browser). */
   ariaWebResearch(query: string): Promise<AriaWebResearch>;
   /** Terugkijken en zoeken in eerdere gesprekken en uitkomsten (alleen lezen binnen ARNET). */
@@ -763,6 +766,14 @@ export interface Backend {
   improveOverview(agentId: string): Promise<ImproveOverview>;
   improveSetPolicy(agentId: string, mode: ImprovePolicy): Promise<string>;
   improvePropose(agentId: string): Promise<Improvement>;
+  improveLearnFromFailure(
+    agentId: string,
+    title: string,
+    prompt: string,
+    errorReason: string,
+    expected?: string | null,
+    method?: EvalMethod | null,
+  ): Promise<LearnedFailure>;
   improveTest(id: number): Promise<Improvement>;
   improveActivate(id: number): Promise<Improvement>;
   improveReject(id: number): Promise<Improvement>;
@@ -1425,6 +1436,7 @@ export const tauriBackend: Backend = {
   ariaWeather: (place, day) => invoke("aria_weather", { place, day }),
   ariaNews: (topic) => invoke("aria_news", { topic }),
   ariaWebSearch: (query) => invoke("aria_web_search", { query }),
+  ariaTestSearxng: (url) => invoke("aria_test_searxng", { url }),
   ariaWebResearch: (query) => invoke("aria_web_research", { query }),
   ariaSearchConversations: (query, excludeConversationId, limit) =>
     invoke("aria_search_conversations", { query, excludeConversationId: excludeConversationId ?? null, limit: limit ?? null }),
@@ -1565,6 +1577,15 @@ export const tauriBackend: Backend = {
   improveOverview: (agentId) => invoke("improve_overview", { agentId }),
   improveSetPolicy: (agentId, mode) => invoke("improve_set_policy", { agentId, mode }),
   improvePropose: (agentId) => invoke("improve_propose", { agentId }),
+  improveLearnFromFailure: (agentId, title, prompt, errorReason, expected, method) =>
+    invoke("improve_learn_from_failure", {
+      agentId,
+      title,
+      prompt,
+      errorReason,
+      expected: expected ?? null,
+      method: method ?? null,
+    }),
   improveTest: (id) => invoke("improve_test", { id }),
   improveActivate: (id) => invoke("improve_activate", { id }),
   improveReject: (id) => invoke("improve_reject", { id }),

@@ -387,6 +387,18 @@ function SettingsTab({ overview, agents, reload }: { overview: LearnOverview; ag
   const { message, busy, run } = useAction(reload);
   const [agent, setAgent] = useState(agents[0]?.id ?? "");
   const st = overview.status;
+  const models = overview.embed_models?.length
+    ? overview.embed_models
+    : [
+        { id: "nomic-embed-text", label: "Compact en snel (±270 MB, 768 dimensies)", approx_mb: 270 },
+        { id: "bge-m3", label: "Meertalig topmodel NL/EN/AR (±1,2 GB, 1024 dimensies)", approx_mb: 1200 },
+        { id: "mxbai-embed-large", label: "Extra nauwkeurig voor lange documenten (±670 MB, 1024 dimensies)", approx_mb: 670 },
+      ];
+  const [selectedModel, setSelectedModel] = useState(st.embed_model || overview.detected_embed_model || overview.default_embed_model);
+  const selectedInfo = models.find((m) => m.id === selectedModel);
+  const alreadyInstalled = Boolean(overview.detected_embed_model && overview.detected_embed_model === selectedModel);
+  const memTotal = st.memories_total ?? 0;
+  const memEmbedded = st.memories_embedded ?? 0;
   return (
     <div className="stack">
       <Status message={message} />
@@ -397,25 +409,46 @@ function SettingsTab({ overview, agents, reload }: { overview: LearnOverview; ag
         gebruiken passende stukken uit de bibliotheek
       </label>
 
-      <h3>Zoeken op betekenis</h3>
+      <h3>Zoeken op betekenis (lokale Ollama-embeddings)</h3>
       <p className="muted">
         {st.embed_model
-          ? `Aan met ${st.embed_model}: ${st.embedded} van ${st.chunks} stukken doorzoekbaar op betekenis.`
-          : "Nu zoeken agents op woorden. Met een klein gratis model (via Ollama op deze computer, ±270 MB) vinden ze ook stukken met andere woorden. Er gaat niets naar internet."}
+          ? `Aan met ${st.embed_model}: ${st.embedded} van ${st.chunks} bibliotheekstukken en ${memEmbedded} van ${memTotal} herinneringen doorzoekbaar op betekenis (gecombineerd met offline zoekindex).`
+          : "Standaard zoeken agents offline met woorden en woordstammen. Met een lokaal Ollama-model vinden ze ook synoniemen en andere talen in zowel de bibliotheek als het agent-geheugen. Er gaat niets naar internet."}
       </p>
+      {overview.detected_embed_model && !st.embed_model && (
+        <p className="ok-text">
+          Lokaal model <strong>{overview.detected_embed_model}</strong> is al aanwezig in Ollama — direct te activeren zonder download.
+        </p>
+      )}
       <div className="row">
+        <label className="field">
+          <span>Lokaal embedding-model</span>
+          <select aria-label="Lokaal embedding-model" value={selectedModel} disabled={busy} onChange={(e) => setSelectedModel(e.target.value)}>
+            {models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.id} — {m.label}
+              </option>
+            ))}
+          </select>
+        </label>
         <button
           className="btn"
           disabled={busy}
           onClick={() => {
-            if (!window.confirm(`Model ${overview.default_embed_model} downloaden in Ollama (±270 MB)?`)) return;
+            const needConfirm = !alreadyInstalled && st.embed_model !== selectedModel;
+            const mb = selectedInfo?.approx_mb ?? 270;
+            if (needConfirm && !window.confirm(`Model ${selectedModel} downloaden in Ollama (±${mb} MB)?`)) return;
             void run(async () => {
-              const s = await backend.learnEmbedModel(overview.default_embed_model);
-              return `Klaar: ${s.embedded} van ${s.chunks} stukken doorzoekbaar op betekenis.`;
+              const s = await backend.learnEmbedModel(selectedModel);
+              return `Klaar met ${s.embed_model}: ${s.embedded} van ${s.chunks} stukken en ${s.memories_embedded ?? 0} van ${s.memories_total ?? 0} herinneringen doorzoekbaar op betekenis.`;
             });
           }}
         >
-          {st.embed_model ? "Bibliotheek bijwerken" : "Zoeken op betekenis inschakelen"}
+          {st.embed_model === selectedModel
+            ? "Index bijwerken"
+            : alreadyInstalled
+              ? `${selectedModel} direct activeren`
+              : "Zoeken op betekenis inschakelen"}
         </button>
       </div>
 

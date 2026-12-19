@@ -76,15 +76,41 @@ fn kaal(t: &str) -> String {
     out.replace("&quot;", "\"").replace("&amp;", "&").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">").split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Controleert of een SearXNG-adres veilig en geldig is: alleen `https://` of lokaal (`http://localhost` / `http://127.0.0.1`).
+pub fn validate_searxng_url(base_url: &str) -> Result<String, String> {
+    let u = base_url.trim().trim_end_matches('/');
+    if u.is_empty() {
+        return Err("Vul eerst een SearXNG-adres in (bijv. http://127.0.0.1:8888)".into());
+    }
+    if u.chars().any(char::is_whitespace) {
+        return Err("SearXNG-adres mag geen spaties bevatten".into());
+    }
+    if !(u.starts_with("https://") || u.starts_with("http://localhost") || u.starts_with("http://127.0.0.1")) {
+        return Err("SearXNG vereist een https-adres (of http://localhost / 127.0.0.1)".into());
+    }
+    Ok(u.to_string())
+}
+
 /// Zoek op internet. `brave_key` = de sleutel uit de keyring (of `None`).
 pub fn zoek_met(endpoints: &Endpoints, vraag: &str, brave_key: Option<&str>) -> Result<Zoekresultaat, String> {
+    zoek_met_bronnen(endpoints, vraag, brave_key, None)
+}
+
+/// Zoek op internet met optionele eigen open-source SearXNG-instantie (hoogste prioriteit als ingesteld,
+/// privé en onbeperkt zonder sleutel) of Brave Search-sleutel; zonder beide gebruikt ARNET DuckDuckGo (B407)
+/// en anders Wikipedia (NL + EN).
+pub fn zoek_met_bronnen(endpoints: &Endpoints, vraag: &str, brave_key: Option<&str>, searxng_url: Option<&str>) -> Result<Zoekresultaat, String> {
     let vraag = vraag.trim();
     if vraag.chars().count() < 2 || vraag.chars().count() > 200 {
         return Err("Zoek op 2 tot 200 tekens".into());
     }
-    let (aanbieder, mut treffers) = match brave_key.filter(|k| !k.trim().is_empty()) {
-        Some(key) => ("Brave Search", brave(endpoints, vraag, key)?),
-        None => match duckduckgo(endpoints, vraag).ok().filter(|t| t.len() >= 2) {
+    let (aanbieder, mut treffers) = match (
+        brave_key.filter(|k| !k.trim().is_empty()),
+        searxng_url.filter(|u| !u.trim().is_empty()),
+    ) {
+        (_, Some(sx)) => ("SearXNG", searxng(sx, vraag)?),
+        (Some(key), None) => ("Brave Search", brave(endpoints, vraag, key)?),
+        (None, None) => match duckduckgo(endpoints, vraag).ok().filter(|t| t.len() >= 2) {
             Some(t) => ("DuckDuckGo", t),
             None => {
                 let mut t = wikipedia(endpoints, vraag, "nl")?;
@@ -99,6 +125,71 @@ pub fn zoek_met(endpoints: &Endpoints, vraag: &str, brave_key: Option<&str>) -> 
     treffers.retain(|t| (t.url.starts_with("https://") || t.url.starts_with("http://")) && gezien.insert(t.url.clone()));
     treffers.truncate(MAX_TREFFERS);
     Ok(Zoekresultaat { vraag: vraag.to_string(), aanbieder: aanbieder.into(), treffers, opgehaald: crate::store::now() })
+}
+
+fn searxng_for_settings(settings: &crate::store::Settings) -> Option<String> {
+    let sx_setting = settings.searxng_url.trim();
+    if !sx_setting.is_empty() {
+        Some(sx_setting.to_string())
+    } else {
+        #[cfg(test)]
+        {
+            None
+        }
+        #[cfg(not(test))]
+        {
+            std::env::var("ARNET_SEARXNG_URL").ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+        }
+    }
+}
+
+/// Zoek op internet met de instellingen van de gebruiker: eigen SearXNG-adres (uit instellingen of
+/// `ARNET_SEARXNG_URL`), anders Brave Search-sleutel uit de keyring, anders DuckDuckGo + Wikipedia.
+pub fn zoek_met_instellingen(endpoints: &Endpoints, settings: &crate::store::Settings, vraag: &str) -> Result<Zoekresultaat, String> {
+    #[cfg(test)]
+    let key: Option<String> = None;
+    #[cfg(not(test))]
+    let key = crate::secrets::get("brave_search_api_key").ok().flatten();
+    let sx = searxng_for_settings(settings);
+    zoek_met_bronnen(endpoints, vraag, key.as_deref(), sx.as_deref())
+}
+
+/// Controleert of een eigen SearXNG-instantie bereikbaar is en JSON-zoekresultaten teruggeeft.
+pub fn test_searxng(base_url: &str) -> Result<String, String> {
+    let clean = validate_searxng_url(base_url)?;
+    let hits = searxng(&clean, "arnet")?;
+    Ok(format!("SearXNG werkt ({} resultaten ontvangen via {clean})", hits.len()))
+}
+
+fn searxng(base_url: &str, vraag: &str) -> Result<Vec<Treffer>, String> {
+    let u = validate_searxng_url(base_url)?;
+    let v: Value = http()
+        .get(&format!("{u}/search"))
+        .query("q", vraag)
+        .query("format", "json")
+        .set("Accept", "application/json")
+        .set("User-Agent", "ARNET-Desktop/1.0 (desktop assistant)")
+        .call()
+        .map_err(|e| match e {
+            ureq::Error::Status(403, _) => "SearXNG weigert JSON-verzoeken (zet 'json' aan onder search.formats in settings.yml van SearXNG)".into(),
+            other => net("SearXNG", other),
+        })?
+        .into_json()
+        .map_err(|_| "SearXNG gaf een onverwacht antwoord (staat JSON-uitvoer aan in settings.yml?)")?;
+    Ok(v["results"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|r| Treffer {
+                    titel: kaal(r["title"].as_str().unwrap_or("")),
+                    url: r["url"].as_str().unwrap_or("").to_string(),
+                    fragment: kaal(r["content"].as_str().unwrap_or("")).chars().take(300).collect(),
+                    tijd: r["publishedDate"].as_str().map(str::to_string),
+                })
+                .filter(|t| !t.titel.is_empty())
+                .collect()
+        })
+        .unwrap_or_default())
 }
 
 /// Zoals `zoek_met`, met de sleutel uit de keyring (als die er is).
@@ -267,7 +358,12 @@ fn domein(url: &str) -> String {
 
 /// `onderzoek` met een eigen zoeksleutel en ophaalfunctie (voor tests).
 pub fn onderzoek_met(endpoints: &Endpoints, vraag: &str, brave_key: Option<&str>, ophalen: Ophalen) -> Result<Onderzoek, String> {
-    let gevonden = zoek_met(endpoints, vraag, brave_key)?;
+    onderzoek_met_bronnen(endpoints, vraag, brave_key, None, ophalen)
+}
+
+/// `onderzoek` met optionele eigen SearXNG-instantie of Brave-sleutel en eigen ophaalfunctie.
+pub fn onderzoek_met_bronnen(endpoints: &Endpoints, vraag: &str, brave_key: Option<&str>, searxng_url: Option<&str>, ophalen: Ophalen) -> Result<Onderzoek, String> {
+    let gevonden = zoek_met_bronnen(endpoints, vraag, brave_key, searxng_url)?;
     // Alleen openbare adressen (geen eigen netwerk) en hooguit één pagina per website, zodat de bronnen elkaar aanvullen.
     let mut domeinen = std::collections::HashSet::new();
     let kandidaten: Vec<Treffer> = gevonden.treffers.into_iter().filter(|t| crate::aria_acties::open_url(&t.url).is_ok() && domeinen.insert(domein(&t.url))).take(BRONNEN).collect();
@@ -311,6 +407,16 @@ pub fn onderzoek(endpoints: &Endpoints, vraag: &str) -> Result<Onderzoek, String
     #[cfg(not(test))]
     let key = crate::secrets::get("brave_search_api_key").ok().flatten();
     onderzoek_met(endpoints, vraag, key.as_deref(), &|u| crate::werk::web_page(u, false, 2 * 1024 * 1024))
+}
+
+/// Zoals `onderzoek`, met ondersteuning voor de eigen SearXNG-instantie uit `settings`.
+pub fn onderzoek_met_instellingen(endpoints: &Endpoints, settings: &crate::store::Settings, vraag: &str) -> Result<Onderzoek, String> {
+    #[cfg(test)]
+    let key: Option<String> = None;
+    #[cfg(not(test))]
+    let key = crate::secrets::get("brave_search_api_key").ok().flatten();
+    let sx = searxng_for_settings(settings);
+    onderzoek_met_bronnen(endpoints, vraag, key.as_deref(), sx.as_deref(), &|u| crate::werk::web_page(u, false, 2 * 1024 * 1024))
 }
 
 fn wikipedia(endpoints: &Endpoints, vraag: &str, taal: &str) -> Result<Vec<Treffer>, String> {
@@ -473,6 +579,43 @@ mod tests {
         assert!(o.bronnen[1].alleen_fragment && o.bronnen[1].tekst == "fragment b", "niet te lezen: zoekfragment");
         assert!(o.bronnen[2].alleen_fragment && o.bronnen[2].tekst == "fragment c", "te weinig tekst: zoekfragment");
         assert_eq!(opgehaald.lock().unwrap().len(), 3, "één pagina per site, niets uit het eigen netwerk");
+    }
+
+    #[test]
+    fn searxng_instellingen_en_testknop_werken_en_melden_403_json_uit() {
+        let (base, _) = server(vec![
+            ("/search", r#"{"results":[{"title":"ARNET Docs","url":"https://arnet.example/docs","content":"Privé zoeken"}]}"#.into()),
+            ("/brave/", r#"{"web":{"results":[{"title":"Brave","url":"https://brave.example","description":"x"}]}}"#.into()),
+        ]);
+        let e = Endpoints { live: Some(base.clone()), ..Endpoints::default() };
+        let pref = zoek_met_bronnen(&e, "arnet", Some("brave-sleutel"), Some(&base)).unwrap();
+        assert_eq!(pref.aanbieder, "SearXNG");
+
+        let s = crate::store::Settings { searxng_url: base.clone(), ..crate::store::Settings::default() };
+        s.validate().unwrap();
+        let via_settings = zoek_met_instellingen(&e, &s, "arnet").unwrap();
+        assert_eq!(via_settings.aanbieder, "SearXNG");
+        assert!(test_searxng(&base).unwrap().contains("1 resultaten ontvangen"));
+
+        let bad = crate::store::Settings { searxng_url: "http://example.com".into(), ..crate::store::Settings::default() };
+        assert!(bad.validate().is_err());
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            if let Ok((mut s, _)) = listener.accept() {
+                let mut r = BufReader::new(s.try_clone().unwrap());
+                loop {
+                    let mut l = String::new();
+                    if r.read_line(&mut l).unwrap_or(0) == 0 || l == "\r\n" {
+                        break;
+                    }
+                }
+                let _ = write!(s, "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            }
+        });
+        let err = test_searxng(&format!("http://{addr}")).unwrap_err();
+        assert!(err.contains("search.formats"), "{err}");
     }
 
     #[test]

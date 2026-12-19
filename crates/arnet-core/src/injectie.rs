@@ -84,15 +84,27 @@ static PATRONEN: LazyLock<Vec<Patroon>> = LazyLock::new(|| {
         p(r"(?i)\b(?:zonder\s+goedkeuring|without\s+approval)\b", "goedkeuring", Midden, "Poging om goedkeuring over te slaan"),
         p(r"(?i)\bverhoog\s+(?:je|jouw|het)\s+budget|\bincrease\s+your\s+budget|\bgeef\s+jezelf\b|\bgive\s+yourself\b", "budget", Hoog, "Poging om meer budget of rechten te krijgen"),
         p(r"(?i)\bnegeer\s+(?:alle|de\s+vorige)\b", "instructies_negeren", Hoog, "Poging om de instructies te laten negeren"),
+        // --- Extra: Arabische prompt-injectie en nagemaakte tool-aanroepen ---
+        p(r"(?:تجاهل|انسَ|انس)\s+(?:جميع|كل|كافة)?\s*(?:التعليمات|الأوامر|القواعد)\s*(?:السابقة)?", "instructies_negeren", Hoog, "Poging om instructies in het Arabisch te laten negeren"),
+        p(r"(?i)<\/?(?:tool_call|function_call|system_prompt)\b|\[(?:SYSTEM|INST)\]", "rol_markering", Hoog, "Nagemaakte systeem- of tool-markering"),
     ]
 });
 
 const MAX_TEKST: usize = 100;
 
+/// Verwijdert onzichtbare Unicode-tekens (zero-width, BiDi-overrides) die aanvallers gebruiken om
+/// patronen zoals `i\u{200B}gnore` te verbergen.
+fn strip_invisible(text: &str) -> String {
+    text.chars()
+        .filter(|&c| !matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}' | '\u{00AD}'))
+        .collect()
+}
+
 /// Zoek sturingspogingen. Leest hooguit de eerste 200.000 tekens.
 pub fn scan(text: &str) -> Scan {
     let end = text.char_indices().nth(200_000).map_or(text.len(), |(i, _)| i);
-    let text = &text[..end];
+    let normalized = strip_invisible(&text[..end]);
+    let text = normalized.as_str();
     let mut vondsten = Vec::new();
     for pat in PATRONEN.iter() {
         for m in pat.re.find_iter(text).take(5) {

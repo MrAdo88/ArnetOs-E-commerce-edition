@@ -3462,7 +3462,7 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
             let v = crate::broncode::Voortgang { bestand: Some(crate::ontwikkeling::bezig_dir(paths).join(format!("{}.json", item.id))), annuleren: &annuleren };
             crate::broncode::download_text_met(&endpoints.github, &engineering::projects_dir(settings), text(input, "repo"), &v)
         }
-        "web.zoeken" => crate::zoeken::zoek(endpoints, text(input, "tekst")).map(|r| {
+        "web.zoeken" => crate::zoeken::zoek_met_instellingen(endpoints, settings, text(input, "tekst")).map(|r| {
             if r.treffers.is_empty() {
                 format!("{}: niets gevonden", r.aanbieder)
             } else {

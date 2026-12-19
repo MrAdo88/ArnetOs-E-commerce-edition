@@ -171,6 +171,8 @@ export interface Settings {
   aria_beheren: boolean;
   /** B156: plaats voor "wat voor weer is het?" als je er geen noemt. Leeg = ARIA vraagt het. */
   weer_plaats: string;
+  /** Optioneel adres van een eigen SearXNG-instantie voor privé, onbeperkt webzoeken (bijv. http://127.0.0.1:8888). */
+  searxng_url?: string;
 }
 
 export type SecretName =
@@ -2867,7 +2869,7 @@ export interface NewMemory {
 }
 
 /** Evaluaties (B62): vaste testvragen per agent om instellingen eerlijk te vergelijken. */
-export type EvalMethod = "bevat" | "ai-oordeel";
+export type EvalMethod = "bevat" | "bevat_niet" | "regex" | "json_velden" | "ai-oordeel";
 
 /** Fase A (agentbenchmark): alleen een antwoord, of een echte werkstroom met lees-gereedschap.
  *  Fase B: "kennis" meet of ARNET bij de vraag de juiste kennis terugvindt (zonder AI). */
@@ -3004,6 +3006,11 @@ export interface ImproveOverview {
   policy: ImprovePolicy;
   modes: { id: ImprovePolicy; label: string }[];
   failures: string[];
+}
+
+export interface LearnedFailure {
+  memory_id: number | null;
+  eval_case_id: number | null;
 }
 
 /** Creative Studio (B65): lokaal afbeeldingen en video's maken. */
@@ -3659,7 +3666,15 @@ export interface LearnStatus {
   sources: number;
   chunks: number;
   embedded: number;
+  memories_total?: number;
+  memories_embedded?: number;
   lessons_waiting: number;
+}
+
+export interface EmbedModelOption {
+  id: string;
+  label: string;
+  approx_mb: number;
 }
 
 export interface LearnOverview {
@@ -3669,6 +3684,8 @@ export interface LearnOverview {
   kinds: { id: string; label: string }[];
   scopes: { id: LearnScope; label: string }[];
   default_embed_model: string;
+  detected_embed_model?: string | null;
+  embed_models?: EmbedModelOption[];
 }
 
 /** kind: tekst, ervaring, bestand (pdf/docx/csv/xlsx/geluid), web of youtube. */
