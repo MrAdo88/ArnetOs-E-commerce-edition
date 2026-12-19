@@ -11,7 +11,7 @@ import { routeIntent } from "./ariaIntent";
 import { PAGES, type Page } from "./navigatie";
 import { translate, hasKey } from "../i18n";
 import { REJECT_NOTE_MAX, type RejectReason } from "./types";
-import type { AgentWijziging, Approval, InstellingenOverzicht, InstellingWijziging, AriaActionReport, AriaFoundFile, AriaItem, AriaNews, AriaPageRead, AriaTargets, AriaWeather, CampaignStats, EmergencyStop, PastConversationHit, ThemeChoice, WebsiteResultaat, WorkItem } from "./types";
+import type { AgentWijziging, Approval, Automation, InstellingenOverzicht, InstellingWijziging, AriaActionReport, AriaFoundFile, AriaItem, AriaNews, AriaPageRead, AriaTargets, AriaWeather, CampaignStats, EmergencyStop, PastConversationHit, ThemeChoice, WebsiteResultaat, WorkItem } from "./types";
 
 export type AriaStep =
   | { type: "page"; page: Page }
@@ -868,11 +868,16 @@ function manage(body: string, text: string, targets: AriaTargets, ctx: AriaConte
   ) {
     return { type: "businessPause", paused: false };
   }
-  const autoToggle = /^(pauzeer|hervat|pause|resume)\s+(?:de\s+|mijn\s+|the\s+|my\s+)?(?:automatisering|automation)\s+(.+)$/.exec(body);
+  const autoToggle =
+    /^(pauzeer|stop|hervat|start|activeer|pause|resume|enable)\s+(?:de\s+|mijn\s+|het\s+|the\s+|my\s+)?(?:automatisering|automation)\s+(.+)$/.exec(body) ??
+    /^zet\s+(?:de\s+|mijn\s+|het\s+|the\s+|my\s+)?(?:automatisering|automation)\s+(.+?)\s+(op\s+pauze|uit|(?:weer\s+)?aan)$/.exec(body);
   if (autoToggle) {
-    const query = autoToggle[2].replace(/^["'„“”]+|["'„“”]+$/g, "").trim();
-    if (query.length >= 2 && query.length <= 80) {
-      return { type: "automationToggle", action: /^(?:pauzeer|pause)$/.test(autoToggle[1]) ? "gepauzeerd" : "actief", query };
+    const isZet = /^zet\s+/.test(body);
+    const rawQuery = isZet ? autoToggle[1] : autoToggle[2];
+    const query = rawQuery.replace(/^["'„“”]+|["'„“”]+$/g, "").trim();
+    if (query.length >= 2 && query.length <= 120) {
+      const pause = isZet ? /^(?:op\s+pauze|uit)$/.test(autoToggle[2]) : /^(?:pauzeer|stop|pause)$/.test(autoToggle[1]);
+      return { type: "automationToggle", action: pause ? "gepauzeerd" : "actief", query };
     }
   }
   for (const [re, action] of BROWSER_NAV_RE) {
@@ -1327,6 +1332,54 @@ export function instellingStep(raw: string): AriaStep | null {
   m = /^(?:toon|laat\s+zien|wat\s+zijn)\s+(?:me\s+)?de\s+rechten\s+van\s+(?:de\s+)?([\p{L}\p{N} _-]{1,40}?)(?:[\s-]*agent)?(?:\s+zien)?$/iu.exec(t);
   if (m) return { type: "instellingenTonen", onderwerp: m[1].trim().toLowerCase() === "aria" ? "aria" : `agent ${m[1].trim().toLowerCase()}` };
   return null;
+}
+
+const AUTO_STOPWORDS = new Set([
+  "de", "het", "een", "met", "op", "om", "in", "van", "voor", "aan", "bij", "over", "die", "dat", "mijn", "onze", "elke", "iedere",
+  "the", "a", "an", "with", "on", "at", "in", "of", "for", "to", "about", "my", "every", "each", "automatisering", "automation", "routine", "taak", "task",
+]);
+
+/** B570: zoekt een automatisering ook op vrije omschrijving ("met de weekcheck op vrijdag"), zonder ooit te gokken bij
+ * meerdere treffers. Volgorde: #id → exacte titel → deeltekst in titel → alle inhoudswoorden in titel → alle inhoudswoorden
+ * in titel + schema-omschrijving + opdracht + agentnaam. */
+export function matchAutomations(autos: Automation[], query: string): Automation[] {
+  const raw = query.trim();
+  const idMatch = /^#?(\d+)$/.exec(raw);
+  if (idMatch) {
+    const byId = autos.filter((a) => a.id === Number(idMatch[1]));
+    if (byId.length) return byId;
+  }
+  const q = norm(raw);
+  if (!q) return [];
+  const qClean = q.replace(/^(?:met|over|voor|van|die|de|het|een|the|with|about)\s+/g, "").replace(/^(?:de|het|een|the)\s+/g, "").trim();
+  const exact = autos.filter((a) => {
+    const t = norm(a.title);
+    return t === q || (qClean.length >= 2 && t === qClean);
+  });
+  if (exact.length) return exact;
+  const words = (s: string) =>
+    norm(s)
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((w) => w.length >= 2);
+  const content = words(q).filter((w) => !AUTO_STOPWORDS.has(w));
+  if (content.length <= 1) {
+    const sub = autos.filter((a) => {
+      const t = norm(a.title);
+      return t.includes(q) || (qClean.length >= 2 && t.includes(qClean));
+    });
+    if (sub.length) return sub;
+  }
+  if (content.length === 0) return [];
+  const wordMatches = (w: string, hay: string[]) => hay.some((h) => h === w || (w.length >= 4 && (h.startsWith(w) || h.includes(w))));
+  const inTitle = autos.filter((a) => {
+    const hay = words(a.title);
+    return content.every((w) => wordMatches(w, hay));
+  });
+  if (inTitle.length) return inTitle;
+  return autos.filter((a) => {
+    const hay = words(`${a.title} ${a.description} ${a.instruction} ${a.agent_name}`);
+    return content.every((w) => wordMatches(w, hay));
+  });
 }
 
 /** B557: de kaart bij een voorstel (nu → straks, gevolg, risico) met Bevestigen. */
@@ -1948,9 +2001,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
         }
       } else if (step.type === "automationToggle") {
         const autos = await d.backend.automationsList();
-        const q = norm(step.query);
-        const exact = autos.filter((a) => norm(a.title) === q);
-        const hits = exact.length ? exact : autos.filter((a) => norm(a.title).includes(q));
+        const hits = matchAutomations(autos, step.query);
         if (hits.length === 0) {
           const names = autos.slice(0, 5).map((a) => `"${a.title}"`).join(", ");
           r = {

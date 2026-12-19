@@ -18,6 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Drie open punten uit de ARIA live test hersteld (B570) (19-12)
+
+✅ Gebouwd en getest. Vervolg op de live test van 18-12 (B569):
+- **ARIA's testknop op Windows zonder MSVC:** gebruikt automatisch de geïnstalleerde GNU-bouwketen (`stable-x86_64-pc-windows-gnu`) als Microsoft Build Tools ontbreken en de gebruiker geen eigen bouwketen instelde.
+- **Agent-rechten in de instellingen-geschiedenis:** wijzigingen via `"stel agent … in"` (rechten, model en profiel) verschijnen nu ook in de instellingen-geschiedenis en zijn vanuit daar terug te zetten. De harde grens voor de CEO-agent (geen ruimere rechten via chat) geldt nu ook op deze route.
+- **Vrije namen van automatiseringen:** `"pauzeer de automatisering met de weekcheck op vrijdag"` en `"zet de automatisering … op pauze / weer aan"` worden herkend op trefwoorden (titel + schema); bij twijfel tussen twee automatiseringen wordt nooit gegokt.
+- **Getest:** Rust-kern (`engineering`, `aria_instellingen`, `instellingen_cockpit`, `arnet_broncode`: 41 geslaagd, 0 mislukt; plus live Windows-test zonder `RUSTUP_TOOLCHAIN`), TypeScript (`tsc --noEmit`), Vitest (`ariaActies`, `ChatEenVoorstel`, `InstellingenTabel`: 88/88 geslaagd), `npm run build`. **Niet getest:** volledige `--lib`-suite, volledige schermtest-suite, `clippy` en nog niet opnieuw gebouwd/geïnstalleerd als desktop-exe.
+
 ## Live test van ARIA: herstellingen en twee eigen vaardigheden (B569) (18-12)
 
 ✅ Gebouwd en getest. Een website bouwen via de chat werkt weer (gaf "Onbekende agent: aria"). ARIA kan nu ook wijzigingen van meer regels en in de grote bestanden aan haar eigen code voorstellen. Nieuw: "welke programma's zijn gekoppeld?" geeft de lijst met programma's die ARIA mag bedienen, en een beloofde knop die er niet is krijgt een eerlijke zin eronder.

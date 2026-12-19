@@ -605,6 +605,89 @@ pub fn cargo_testprogrammas(json_lines: &str) -> Vec<PathBuf> {
     out
 }
 
+/// B570: kiest op Windows de geïnstalleerde GNU-bouwketen voor `cargo` wanneer de standaard-bouwketen MSVC is,
+/// MSVC-onderdelen op deze computer ontbreken, en de gebruiker niet zelf een bouwketen koos (`RUSTUP_TOOLCHAIN` of `+…`).
+pub(crate) fn kies_windows_cargo_toolchain(env_toolchain: Option<&str>, args: &[String], rustup_list: &str, msvc_beschikbaar: bool) -> Option<String> {
+    if env_toolchain.is_some_and(|s| !s.trim().is_empty()) {
+        return None;
+    }
+    if args.first().is_some_and(|a| a.starts_with('+')) {
+        return None;
+    }
+    if msvc_beschikbaar {
+        return None;
+    }
+    let mut standaard: Option<&str> = None;
+    let mut gnu: Vec<&str> = Vec::new();
+    for line in rustup_list.lines() {
+        let trimmed = line.trim();
+        let Some(name) = trimmed.split_whitespace().next() else { continue };
+        let rest = &trimmed[name.len()..];
+        if rest.contains("default") || rest.contains("active") {
+            standaard = Some(name);
+        }
+        if name.ends_with("-windows-gnu") {
+            gnu.push(name);
+        }
+    }
+    let standaard = standaard?;
+    if !standaard.ends_with("-windows-msvc") || gnu.is_empty() {
+        return None;
+    }
+    // Liefst exact dezelfde bouwketen met `-gnu` (bijv. stable-x86_64-pc-windows-msvc → stable-x86_64-pc-windows-gnu).
+    let gewenst = standaard.replacen("-windows-msvc", "-windows-gnu", 1);
+    if let Some(&hit) = gnu.iter().find(|&&g| g == gewenst) {
+        return Some(hit.to_string());
+    }
+    if let Some(&hit) = gnu.iter().find(|&&g| g.starts_with("stable-")) {
+        return Some(hit.to_string());
+    }
+    gnu.first().map(|g| (*g).to_string())
+}
+
+#[cfg(windows)]
+fn msvc_beschikbaar() -> bool {
+    if std::env::var("VCINSTALLDIR").is_ok_and(|s| !s.trim().is_empty()) || std::env::var("VSCMD_VER").is_ok_and(|s| !s.trim().is_empty()) {
+        return true;
+    }
+    if crate::proces::stil("where.exe").arg("cl.exe").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success()) {
+        return true;
+    }
+    if let Ok(pf86) = std::env::var("ProgramFiles(x86)") {
+        let vswhere = PathBuf::from(pf86).join("Microsoft Visual Studio").join("Installer").join("vswhere.exe");
+        if vswhere.is_file() {
+            if let Ok(out) = crate::proces::stil(&vswhere)
+                .args(["-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"])
+                .stdin(Stdio::null())
+                .stderr(Stdio::null())
+                .output()
+            {
+                if out.status.success() && !String::from_utf8_lossy(&out.stdout).trim().is_empty() {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+#[cfg(windows)]
+fn windows_cargo_toolchain(args: &[String]) -> Option<String> {
+    let env_tc = std::env::var("RUSTUP_TOOLCHAIN").ok();
+    if env_tc.as_deref().is_some_and(|s| !s.trim().is_empty()) || args.first().is_some_and(|a| a.starts_with('+')) {
+        return None;
+    }
+    if msvc_beschikbaar() {
+        return None;
+    }
+    let out = crate::proces::stil("rustup").args(["toolchain", "list"]).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let list = String::from_utf8_lossy(&out.stdout);
+    kies_windows_cargo_toolchain(env_tc.as_deref(), args, &list, false)
+}
+
 /// Welke programma's het internet niet op mogen tijdens de test (Windows-firewall werkt per programma).
 /// Rust: eerst bouwen (met internet, zoals altijd), daarna alleen de testprogramma's blokkeren. JavaScript en
 /// Python: de interpreter (node.exe, python.exe), zolang de test loopt ook voor andere programma's die die gebruiken.
@@ -621,6 +704,10 @@ pub fn te_blokkeren(root: &Path, prog: &str) -> Result<Vec<PathBuf>, String> {
         "cargo" => {
             let mut c = crate::proces::stil(prog);
             c.args(["test", "--no-run", "--message-format=json"]).current_dir(root).stdin(Stdio::null()).stderr(Stdio::null());
+            #[cfg(windows)]
+            if let Some(tc) = windows_cargo_toolchain(&[]) {
+                c.env("RUSTUP_TOOLCHAIN", tc);
+            }
             for (k, _) in std::env::vars_os() {
                 if secret_env(&k.to_string_lossy()) {
                     c.env_remove(&k);
@@ -747,7 +834,7 @@ pub fn run_at(root: &Path, prog: String, args: Vec<String>, zonder_sleutels: boo
     let root = root.to_path_buf();
     let shown = format!("{prog} {}", args.join(" "));
     // Code van buiten / werkkopieën (B173): afgeschermd waar het systeem dat kan, anders eerlijk gemeld.
-    let (mut cmd, afscherming) = if zonder_sleutels {
+    let (mut cmd, mut afscherming) = if zonder_sleutels {
         match sandbox() {
             Ok((prefix, text)) => {
                 let mut c = crate::proces::stil(&prefix[0]);
@@ -761,6 +848,13 @@ pub fn run_at(root: &Path, prog: String, args: Vec<String>, zonder_sleutels: boo
     } else {
         (crate::proces::stil(&prog), String::new())
     };
+    #[cfg(windows)]
+    if Path::new(&prog).file_stem().and_then(|s| s.to_str()).is_some_and(|n| n.eq_ignore_ascii_case("cargo")) {
+        if let Some(tc) = windows_cargo_toolchain(&args) {
+            cmd.env("RUSTUP_TOOLCHAIN", &tc);
+            afscherming.push_str(&format!("\nBouwketen: {tc} (MSVC ontbreekt op deze computer)"));
+        }
+    }
     // Windows (B227): internet dicht met een tijdelijke firewallregel, als de app dat aanzet.
     #[cfg(windows)]
     let (_firewall, afscherming) = if zonder_sleutels && sandbox().is_err() && windows_firewall() {
@@ -1087,5 +1181,27 @@ mod tests {
         std::fs::write(root.join("src/lib.rs"), "#[test]\nfn optellen() { assert_eq!(1 + 1, 3); }\n").unwrap();
         let bad = run_checks(&base, "rekenen").unwrap();
         assert!(bad.starts_with("cargo test: MISLUKT"), "{bad}");
+    }
+
+    #[test]
+    fn b570_windows_cargo_kiest_gnu_als_msvc_ontbreekt() {
+        let list = "stable-x86_64-pc-windows-gnu\nstable-x86_64-pc-windows-msvc (active, default)\n";
+        let args = vec!["test".to_string()];
+        // Zonder MSVC en zonder eigen RUSTUP_TOOLCHAIN → kiest de bijpassende GNU-bouwketen.
+        assert_eq!(kies_windows_cargo_toolchain(None, &args, list, false), Some("stable-x86_64-pc-windows-gnu".into()));
+        // Met MSVC blijft de standaard-bouwketen staan.
+        assert_eq!(kies_windows_cargo_toolchain(None, &args, list, true), None);
+        // Eigen keuze via omgevingsvariabele of +toolchain wordt nooit overschreven.
+        assert_eq!(kies_windows_cargo_toolchain(Some("nightly"), &args, list, false), None);
+        assert_eq!(kies_windows_cargo_toolchain(None, &["+nightly".into(), "test".into()], list, false), None);
+        // Staat GNU al als standaard, dan hoeft er niets te veranderen.
+        let gnu_default = "stable-x86_64-pc-windows-gnu (default)\nstable-x86_64-pc-windows-msvc\n";
+        assert_eq!(kies_windows_cargo_toolchain(None, &args, gnu_default, false), None);
+        // Geen GNU geïnstalleerd → None (eerlijk laten falen zoals voorheen).
+        let alleen_msvc = "stable-x86_64-pc-windows-msvc (default)\n";
+        assert_eq!(kies_windows_cargo_toolchain(None, &args, alleen_msvc, false), None);
+        // Andere GNU-bouwketen als terugval.
+        let nightly_gnu = "nightly-x86_64-pc-windows-gnu\nstable-x86_64-pc-windows-msvc (default)\n";
+        assert_eq!(kies_windows_cargo_toolchain(None, &args, nightly_gnu, false), Some("nightly-x86_64-pc-windows-gnu".into()));
     }
 }

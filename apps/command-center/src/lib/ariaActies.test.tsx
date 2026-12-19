@@ -1276,6 +1276,36 @@ describe("ARIA-acties (B102)", () => {
     expect(onbekend.message).toMatch(/In je team/);
   });
 
+  it("B570: stel agent in komt in de instellingen-geschiedenis, is terug te zetten, en verruimt CEO nooit", async () => {
+    const backend = createMockBackend();
+    const t = await backend.ariaTargets();
+    const p = (text: string) => parseAriaCommand(text, PAGES_ALL, t);
+    const d = deps(backend);
+
+    const [ask] = await runAriaSteps(p("stel agent shopify in recht web lezen aan")!, d);
+    expect(ask.confirm).toBeDefined();
+    expect((await confirmAction(backend, ask.confirm!)).ok).toBe(true);
+
+    const [hist] = await runAriaSteps(p("toon instellingen geschiedenis vandaag")!, d);
+    expect(hist.outcome).toBe("gelukt");
+    expect(hist.record).toMatch(/Shopify.*recht web lezen.*uit → aan/);
+    const lijst = await backend.ariaInstellingenGeschiedenis("vandaag", "shopify");
+    expect(lijst.length).toBeGreaterThanOrEqual(1);
+    const item = lijst.find((x) => x.sleutel === "agent.shopify.recht.web.lezen")!;
+    expect(item.status).toBe("toegepast");
+
+    // Terugzetten via de instellingen-cockpit zet het recht weer uit.
+    const [terug] = await runAriaSteps(p(`zet instelling terug ${item.id}`)!, d);
+    expect(terug.confirm).toBeDefined();
+    expect((await confirmAction(backend, terug.confirm!)).ok).toBe(true);
+    expect((await backend.agentSettings("shopify")).stored.config.tools.web ?? []).not.toContain("lezen");
+
+    // Harde grens: ook via stel agent in mag CEO nooit ruimere rechten krijgen.
+    const [ceo] = await runAriaSteps(p("stel agent ceo in recht apps schrijven aan")!, d);
+    expect(ceo.outcome).toBe("geblokkeerd");
+    expect(ceo.confirm).toBeUndefined();
+  });
+
   it("B557: opdrachtzinnen voor instellingen tonen, wijzigen, geschiedenis en terugzetten", async () => {
     const t = await targets();
     const p = (text: string) => parseAriaCommand(text, PAGES_ALL, t);
@@ -1562,6 +1592,65 @@ describe("ARIA-acties (B102)", () => {
     const [ambig] = await runAriaSteps(p("pauzeer automatisering briefing")!, d);
     expect(ambig.outcome).toBe("geblokkeerd");
     expect(ambig.confirm).toBeUndefined();
+  });
+
+  it("B570: automatisering herkennen op vrije omschrijving (zoals 'met de weekcheck op vrijdag'), zonder gokken", async () => {
+    const backend = createMockBackend();
+    const t = await backend.ariaTargets();
+    const p = (text: string) => parseAriaCommand(text, PAGES_ALL, t);
+    const d = deps(backend);
+
+    const a1 = await backend.automationCreate({
+      title: "Maak elke vrijdag om 10:00 een korte weekcheck voor webshop arnet-test.",
+      instruction: "Lees uit Shopify en vat samen",
+      agent_id: "ceo",
+      schedule: { kind: "wekelijks", time: "10:00", days: [5], day_of_month: 1, date: "" },
+      timezone: "Europe/Amsterdam",
+      catch_up: "overslaan",
+      max_cost_cents: 5,
+    });
+    const [ask] = await runAriaSteps(p("pauzeer de automatisering met de weekcheck op vrijdag")!, d);
+    expect(ask.outcome).toBe("onbekend");
+    expect(ask.confirm).toEqual({ kind: "automationToggle", id: a1.id, title: a1.title, status: "gepauzeerd" });
+    expect((await confirmAction(backend, ask.confirm!)).ok).toBe(true);
+    expect((await backend.automationsList()).find((x) => x.id === a1.id)?.status).toBe("gepauzeerd");
+
+    const [hervat] = await runAriaSteps(p("zet de automatisering met de weekcheck op vrijdag weer aan")!, d);
+    expect(hervat.confirm).toEqual({ kind: "automationToggle", id: a1.id, title: a1.title, status: "actief" });
+    expect((await confirmAction(backend, hervat.confirm!)).ok).toBe(true);
+    expect((await backend.automationsList()).find((x) => x.id === a1.id)?.status).toBe("actief");
+
+    // Ook als het onderwerp in de titel staat en de dag alleen in het schema (description).
+    const a2 = await backend.automationCreate({
+      title: "Voorraadcontrole",
+      instruction: "Controleer lage voorraad in Shopify",
+      agent_id: "shopify",
+      schedule: { kind: "wekelijks", time: "09:00", days: [1], day_of_month: 1, date: "" },
+      timezone: "Europe/Amsterdam",
+      catch_up: "overslaan",
+      max_cost_cents: 5,
+    });
+    const [maandag] = await runAriaSteps(p("pauzeer de automatisering voorraadcontrole op maandag")!, d);
+    expect(maandag.confirm).toEqual({ kind: "automationToggle", id: a2.id, title: a2.title, status: "gepauzeerd" });
+
+    // Geen treffer bij niet-passende woorden (nooit gokken).
+    const [geen] = await runAriaSteps(p("pauzeer de automatisering met de weekcheck op dinsdag")!, d);
+    expect(geen.outcome).toBe("mislukt");
+    expect(geen.confirm).toBeUndefined();
+
+    // Twee passende automatiseringen op vrijdag → geblokkeerd (nooit gokken).
+    await backend.automationCreate({
+      title: "Tweede weekcheck op vrijdag",
+      instruction: "Extra controle",
+      agent_id: "ceo",
+      schedule: { kind: "wekelijks", time: "16:00", days: [5], day_of_month: 1, date: "" },
+      timezone: "Europe/Amsterdam",
+      catch_up: "overslaan",
+      max_cost_cents: 5,
+    });
+    const [dubbel] = await runAriaSteps(p("pauzeer de automatisering met de weekcheck op vrijdag")!, d);
+    expect(dubbel.outcome).toBe("geblokkeerd");
+    expect(dubbel.confirm).toBeUndefined();
   });
 
   it("B341: koppelingsvoorkeuren onthouden/opvragen en proactieve workflow-suggesties via ARIA", async () => {
