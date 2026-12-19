@@ -11251,7 +11251,15 @@ Map: ${folder ?? "~"}
         // Na een klik telt de klik als het eerste antwoord (zelfde als de kern): ook dan precies 3 stappen.
         const gedaan = msgs.slice(reset + 1).filter((m) => m.role === "assistent" && !opdrachtIds.has(m.id)).length + (reset > pos ? 1 : 0);
         // B535: na onderzoek op internet hooguit 5 (zelfde als `bewijs::MAX_RONDES` in de kern).
-        const max = na.some((m) => opdrachtIds.has(m.id) && m.content.includes("Opgezocht op internet:")) ? 5 : 3;
+        // B571: bij werk in broncode of werkmap hooguit 6 (zelfde als `assistent::MAX_VERVOLG_CODE` in de kern).
+        const vraagTekst = msgs[pos].content.toLowerCase();
+        const klik = reset > pos ? msgs[reset] : null;
+        const isOnderzoek = na.some((m) => opdrachtIds.has(m.id) && m.content.includes("Opgezocht op internet:"));
+        const isCode =
+          /\b(?:broncode|source\s*code|arnetos|codebase|code|werkmap)\b/.test(vraagTekst) ||
+          (klik !== null && /^(?:Toepassen:|Tests laten draaien|Uitvoeren in terminal:|Werkmap)/.test(klik.content)) ||
+          na.some((m) => opdrachtIds.has(m.id) && (m.content.includes("ArnetOS-bestand") || m.content.includes("Bestand in werkmap") || m.content.includes("Gezocht op de woorden:") || m.content.includes(", regels ") || m.content.startsWith("Werkmap") || m.content.startsWith("Terminal:") || m.content.includes(": GESLAAGD (") || m.content.includes(": MISLUKT (") || /\.(?:rs|ts|tsx):/.test(m.content.split("\n")[0] ?? "")));
+        const max = isOnderzoek ? 5 : isCode ? 6 : 3;
         if (gedaan > max) throw `ARIA deed al ${max} automatische stappen voor deze vraag; stel een nieuwe vraag als je verder wilt.`;
         const last = na[na.length - 1];
         if (!last || last.role !== "assistent" || !opdrachtIds.has(last.id)) throw "Er is geen nieuwe uitkomst om op verder te gaan";

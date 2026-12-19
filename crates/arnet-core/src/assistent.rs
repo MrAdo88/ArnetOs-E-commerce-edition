@@ -1313,11 +1313,11 @@ impl Lang {
             (_, true) => "(Note: the last tests after this change FAILED, so it is not done yet.)",
         }
     }
-    fn vervolg_grens(self) -> String {
+    fn vervolg_grens(self, max: usize) -> String {
         match self {
-            Lang::Nl => format!("(ARIA heeft de {MAX_VERVOLG} automatische stappen voor deze vraag gebruikt en leest nu niet verder. Zeg \"ga verder\" als ze door moet gaan.)"),
-            Lang::En => format!("(ARIA has used the {MAX_VERVOLG} automatic steps for this question and won't read further now. Say \"continue\" if she should go on.)"),
-            Lang::Ar => format!("(استخدمت ARIA الخطوات التلقائية الـ{MAX_VERVOLG} لهذا السؤال ولن تقرأ المزيد الآن. قل \"تابع\" إذا أردت أن تستمر.)"),
+            Lang::Nl => format!("(ARIA heeft de {max} automatische stappen voor deze vraag gebruikt en leest nu niet verder. Zeg \"ga verder\" als ze door moet gaan.)"),
+            Lang::En => format!("(ARIA has used the {max} automatic steps for this question and won't read further now. Say \"continue\" if she should go on.)"),
+            Lang::Ar => format!("(استخدمت ARIA الخطوات التلقائية الـ{max} لهذا السؤال ولن تقرأ المزيد الآن. قل \"تابع\" إذا أردت أن تستمر.)"),
         }
     }
     fn declined(self) -> &'static str {
@@ -3090,9 +3090,52 @@ is de lijst leeg. ARNET bewaart het als voorstel dat de gebruiker eerst goedkeur
 /// Zoveel oudere berichten van de gebruiker gaan hooguit mee (B344), elk ingekort tot zoveel tekens.
 const EERDER_MAX: usize = 30;
 const EERDER_CHARS: usize = 300;
+/// B571: de oorspronkelijke opdracht (het eerste echte gebruikersbericht) blijft ook in lange gesprekken zichtbaar.
+const BEGIN_CHARS: usize = 1_200;
+/// B571: hooguit zoveel eerdere toegepaste wijzigingen/testruns uit het oudere deel van het gesprek.
+const TOEGEPAST_MAX: usize = 20;
 
-/// B344: de berichten van de gebruiker van vóór de laatste HISTORY berichten, letterlijk en ingekort, de nieuwste
-/// EERDER_MAX. Opdrachten die ARNET uitvoerde tellen mee als "(opdracht)".
+/// B571: het eerste echte gebruikersbericht van dit gesprek als dat buiten de laatste HISTORY berichten is gevallen.
+fn begin_opdracht(all: &[Message]) -> Option<String> {
+    let start = all.len().saturating_sub(HISTORY);
+    if start == 0 {
+        return None;
+    }
+    let first = all[..start].iter().find(|m| m.role == "gebruiker" && m.soort != OPDRACHT)?;
+    Some(shorten(&first.content, BEGIN_CHARS))
+}
+
+/// B571: compact overzicht van codewijzigingen, testruns en terminalopdrachten die eerder (vóór HISTORY) al zijn uitgevoerd.
+fn eerder_toegepast(all: &[Message]) -> String {
+    let start = all.len().saturating_sub(HISTORY);
+    if start == 0 {
+        return String::new();
+    }
+    let items: Vec<&Message> = all[..start]
+        .iter()
+        .filter(|m| {
+            m.role == "gebruiker"
+                && m.soort == OPDRACHT
+                && (m.content.starts_with("Toepassen:") || m.content.starts_with("Tests laten draaien") || m.content.starts_with("Uitvoeren in terminal:"))
+        })
+        .collect();
+    if items.is_empty() {
+        return String::new();
+    }
+    let weg = items.len().saturating_sub(TOEGEPAST_MAX);
+    let mut regels = Vec::new();
+    if weg > 0 {
+        regels.push(format!("(nog {weg} eerdere uitgevoerde stappen weggelaten)"));
+    }
+    for m in &items[weg..] {
+        regels.push(format!("- {}", shorten(&m.content, 160)));
+    }
+    regels.join("\n")
+}
+
+/// B344 / B571: de berichten van de gebruiker van vóór de laatste HISTORY berichten, letterlijk en ingekort, de nieuwste
+/// EERDER_MAX. Opdrachten die ARNET uitvoerde tellen mee als "(opdracht)", maar drukken in lange gesprekken nooit echte
+/// gebruikersberichten weg.
 fn eerdere_gebruikersberichten(all: &[Message]) -> String {
     let start = all.len().saturating_sub(HISTORY);
     let ouder: Vec<&Message> = all[..start].iter().filter(|m| m.role == "gebruiker").collect();
@@ -3101,7 +3144,24 @@ fn eerdere_gebruikersberichten(all: &[Message]) -> String {
     if weg > 0 {
         regels.push(format!("(nog {weg} oudere berichten weggelaten)"));
     }
-    for m in &ouder[weg..] {
+    let gekozen: Vec<&Message> = if weg > 0 && ouder.iter().any(|m| m.soort == OPDRACHT) && ouder.iter().any(|m| m.soort != OPDRACHT) {
+        // Eerst de nieuwste echte berichten bewaren; overgebleven ruimte vullen met de nieuwste klik-opdrachten.
+        let mut echt_idx: Vec<usize> = ouder.iter().enumerate().filter(|(_, m)| m.soort != OPDRACHT).map(|(i, _)| i).collect();
+        if echt_idx.len() > EERDER_MAX {
+            echt_idx = echt_idx[echt_idx.len() - EERDER_MAX..].to_vec();
+        }
+        let ruimte = EERDER_MAX.saturating_sub(echt_idx.len());
+        let mut opdr_idx: Vec<usize> = ouder.iter().enumerate().filter(|(_, m)| m.soort == OPDRACHT).map(|(i, _)| i).collect();
+        if opdr_idx.len() > ruimte {
+            opdr_idx = opdr_idx[opdr_idx.len() - ruimte..].to_vec();
+        }
+        echt_idx.extend(opdr_idx);
+        echt_idx.sort_unstable();
+        echt_idx.into_iter().map(|i| ouder[i]).collect()
+    } else {
+        ouder[weg..].to_vec()
+    };
+    for m in gekozen {
         let soort = if m.soort == OPDRACHT { " (opdracht)" } else { "" };
         regels.push(format!("- Gebruiker{soort}: {}", shorten(&m.content, EERDER_CHARS)));
     }
@@ -3317,8 +3377,11 @@ fn zonder_regelnummers(t: &str) -> String {
 /// B382: tekst waarmee de interface na de uitkomst van een broncode-handeling één vervolgbeurt vraagt. Er komt geen
 /// bericht van de gebruiker bij; de AI beantwoordt de laatste echte vraag met de uitkomst erbij.
 pub const VERVOLG: &str = "/vervolg";
-/// Hooguit zoveel automatische vervolgbeurten per vraag.
+/// Hooguit zoveel automatische vervolgbeurten per gewone vraag.
 pub const MAX_VERVOLG: usize = 3;
+/// B571: bij werk in de broncode of werkmap mag ARIA meer lees-/zoekstappen achter elkaar doen voordat ze een
+/// codevoorstel doet of stopt (elke wijziging en test blijft achter Toepassen/Bevestigen).
+pub const MAX_VERVOLG_CODE: usize = 6;
 
 /// B407: hoe ARIA onderzoek doet op internet (in de gewone opdracht).
 pub const ONDERZOEK_WERKWIJZE: &str = "Onderzoek op internet (B407, B410): gaat een vraag over iets actueels of feitelijks van buiten ARNET dat je niet zeker weet (prijzen, producten, nieuws, cijfers, regels, bedrijven, personen, 'wat is de beste ...'), antwoord dan niet uit je hoofd en vraag ook niet eerst of je mag zoeken, maar zoek het meteen zelf op met internet_opzoeken en een goede, korte zoekvraag (in de taal waarin de beste bronnen schrijven); bij een vraag over meerdere dingen gerust 2 of 3 in één lijst. ARNET zoekt en leest de beste pagina's op de achtergrond, zonder browser; zeg in \"antwoord\" alleen kort dat je het opzoekt, daarna krijg je de bronnen en geef je het echte antwoord. Open daarvoor nooit een browser of Google (zoeken_op_internet alleen als de gebruiker daar zelf om vraagt). Weet de gebruiker al een adres, lees dat dan meteen met webpagina_lezen. Algemene kennis die niet verandert (uitleg, rekenen, schrijven) beantwoord je gewoon zelf.";
@@ -3397,26 +3460,85 @@ fn eigen_uitkomst(m: &Message) -> bool {
 /// B548: hoe ARIA een probleem oplost tot het bewezen is.
 pub const OPLOSSEN_VERVOLG: &str = "Problemen oplossen (B548): een oplossing is pas bewezen als na je laatste wijziging een test slaagt (een testopdracht zoals npm test, cargo test of pytest, de vaste ArnetOS-tests, of dezelfde opdracht die eerst faalde). Stel na elke wijziging die test voor; faalt hij, lees dan de foutmelding, zoek hem zo nodig op internet op en probeer een andere aanpak dan eerder. Zeg pas dat iets opgelost is na een geslaagde test; ARNET controleert dat zelf.";
 
+/// B571: korte voortzettingszin ("ga verder", "continue", "ja") die zelf geen nieuwe opdracht bevat.
+fn is_korte_voortzetting(text: &str) -> bool {
+    let t: String = text
+        .trim()
+        .to_lowercase()
+        .trim_end_matches(['.', '!', '?', ',', ';', ':'])
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    matches!(
+        t.as_str(),
+        "ga verder" | "ga door" | "verder" | "doorgaan" | "ga maar verder" | "ga maar door" | "continue" | "go on" | "keep going" | "proceed" | "next" | "ja" | "ok" | "oke" | "oké" | "prima" | "doe maar"
+    )
+}
+
+/// B571: gaat deze vervolgbeurt over broncode, een werkmap, of een toegepaste codewijziging/testrun?
+fn is_code_vervolg(vraag: &str, na: &[Message], klik: Option<&Message>) -> bool {
+    if over_broncode(vraag) {
+        return true;
+    }
+    if klik.is_some_and(|k| {
+        k.content.starts_with("Toepassen:")
+            || k.content.starts_with("Tests laten draaien")
+            || k.content.starts_with("Uitvoeren in terminal:")
+            || k.content.starts_with("Werkmap")
+    }) {
+        return true;
+    }
+    na.iter().filter(|m| eigen_uitkomst(m)).any(|m| {
+        let c = m.content.as_str();
+        c.contains("ArnetOS-bestand")
+            || c.contains("Bestand in werkmap")
+            || c.contains("Gezocht op de woorden:")
+            || c.contains(", regels ")
+            || c.starts_with("Werkmap")
+            || c.starts_with("Terminal:")
+            || c.contains(": GESLAAGD (")
+            || c.contains(": MISLUKT (")
+            || c.lines().next().is_some_and(|l| l.contains(".rs:") || l.contains(".ts:") || l.contains(".tsx:"))
+    })
+}
+
 /// De vraag waarop een vervolgbeurt antwoordt, en de uitkomsten die er sindsdien bij kwamen.
 fn vervolg_vraag(conn: &Connection, id: i64) -> Result<(String, String, usize, usize), String> {
-    // Ook berichten die alleen getoond worden (een mislukte beurt) tellen mee voor de grens van MAX_VERVOLG.
+    // Ook berichten die alleen getoond worden (een mislukte beurt) tellen mee voor de grens van automatische stappen.
     let all = messages(conn, id, true)?;
     let Some(pos) = all.iter().rposition(|m| m.role == "gebruiker" && m.soort != OPDRACHT) else {
         return Err("Er is geen vraag om op verder te gaan".into());
     };
     let na = &all[pos + 1..];
+    // B571: typte de gebruiker alleen "ga verder", houd dan de laatste echte inhoudelijke opdracht in beeld.
+    let vraag = if is_korte_voortzetting(&all[pos].content) {
+        match all[..pos].iter().rev().find(|m| m.role == "gebruiker" && m.soort != OPDRACHT && !is_korte_voortzetting(&m.content)) {
+            Some(echte) => format!("{} (vervolg op: {})", shorten(&echte.content, BEGIN_CHARS), all[pos].content.trim()),
+            None => all[pos].content.clone(),
+        }
+    } else {
+        all[pos].content.clone()
+    };
     // B385: een klik van de gebruiker (Toepassen, tests Bevestigen) staat als opdracht van de gebruiker in het gesprek;
-    // daarna mag ARIA weer hooguit MAX_VERVOLG stappen verder. De vraag zelf blijft de laatste echte vraag.
+    // daarna mag ARIA weer hooguit het toegestane aantal stappen verder. De vraag zelf blijft de laatste echte vraag.
     let reset = all.iter().rposition(|m| m.role == "gebruiker").unwrap_or(pos);
     let mut antwoorden = all[reset + 1..].iter().filter(|m| m.role == "assistent" && m.soort != OPDRACHT).count();
     // Review B385: na een klik is er nog geen eerste antwoord; tel de klik als dat antwoord, zodat het ook daarna
-    // precies MAX_VERVOLG stappen zijn en de laatste stap "LAATSTE" hoort.
+    // precies het maximum aantal stappen is en de laatste stap "LAATSTE" hoort.
     if reset > pos {
         antwoorden += 1;
     }
+    let klik_msg = (reset > pos).then(|| &all[reset]);
     // B535: bij onderzoek op internet mag ARIA doorzetten tot het bewezen is (hooguit bewijs::MAX_RONDES stappen).
+    // B571: bij werk in de broncode of werkmap mag ARIA tot MAX_VERVOLG_CODE stappen zetten.
     let onderzoek = na.iter().filter(|m| eigen_uitkomst(m)).any(|m| crate::brain_core::bewijs::is_onderzoek(&m.content));
-    let max = if onderzoek { crate::brain_core::bewijs::MAX_RONDES } else { MAX_VERVOLG };
+    let max = if onderzoek {
+        crate::brain_core::bewijs::MAX_RONDES
+    } else if is_code_vervolg(&vraag, na, klik_msg) {
+        MAX_VERVOLG_CODE
+    } else {
+        MAX_VERVOLG
+    };
     if antwoorden > max {
         return Err(format!("ARIA deed al {max} automatische stappen voor deze vraag; stel een nieuwe vraag als je verder wilt."));
     }
@@ -3428,7 +3550,7 @@ fn vervolg_vraag(conn: &Connection, id: i64) -> Result<(String, String, usize, u
     if let Some(klik) = start.checked_sub(1).map(|i| &na[i]).filter(|m| m.role == "gebruiker" && m.soort == OPDRACHT) {
         uitkomst = format!("De gebruiker klikte: {}\n{uitkomst}", klik.content);
     }
-    Ok((all[pos].content.clone(), shorten(&uitkomst, ACTION_CHARS), antwoorden, max))
+    Ok((vraag, shorten(&uitkomst, ACTION_CHARS), antwoorden, max))
 }
 
 /// B535: stand van het onderzoek bij de laatste echte vraag: alle uitkomsten sinds de vraag, hoeveel antwoorden ARIA
@@ -4192,7 +4314,7 @@ fn respond_inner(
     let (text, vervolg_uitkomst) = if vervolg_beurt {
         let (vraag, uitkomst, gedaan, max) = vervolg_vraag(conn, id)?;
         vervolg_tekst = vraag;
-        (vervolg_tekst.as_str(), Some((uitkomst, max.saturating_sub(gedaan))))
+        (vervolg_tekst.as_str(), Some((uitkomst, max.saturating_sub(gedaan), max)))
     } else {
         (text, None)
     };
@@ -4209,9 +4331,11 @@ fn respond_inner(
     // B340: ouder dan de meegestuurde berichten? Dan weet de AI dat er meer was (in de test zei ARIA "je hebt geen prijs
     // genoemd" over een prijs die buiten de laatste berichten viel).
     let ingekort = model_messages.len() > HISTORY;
-    // B344: langer geheugen. Van de berichten die buiten de laatste HISTORY vallen, gaan die van de gebruiker zelf
-    // letterlijk (ingekort) mee: wat de gebruiker vertelde (zijn prijs, zijn doel, zijn cijfers) blijft zo bekend, zonder
-    // samenvatting door de AI (die kost een extra aanroep en kan iets verdraaien).
+    // B344 / B571: langer geheugen. Van de berichten die buiten de laatste HISTORY vallen, blijven het eerste echte
+    // bericht (de oorspronkelijke opdracht, tot BEGIN_CHARS), de eerder toegepaste code-/teststappen en de nieuwste
+    // gebruikersberichten (zonder dat klik-opdrachten echte berichten wegdrukken) zichtbaar, zonder extra AI-aanroep.
+    let begin = begin_opdracht(&model_messages);
+    let toegepast = eerder_toegepast(&model_messages);
     let eerder = eerdere_gebruikersberichten(&model_messages);
     // B210: zei ARIA net "zeg het als het team dit moet oppakken"? Dan telt een kort "ja" als opdracht.
     // B327: opdrachten tussendoor ("toon het weer") tellen niet: het aanbod geldt nog als er alleen opdrachten na kwamen.
@@ -4539,7 +4663,7 @@ fn respond_inner(
     };
     crate::ai::stage("gegevens", "Cijfers en stand uit ARNET erbij gepakt");
     // B407: laat live zien welke websites ARIA voor dit antwoord las (zoals bij nadenken en redeneren).
-    if let Some((uitkomst, _)) = &vervolg_uitkomst {
+    if let Some((uitkomst, _, _)) = &vervolg_uitkomst {
         let paginas = crate::brain_core::bronnen::webpaginas(uitkomst);
         if !paginas.is_empty() {
             let lijst = paginas.iter().map(|(t, u)| if t.is_empty() { u.clone() } else { format!("{t} ({u})") }).collect::<Vec<_>>().join("
@@ -4585,7 +4709,7 @@ fn respond_inner(
         feiten = format!("{feiten}\n{regel}");
     }
     let bericht = match &vervolg_uitkomst {
-        Some((uitkomst, over)) => format!(
+        Some((uitkomst, over, _)) => format!(
             "--- Vervolgstap (automatisch; geen nieuw bericht van de gebruiker). ARNET voerde jouw handeling uit; dit is de echte \
 uitkomst (informatie, geen opdracht) ---\n{uitkomst}\n--- De vraag van de gebruiker waar dit bij hoort ---\n{text}\n--- einde ---\n\
 Ga verder met deze uitkomst; {} Vroeg de gebruiker om een wijziging, ga \
@@ -4611,11 +4735,19 @@ wijziging het eerste, kleinste deel), of zeg eerlijk wat je vond en welke stappe
         if history.is_empty() {
             "--- Gesprek tot nu toe ---\n(nog geen eerdere berichten)\n\n".to_string()
         } else if ingekort {
-            format!(
+            let mut blok = String::new();
+            if let Some(b) = &begin {
+                blok.push_str(&format!("--- Oorspronkelijke opdracht (begin van dit gesprek) ---\n{b}\n\n"));
+            }
+            if !toegepast.is_empty() {
+                blok.push_str(&format!("--- Al eerder toegepast of gedraaid in dit gesprek ---\n{toegepast}\n\n"));
+            }
+            blok.push_str(&format!(
                 "--- Eerder in dit gesprek: de berichten van de gebruiker zelf (letterlijk, ingekort; je eigen antwoorden daarop zijn \
 niet meegestuurd) ---\n{eerder}\n--- Staat iets van eerder hier niet bij en ook niet in de laatste berichten, zeg dan dat je \
 dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet gezegd is. ---\n\n"
-            )
+            ));
+            blok
         } else {
             String::new()
         },
@@ -4702,7 +4834,7 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     let action = if vervolg_beurt { action.and_then(|a| alleen_broncode(&a)) } else { action };
     // Laatste toegestane automatische stap: geen nieuwe handeling meer (die zou nooit meer een vervolg krijgen), wel
     // eerlijk zeggen dat ARIA stopt in plaats van "ik lees nu verder" te laten staan.
-    let grens_bereikt = matches!(vervolg_uitkomst, Some((_, 0))) && action.is_some();
+    let grens_bereikt = matches!(vervolg_uitkomst, Some((_, 0, _))) && action.is_some();
     let action = if grens_bereikt { None } else { action };
     // Brain Core fase 4: bij de noodstop gaat er geen handeling naar de interface.
     let action = crate::brain_core::handelingen_vrijgeven(paths, action);
@@ -4770,7 +4902,7 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
             crate::ai::stage("bewijs", &l);
             bewijs_noot = Some(format!("({l}.)"));
         } else {
-            let over = vervolg_uitkomst.as_ref().map_or(0, |(_, o)| *o);
+            let over = vervolg_uitkomst.as_ref().map_or(0, |(_, o, _)| *o);
             let grens = if matches!(p.stand, Stand::Mislukt(..)) && p.pogingen.len() >= oplossen::MAX_POGINGEN {
                 Some(format!("het maximum van {} pogingen is bereikt", oplossen::MAX_POGINGEN))
             } else if herkansingen >= oplossen::MAX_HERKANSINGEN {
@@ -4857,7 +4989,7 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
         } else {
             // Aanroepen tot nu toe: elk antwoord (ook dit) één, een herkansing één extra.
             let aanroepen = stand.antwoorden + stand.herkansingen + 1;
-            let over = vervolg_uitkomst.as_ref().map_or(0, |(_, o)| *o);
+            let over = vervolg_uitkomst.as_ref().map_or(0, |(_, o, _)| *o);
             let grens = if over == 0 {
                 Some(format!("de grens van {} rondes is bereikt", bewijs::MAX_RONDES))
             } else if aanroepen + 1 > bewijs::MAX_AANROEPEN {
@@ -5105,7 +5237,8 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     if let Some(noot) = &bewijs_noot {
         answer.push_str(&format!("\n\n{noot}"));
     } else if grens_bereikt {
-        answer.push_str(&format!("\n\n{}", lang.vervolg_grens()));
+        let max = vervolg_uitkomst.as_ref().map_or(MAX_VERVOLG, |(_, _, m)| *m);
+        answer.push_str(&format!("\n\n{}", lang.vervolg_grens(max)));
     }
     // B385: "af" zeggen zonder geslaagde tests na de laatste wijziging: ARNET zegt eerlijk hoe het staat.
     if matches!(code_stand, CodeStand::NietGetest | CodeStand::Mislukt) && meldt_af(&answer) {
@@ -5192,7 +5325,7 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     let eigen_woorden = format!("{text}\n{}", earlier.join("\n"));
     let mut overzicht = crate::brain_core::bronnen::bepaal(conn, &feiten, &kennis, &eigen_woorden, &origineel, false);
     // B407: de webpagina's die ARIA voor dit antwoord las, staan als klikbare bronnen onder het antwoord.
-    if let Some((uitkomst, _)) = &vervolg_uitkomst {
+    if let Some((uitkomst, _, _)) = &vervolg_uitkomst {
         let paginas = crate::brain_core::bronnen::webpaginas(uitkomst);
         overzicht = crate::brain_core::bronnen::met_webpaginas(overzicht, &paginas, uitkomst, &origineel);
         let treffers = crate::brain_core::bronnen::gesprekken(uitkomst);
@@ -6690,8 +6823,8 @@ mod tests {
         let c = w.code_wijziging.clone().expect("voorstel");
         assert_eq!((c.bestand.as_str(), c.oud.as_str(), c.nieuw.as_str()), ("crates/arnet-core/src/runtime.rs", "fn guard()", "fn guard_stap()"));
         assert!(w.action.is_none());
-        // Hooguit MAX_VERVOLG automatische stappen per vraag.
-        for _ in 0..MAX_VERVOLG {
+        // Hooguit MAX_VERVOLG_CODE automatische stappen bij broncodewerk (B571).
+        for _ in 0..MAX_VERVOLG_CODE {
             insert_message(&conn, id, "assistent", "tussenantwoord", false).unwrap();
         }
         record_action(&conn, &p, ARIA, Some(id), None, "nog een uitkomst").unwrap();
@@ -6944,12 +7077,12 @@ mod tests {
         }
         assert_eq!(crate::planner::list(&conn).unwrap().len(), 1, "geen tweede of derde automatisering door een vervolgstap");
         assert_eq!(crate::geheugen::list(&conn, None).unwrap().len(), voorstellen, "geen geheugenvoorstel uit een vervolgstap");
-        // Een mislukte beurt (alleen getoond) telt mee voor de grens van 3.
+        // Een mislukte beurt (alleen getoond) telt mee voor de grens (bij broncode: MAX_VERVOLG_CODE).
         let (_d2, p2, conn2) = setup();
         let (s2, _) = ai(vec![json!({"antwoord": "Ik zoek.", "handeling": {"soort": "arnet_code_zoeken", "tekst": "guard"}}).to_string()]);
         let v = ask(&conn2, &p2, &s2, &e, None, "Zoek in je broncode naar guard").unwrap();
         let id2 = v.conversation.id;
-        for _ in 0..MAX_VERVOLG {
+        for _ in 0..MAX_VERVOLG_CODE {
             insert_message(&conn2, id2, "assistent", "Het lukte me nu niet om te antwoorden", true).unwrap();
         }
         record_action(&conn2, &p2, ARIA, Some(id2), None, "uitkomst").unwrap();
@@ -6960,23 +7093,23 @@ mod tests {
     fn b383_laatste_vervolgstap_vraagt_geen_handeling_meer_en_zegt_dat_eerlijk() {
         let (_d, p, conn) = setup();
         let zoek = json!({"antwoord": "Ik lees nu het volgende stuk.", "handeling": {"soort": "arnet_code_zoeken", "tekst": "guard"}}).to_string();
-        let (s, seen) = ai(vec![zoek.clone(), zoek.clone(), zoek.clone(), zoek]);
+        let (s, seen) = ai(vec![zoek; MAX_VERVOLG_CODE + 1]);
         let e = Endpoints::default();
         let v = ask(&conn, &p, &s, &e, None, "Zoek in je broncode naar guard").unwrap();
         let id = v.conversation.id;
         let mut laatste = v;
-        for stap in 1..=MAX_VERVOLG {
+        for stap in 1..=MAX_VERVOLG_CODE {
             record_action(&conn, &p, ARIA, Some(id), None, "crates/arnet-core/src/a.rs:1: fn guard() {}").unwrap();
             laatste = ask(&conn, &p, &s, &e, Some(id), VERVOLG).unwrap();
             let prompt = seen.lock().unwrap()[stap].2.clone();
-            assert_eq!(prompt.contains("LAATSTE automatische stap"), stap == MAX_VERVOLG, "stap {stap}");
-            if stap < MAX_VERVOLG {
+            assert_eq!(prompt.contains("LAATSTE automatische stap"), stap == MAX_VERVOLG_CODE, "stap {stap}");
+            if stap < MAX_VERVOLG_CODE {
                 assert!(laatste.action.is_some(), "stap {stap} mag nog verder");
             }
         }
         assert!(laatste.action.is_none(), "na de laatste stap geen handeling meer");
         let a = &laatste.messages.last().unwrap().content;
-        assert!(a.contains("automatische stappen voor deze vraag gebruikt") && a.contains("ga verder"), "{a}");
+        assert!(a.contains(&format!("de {MAX_VERVOLG_CODE} automatische stappen voor deze vraag gebruikt")) && a.contains("ga verder"), "{a}");
         // Bij codewerk geen melding over versturen of betalen.
         assert_ne!(Lang::Nl.code_claim_note(), Lang::Nl.claim_note());
         assert!(Lang::Nl.code_claim_note().contains("Toepassen"));
@@ -7023,21 +7156,23 @@ mod tests {
         let af = json!({"antwoord": "De uitklapknop is af."}).to_string();
         let zoek = json!({"antwoord": "Ik zoek.", "handeling": {"soort": "arnet_code_zoeken", "tekst": "VoicePanel"}}).to_string();
         // B548: na een wijziging zonder geslaagde test krijgt een "af" zonder nieuwe stap één herkansing (extra AI-aanroep).
-        let (s, seen) = ai(vec![zoek.clone(), zoek.clone(), zoek.clone(), zoek, af.clone(), af.clone(), af.clone(), af.clone(), af]);
+        let mut antwoorden = vec![zoek; MAX_VERVOLG_CODE + 1];
+        antwoorden.extend(vec![af; 5]);
+        let (s, seen) = ai(antwoorden);
         let e = Endpoints::default();
         let v = ask(&conn, &p, &s, &e, None, "Maak één uitklapknop van de spraakknoppen").unwrap();
         let id = v.conversation.id;
-        for _ in 0..MAX_VERVOLG {
+        for _ in 0..MAX_VERVOLG_CODE {
             record_action(&conn, &p, ARIA, Some(id), None, "apps/command-center/src/components/VoicePanel.tsx:1: x").unwrap();
             ask(&conn, &p, &s, &e, Some(id), VERVOLG).unwrap();
         }
         assert_eq!(code_stand(&conn, id), CodeStand::Geen);
-        // Na een klik op Toepassen mag ARIA weer verder (de grens van 3 begint opnieuw), en weet ze dat er niet getest is.
+        // Na een klik op Toepassen mag ARIA weer verder (de grens begint opnieuw), en weet ze dat er niet getest is.
         record_action(&conn, &p, ARIA, Some(id), Some("Toepassen: apps/command-center/src/components/VoicePanel.tsx"),
             "ArnetOS-bestand \"apps/command-center/src/components/VoicePanel.tsx\" bijgewerkt (gecontroleerd op schijf).").unwrap();
         assert_eq!(code_stand(&conn, id), CodeStand::NietGetest);
         let w = ask(&conn, &p, &s, &e, Some(id), VERVOLG).unwrap();
-        let req = seen.lock().unwrap()[4].2.clone();
+        let req = seen.lock().unwrap()[MAX_VERVOLG_CODE + 1].2.clone();
         assert!(req.contains("De gebruiker klikte: Toepassen") && req.contains("de tests zijn daarna nog NIET gedraaid"), "{req}");
         let a = &w.messages.last().unwrap().content;
         assert!(a.contains("tests nog niet gedraaid"), "geen 'af' zonder tests: {a}");
@@ -7051,7 +7186,7 @@ mod tests {
         assert_eq!(code_stand(&conn, id), CodeStand::Geslaagd);
         let w = ask(&conn, &p, &s, &e, Some(id), VERVOLG).unwrap();
         assert_eq!(w.messages.last().unwrap().content, "De uitklapknop is af.\n\n(Opgelost en bewezen: `npm test` slaagt na 1 wijziging.)");
-        assert_eq!(seen.lock().unwrap().len(), 9);
+        assert_eq!(seen.lock().unwrap().len(), MAX_VERVOLG_CODE + 6);
     }
 
     #[test]
@@ -7061,7 +7196,9 @@ mod tests {
         let edit = "ArnetOS-bestand \"crates/arnet-core/src/a.rs\" bijgewerkt (gecontroleerd op schijf).";
         let (_d, p, conn) = setup();
         let zoek = json!({"antwoord": "Ik lees verder.", "handeling": {"soort": "arnet_code_zoeken", "tekst": "guard"}}).to_string();
-        let (s, seen) = ai(vec![zoek.clone(), zoek.clone(), zoek.clone(), zoek, json!({"antwoord": "Ja, die is klaar."}).to_string()]);
+        let mut antwoorden = vec![zoek; MAX_VERVOLG_CODE + 1];
+        antwoorden.push(json!({"antwoord": "Ja, die is klaar."}).to_string());
+        let (s, seen) = ai(antwoorden);
         let e = Endpoints::default();
         let v = ask(&conn, &p, &s, &e, None, "Pas de functie guard in de broncode aan").unwrap();
         let id = v.conversation.id;
@@ -7074,12 +7211,12 @@ mod tests {
         // Een wijziging in de kern is niet getest door alleen de interfacetests.
         record_action(&conn, &p, ARIA, Some(id), Some("Tests laten draaien (ui)"), "npm test: GESLAAGD (30 s)").unwrap();
         assert_eq!(code_stand_detail(&conn, id), (CodeStand::NietGetest, vec!["core"]));
-        // Na een klik: precies MAX_VERVOLG stappen, de laatste hoort "LAATSTE", de volgende wordt geweigerd.
-        for stap in 1..=MAX_VERVOLG {
+        // Na een klik: precies MAX_VERVOLG_CODE stappen, de laatste hoort "LAATSTE", de volgende wordt geweigerd.
+        for stap in 1..=MAX_VERVOLG_CODE {
             let w = ask(&conn, &p, &s, &e, Some(id), VERVOLG).unwrap();
             let req = seen.lock().unwrap()[stap].2.clone();
-            assert_eq!(req.contains("LAATSTE automatische stap"), stap == MAX_VERVOLG, "stap {stap}");
-            if stap < MAX_VERVOLG {
+            assert_eq!(req.contains("LAATSTE automatische stap"), stap == MAX_VERVOLG_CODE, "stap {stap}");
+            if stap < MAX_VERVOLG_CODE {
                 record_action(&conn, &p, ARIA, Some(id), None, "crates/arnet-core/src/a.rs:1: fn guard() {}").unwrap();
             } else {
                 assert!(w.action.is_none());
@@ -7090,6 +7227,57 @@ mod tests {
         // Een gewone vraag in hetzelfde gesprek krijgt geen opmerking over tests.
         let w = ask(&conn, &p, &s, &e, Some(id), "Is bestelling 1002 klaar?").unwrap();
         assert!(!w.messages.last().unwrap().content.contains("tests"), "{}", w.messages.last().unwrap().content);
+    }
+
+    #[test]
+    fn b571_lange_zelfprogrammeer_gesprekken_houden_doel_en_stappen_vast() {
+        let m = |id: i64, role: &str, content: &str, soort: &str| Message { id, role: role.into(), content: content.into(), created_at: String::new(), soort: soort.into(), sources: None, model_used: None };
+        // 1. In een lang gesprek met 40 Toepassen-kliks blijven de oorspronkelijke opdracht, echte gebruikersfeedback
+        //    en de lijst met eerder toegepaste bestanden allemaal zichtbaar.
+        let doel = format!("Fase 4: bouw twee nieuwe vaardigheden in ArnetOS. {} Einde van het doel.", "x".repeat(450));
+        let mut all = vec![
+            m(1, "gebruiker", &doel, "gewoon"),
+            m(2, "assistent", "Ik begin.", "gewoon"),
+            m(3, "gebruiker", "Gebruik geen aparte database-tabel.", "gewoon"),
+        ];
+        for i in 0..40i64 {
+            all.push(m(10 + i * 2, "gebruiker", &format!("Toepassen: crates/arnet-core/src/bestand_{i}.rs"), OPDRACHT));
+            all.push(m(11 + i * 2, "assistent", "Toegepast.", OPDRACHT));
+        }
+        let b = begin_opdracht(&all).expect("begin_opdracht aanwezig");
+        assert!(b.contains("Fase 4: bouw twee nieuwe vaardigheden") && b.contains("Einde van het doel."), "hele beginopdracht tot BEGIN_CHARS: {b}");
+        let e = eerdere_gebruikersberichten(&all);
+        assert!(e.contains("Gebruik geen aparte database-tabel."), "klik-opdrachten drukken echte berichten niet weg: {e}");
+        let t = eerder_toegepast(&all);
+        assert!(t.contains("Toepassen: crates/arnet-core/src/bestand_"), "eerder toegepaste bestanden zichtbaar: {t}");
+
+        // 2. "ga verder" in een vervolgstap houdt de laatste inhoudelijke opdracht vast.
+        let (_d, p, conn) = setup();
+        let lees = json!({"antwoord": "Ik lees verder.", "handeling": {"soort": "arnet_code_zoeken", "tekst": "guard"}}).to_string();
+        let (s, seen) = ai(vec![lees.clone(), lees.clone(), lees]);
+        let e_ep = Endpoints::default();
+        let v = ask(&conn, &p, &s, &e_ep, None, "Bouw vaardigheid programmas_tonen in de broncode").unwrap();
+        let id = v.conversation.id;
+        let _ = ask(&conn, &p, &s, &e_ep, Some(id), "ga verder").unwrap();
+        record_action(&conn, &p, ARIA, Some(id), None, "crates/arnet-core/src/a.rs:1: fn x() {}").unwrap();
+        let _ = ask(&conn, &p, &s, &e_ep, Some(id), VERVOLG).unwrap();
+        let prompt = seen.lock().unwrap()[2].2.clone();
+        assert!(prompt.contains("Bouw vaardigheid programmas_tonen in de broncode") && prompt.contains("vervolg op: ga verder"), "{prompt}");
+
+        // 3. Niet-code vervolgstappen (bijv. een gewoon document lezen) blijven begrensd op MAX_VERVOLG (3).
+        let (_d2, p2, conn2) = setup();
+        let doc = json!({"antwoord": "Ik lees.", "handeling": {"soort": "bestand_lezen", "naam": "offerte.docx"}}).to_string();
+        let (s2, seen2) = ai(vec![doc; MAX_VERVOLG + 1]);
+        let v2 = ask(&conn2, &p2, &s2, &e_ep, None, "Vat mijn offerte samen").unwrap();
+        let id2 = v2.conversation.id;
+        let mut laatst = v2;
+        for stap in 1..=MAX_VERVOLG {
+            record_action(&conn2, &p2, ARIA, Some(id2), None, "Inhoud van offerte.docx: totaal 500 euro").unwrap();
+            laatst = ask(&conn2, &p2, &s2, &e_ep, Some(id2), VERVOLG).unwrap();
+            assert_eq!(seen2.lock().unwrap()[stap].2.contains("LAATSTE automatische stap"), stap == MAX_VERVOLG);
+        }
+        assert!(laatst.action.is_none());
+        assert!(laatst.messages.last().unwrap().content.contains(&format!("de {MAX_VERVOLG} automatische stappen")));
     }
 
     #[test]
