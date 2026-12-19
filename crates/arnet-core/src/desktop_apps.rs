@@ -246,16 +246,30 @@ fn windows_dirs() -> Vec<PathBuf> {
     v
 }
 
-pub fn scan_windows(dirs: &[PathBuf]) -> Vec<InstalledApp> {
-    fn walk(dir: &Path, depth: usize, out: &mut Vec<InstalledApp>) {
-        if depth > 3 || out.len() >= MAX_APPS {
+/// B572: ook losse snelkoppelingen op het bureaublad (alleen bovenste laag, nooit in submappen).
+/// Veel stille winget-installaties (zoals SumatraPDF) zetten daar hun snelkoppeling in plaats van in het Startmenu.
+fn windows_desktop_dirs() -> Vec<PathBuf> {
+    let mut v = Vec::new();
+    for var in ["PUBLIC", "USERPROFILE"] {
+        if let Some(base) = std::env::var_os(var) {
+            v.push(PathBuf::from(base).join("Desktop"));
+        }
+    }
+    v
+}
+
+fn scan_windows_depth(dirs: &[PathBuf], max_depth: usize, out: &mut Vec<InstalledApp>) {
+    fn walk(dir: &Path, depth: usize, max_depth: usize, out: &mut Vec<InstalledApp>) {
+        if depth > max_depth || out.len() >= MAX_APPS {
             return;
         }
         let Ok(rd) = std::fs::read_dir(dir) else { return };
         for e in rd.flatten() {
             let p = e.path();
             if p.is_dir() {
-                walk(&p, depth + 1, out);
+                if depth < max_depth {
+                    walk(&p, depth + 1, max_depth, out);
+                }
             } else if p.extension().and_then(|x| x.to_str()).is_some_and(|x| x.eq_ignore_ascii_case("lnk")) {
                 let Some(name) = p.file_stem().and_then(|s| s.to_str()).map(clean_name) else { continue };
                 let lower = name.to_lowercase();
@@ -267,10 +281,23 @@ pub fn scan_windows(dirs: &[PathBuf]) -> Vec<InstalledApp> {
             }
         }
     }
-    let mut out = Vec::new();
     for d in dirs {
-        walk(d, 0, &mut out);
+        walk(d, 0, max_depth, out);
     }
+}
+
+pub fn scan_windows(dirs: &[PathBuf]) -> Vec<InstalledApp> {
+    let mut out = Vec::new();
+    scan_windows_depth(dirs, 3, &mut out);
+    out
+}
+
+/// B572: Startmenu eerst (tot 3 diep), daarna losse snelkoppelingen op het bureaublad (alleen diepte 0).
+/// Door stabiel sorteren + `dedup_by` wint het Startmenu altijd bij dubbele namen.
+pub fn scan_windows_with_desktop(start_menu: &[PathBuf], desktop: &[PathBuf]) -> Vec<InstalledApp> {
+    let mut out = Vec::new();
+    scan_windows_depth(start_menu, 3, &mut out);
+    scan_windows_depth(desktop, 0, &mut out);
     out
 }
 
@@ -279,7 +306,7 @@ pub fn scan_windows(dirs: &[PathBuf]) -> Vec<InstalledApp> {
 /// Alle geïnstalleerde programma's op deze computer (gesorteerd op naam, zonder dubbele namen).
 pub fn installed() -> Vec<InstalledApp> {
     let mut list = if cfg!(target_os = "windows") {
-        scan_windows(&windows_dirs())
+        scan_windows_with_desktop(&windows_dirs(), &windows_desktop_dirs())
     } else if cfg!(target_os = "macos") {
         scan_mac(&mac_dirs())
     } else {
@@ -608,6 +635,13 @@ fn matching_pids(hints: &[String]) -> Vec<u32> {
     out
 }
 
+/// Mag deze Windows-procesnaam als los argument naar taskkill (/IM)? taskkill draait zonder shell,
+/// dus alleen letters, cijfers, spatie, punt, underscore, streepje en '+' (bijv. notepad++.exe).
+/// Aanhalingstekens, schuine strepen, jokertekens en shell-tekens blijven geweigerd.
+fn veilige_windows_exe(exe: &str) -> bool {
+    exe.chars().all(|c| c.is_alphanumeric() || " ._-+".contains(c))
+}
+
 /// Een programma netjes laten afsluiten (fase A, v4) en controleren dat het echt weg is. Alleen
 /// programma's die de gebruiker voor ARIA heeft toegestaan; de app vraagt vooraf om bevestiging
 /// (niet-opgeslagen werk). Nooit geforceerd: Windows krijgt een gewone sluitopdracht (`taskkill`
@@ -633,7 +667,7 @@ pub fn close_with(app: &InstalledApp, allowed: &[String], timeout: Duration, dir
     } else if app.id.starts_with("win:") {
         for h in &hints {
             let exe = if h.ends_with(".exe") { h.clone() } else { format!("{h}.exe") };
-            if exe.chars().all(|c| c.is_alphanumeric() || " ._-".contains(c)) {
+            if veilige_windows_exe(&exe) {
                 let _ = Command::new("taskkill").args(["/IM", &exe]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
             }
         }
@@ -861,6 +895,16 @@ mod tests {
     }
 
     #[test]
+    fn plus_mag_in_windows_procesnaam() {
+        for ok in ["notepad++.exe", "Notepad++.exe", "7zFM.exe", "My App.exe", "code-insiders.exe", "mijn_app.exe"] {
+            assert!(veilige_windows_exe(ok), "{ok}");
+        }
+        for bad in ["a\"b.exe", "..\\x.exe", "a/b.exe", "*.exe", "a?.exe", "a;b.exe", "a&b.exe", "a|b.exe", "%x%.exe", "a>b.exe", "$(id).exe", "`id`.exe", "a^b.exe"] {
+            assert!(!veilige_windows_exe(bad), "{bad}");
+        }
+    }
+
+    #[test]
     fn desktopbestand_wordt_streng_gelezen() {
         let e = parse_desktop_entry("[Desktop Entry]\nType=Application\nName=Blender 4.2\nExec=blender %f\n[Desktop Action new]\nName=Nieuw\nExec=evil\n").unwrap();
         assert_eq!((e.name.as_str(), e.exec.as_str(), e.hidden), ("Blender 4.2", "blender %f", false));
@@ -923,6 +967,28 @@ mod tests {
         let w = scan_windows(&[win]);
         assert_eq!(w.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), vec!["Blender 4.2"]);
         assert!(w[0].aliases.contains(&"blender".to_string()));
+    }
+
+    #[test]
+    fn b572_windows_vindt_bureaublad_snelkoppeling_zonder_startmenu_te_overschrijven() {
+        let d = tempfile::tempdir().unwrap();
+        let start = d.path().join("StartMenu");
+        let desk = d.path().join("Desktop");
+        std::fs::create_dir_all(&start).unwrap();
+        std::fs::create_dir_all(desk.join("ProjectSubmap")).unwrap();
+        std::fs::write(start.join("Blender 5.3.lnk"), "").unwrap();
+        std::fs::write(desk.join("Blender 5.3.lnk"), "").unwrap();
+        std::fs::write(desk.join("SumatraPDF.lnk"), "").unwrap();
+        std::fs::write(desk.join("ProjectSubmap/Verstopt.lnk"), "").unwrap();
+        let mut list = scan_windows_with_desktop(std::slice::from_ref(&start), std::slice::from_ref(&desk));
+        list.sort_by_key(|a| a.name.to_lowercase());
+        list.dedup_by(|a, b| a.name.eq_ignore_ascii_case(&b.name));
+        let namen: Vec<&str> = list.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(namen, vec!["Blender 5.3", "SumatraPDF"]);
+        let blender = list.iter().find(|a| a.name == "Blender 5.3").unwrap();
+        assert!(blender.id.contains("StartMenu"), "Startmenu moet voorrang houden: {}", blender.id);
+        let sumatra = list.iter().find(|a| a.name == "SumatraPDF").unwrap();
+        assert!(sumatra.id.contains("Desktop"), "Bureaublad-snelkoppeling gevonden: {}", sumatra.id);
     }
 
     #[cfg(target_os = "linux")]

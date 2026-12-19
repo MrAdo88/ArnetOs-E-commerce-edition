@@ -85,6 +85,13 @@ pub fn werkmap(gevraagd: Option<&str>) -> PathBuf {
         .unwrap_or_else(std::env::temp_dir)
 }
 
+/// B572: draait deze terminalopdracht `cargo` zonder zelf al een bouwketen te kiezen?
+pub(crate) fn heeft_cargo_zonder_toolchain(opdracht: &str) -> bool {
+    let l = format!(" {} ", opdracht.to_lowercase().replace(['\n', '\r', '\t', ';', '|', '&', '(', ')', '{', '}'], " "));
+    let heeft_cargo = l.contains(" cargo ") || l.contains(" cargo.exe ");
+    heeft_cargo && !l.contains("rustup_toolchain") && !l.contains(" cargo +") && !l.contains(" cargo.exe +")
+}
+
 fn shell(opdracht: &str) -> Command {
     #[cfg(windows)]
     let mut c = {
@@ -93,6 +100,12 @@ fn shell(opdracht: &str) -> Command {
         c.args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", opdracht]);
         // CREATE_NO_WINDOW: geen zwart venster dat even opflitst.
         c.creation_flags(0x0800_0000);
+        // B572: ook bij gerichte `cargo test` in de terminal de GNU-bouwketen kiezen als MSVC ontbreekt (B570).
+        if heeft_cargo_zonder_toolchain(opdracht) {
+            if let Some(tc) = crate::engineering::windows_cargo_toolchain(&[]) {
+                c.env("RUSTUP_TOOLCHAIN", tc);
+            }
+        }
         c
     };
     #[cfg(not(windows))]
@@ -438,5 +451,14 @@ mod tests {
         let s = crate::store::Settings { aria_beheren: true, ..Default::default() };
         let e = uitvoeren(&paths, &s, "echo mag-niet", None).unwrap_err();
         assert!(e.contains("noodstop"), "{e}");
+    }
+
+    #[test]
+    fn b572_herkent_cargo_zonder_eigen_toolchain() {
+        assert!(heeft_cargo_zonder_toolchain("cargo test --lib desktop_apps::tests"));
+        assert!(heeft_cargo_zonder_toolchain("cd crates/arnet-core; cargo.exe test"));
+        assert!(!heeft_cargo_zonder_toolchain("cargo +stable-x86_64-pc-windows-gnu test"));
+        assert!(!heeft_cargo_zonder_toolchain("$env:RUSTUP_TOOLCHAIN='stable'; cargo test"));
+        assert!(!heeft_cargo_zonder_toolchain("echo cargo_test"));
     }
 }
