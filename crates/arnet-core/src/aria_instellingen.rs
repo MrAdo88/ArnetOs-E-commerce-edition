@@ -16,9 +16,11 @@
 use crate::agentbeheer;
 use crate::agentconfig::{self, OPS, PROVIDERS, TOOLS};
 use crate::agents::{self, Agent};
+use crate::instellingen_cockpit::{self, ARIA_AGENT, ARIA_AGENT_EIGEN};
 use crate::store::{emergency_active, Paths};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use std::collections::BTreeMap;
 
 /// Wie de wijziging doet: de gebruiker, met de knop Bevestigen in de chat (`agentconfig::save` accepteert alleen de
@@ -126,6 +128,9 @@ pub fn plan(conn: &Connection, agent: &str, w: &Wijziging) -> Result<Uitkomst, S
                     a.name
                 ));
             }
+            if *aan && a.id == ARIA_AGENT {
+                return Err(ARIA_AGENT_EIGEN.into());
+            }
             let mut tools = cfg.tools.clone();
             let ops = tools.entry(g.to_string()).or_default();
             if *aan {
@@ -147,6 +152,12 @@ pub fn plan(conn: &Connection, agent: &str, w: &Wijziging) -> Result<Uitkomst, S
                 "ontwikkelaar" | "developer" => (agentbeheer::developer(&a, &cfg.tools), "Ontwikkelaar"),
                 _ => return Err("Kies Aanbevolen, Beperkt of Ontwikkelaar".into()),
             };
+            if a.id == ARIA_AGENT {
+                let ruimer = straks.iter().any(|(g, ops)| ops.iter().any(|h| !cfg.tools.get(g).is_some_and(|cur| cur.contains(h))));
+                if ruimer {
+                    return Err(ARIA_AGENT_EIGEN.into());
+                }
+            }
             Ok(uit(format!("Zet de rechten van {} op {naam}", a.name), rechten_tekst(&cfg.tools), rechten_tekst(&straks)))
         }
         Wijziging::Model { aanbieder, model } => {
@@ -173,10 +184,11 @@ pub fn toepassen(conn: &Connection, paths: &Paths, agent: &str, w: &Wijziging) -
     if !u.verandert {
         return Ok(u);
     }
+    let voor_cfg = agentconfig::get(conn, &u.agent_id)?.config;
     match w {
         Wijziging::Recht { gereedschap: g, handeling: h, aan } => {
             let (g, h) = (gereedschap(g)?, handeling(h)?);
-            let mut cfg = agentconfig::get(conn, &u.agent_id)?.config;
+            let mut cfg = voor_cfg.clone();
             let ops = cfg.tools.entry(g.to_string()).or_default();
             if *aan {
                 ops.push(h.to_string());
@@ -185,19 +197,60 @@ pub fn toepassen(conn: &Connection, paths: &Paths, agent: &str, w: &Wijziging) -
             }
             cfg.tools.retain(|_, o| !o.is_empty());
             agentconfig::save(conn, paths, &u.agent_id, &cfg, DOOR, &format!("recht {g}: {h} {} (via de chat met ARIA)", if *aan { "aan" } else { "uit" }))?;
+            // B570: ook vastleggen in de instellingen-geschiedenis (zodat geschiedenis en terugzetten compleet zijn).
+            let _ = instellingen_cockpit::noteer_toegepast(
+                conn,
+                &format!("agent.{}.recht.{g}.{h}", u.agent_id),
+                json!(!*aan),
+                json!(*aan),
+                "ARIA",
+                "Toegepast via de chat met ARIA",
+            );
         }
         Wijziging::Profiel { profiel: p } => {
-            let p = match schoon(p).as_str() {
+            let p_naam = match schoon(p).as_str() {
                 "beperkt" | "minimaal" => agentbeheer::BEPERKT,
                 "ontwikkelaar" | "developer" => agentbeheer::ONTWIKKELAAR,
                 _ => agentbeheer::AANBEVOLEN,
             };
-            agentbeheer::apply_preset(conn, paths, &u.agent_id, p, DOOR)?;
+            agentbeheer::apply_preset(conn, paths, &u.agent_id, p_naam, DOOR)?;
+            if let Ok(na) = agentconfig::get(conn, &u.agent_id) {
+                for (g, _) in TOOLS {
+                    for (h, _) in OPS {
+                        let had = voor_cfg.tools.get(g).is_some_and(|o| o.iter().any(|x| x == h));
+                        let heeft = na.config.tools.get(g).is_some_and(|o| o.iter().any(|x| x == h));
+                        if had != heeft {
+                            let _ = instellingen_cockpit::noteer_toegepast(
+                                conn,
+                                &format!("agent.{}.recht.{g}.{h}", u.agent_id),
+                                json!(had),
+                                json!(heeft),
+                                "ARIA",
+                                &format!("Profiel {p_naam} toegepast via de chat met ARIA"),
+                            );
+                        }
+                    }
+                }
+            }
         }
         Wijziging::Model { aanbieder, model } => {
             let ab = schoon(aanbieder).replace(' ', "_");
             let ab = if matches!(ab.as_str(), "instellingen" | "standaard" | "default") { "standaard".to_string() } else { ab };
             agentbeheer::set_model(conn, paths, &u.agent_id, &ab, model, DOOR)?;
+            let oud_m = if voor_cfg.model.primary.provider.is_empty() || voor_cfg.model.primary.provider == "standaard" {
+                "standaard".to_string()
+            } else {
+                format!("{} {}", voor_cfg.model.primary.provider, voor_cfg.model.primary.model).trim().to_string()
+            };
+            let nieuw_m = if ab == "standaard" { "standaard".to_string() } else { format!("{ab} {}", model.trim()) };
+            let _ = instellingen_cockpit::noteer_toegepast(
+                conn,
+                &format!("agent.{}.model", u.agent_id),
+                json!(oud_m),
+                json!(nieuw_m),
+                "ARIA",
+                "Toegepast via de chat met ARIA",
+            );
         }
     }
     Ok(u)
@@ -284,5 +337,37 @@ mod tests {
         let (_d, p, conn) = setup();
         crate::store::set_emergency_stop(&p, true, "test").unwrap();
         assert!(toepassen(&conn, &p, "shopify", &Wijziging::Profiel { profiel: "beperkt".into() }).is_err());
+    }
+
+    #[test]
+    fn b570_stel_agent_in_komt_in_instellingen_geschiedenis_en_is_terug_te_zetten() {
+        let (_d, p, conn) = setup();
+        // 1. Recht aanzetten via stel agent in → zichtbaar in instellingen-geschiedenis en terug te zetten.
+        let w = Wijziging::Recht { gereedschap: "web".into(), handeling: "lezen".into(), aan: true };
+        assert!(toepassen(&conn, &p, "shopify", &w).unwrap().verandert);
+        let hist = instellingen_cockpit::geschiedenis(&conn, "vandaag", Some("shopify"), 20).unwrap();
+        assert_eq!(hist.len(), 1, "{hist:?}");
+        assert_eq!(hist[0].sleutel, "agent.shopify.recht.web.lezen");
+        assert_eq!((hist[0].nu.as_str(), hist[0].straks.as_str(), hist[0].status.as_str()), ("uit", "aan", "toegepast"));
+        // Terugzetten via de cockpit werkt meteen.
+        let terug = instellingen_cockpit::terugzetten(&conn, &p, hist[0].id, "ARIA").unwrap();
+        instellingen_cockpit::bevestigen(&conn, &p, terug.id).unwrap();
+        assert!(!agentconfig::get(&conn, "shopify").unwrap().config.tools.contains_key("web"));
+
+        // 2. Model wijzigen via stel agent in → ook in geschiedenis.
+        toepassen(&conn, &p, "shopify", &Wijziging::Model { aanbieder: "anthropic".into(), model: "claude-opus-5-5".into() }).unwrap();
+        let hist = instellingen_cockpit::geschiedenis(&conn, "vandaag", Some("agent.shopify.model"), 10).unwrap();
+        assert_eq!(hist.len(), 1);
+        assert_eq!((hist[0].nu.as_str(), hist[0].straks.as_str()), ("standaard", "anthropic claude-opus-5-5"));
+
+        // 3. Profiel wijzigen → elke gewijzigde schakelaar in geschiedenis.
+        toepassen(&conn, &p, "marketing", &Wijziging::Profiel { profiel: "beperkt".into() }).unwrap();
+        let mhist = instellingen_cockpit::geschiedenis(&conn, "vandaag", Some("agent.marketing.recht."), 50).unwrap();
+        assert!(!mhist.is_empty(), "profielwijziging moet in de geschiedenis staan");
+        assert!(mhist.iter().all(|r| r.status == "toegepast"));
+
+        // 4. Harde grens (B559): ook via stel agent in mag ARIA de CEO-agent nooit ruimere rechten geven.
+        assert!(plan(&conn, "ceo", &Wijziging::Recht { gereedschap: "apps".into(), handeling: "schrijven".into(), aan: true }).is_err());
+        assert!(plan(&conn, "ceo", &Wijziging::Profiel { profiel: "ontwikkelaar".into() }).is_err());
     }
 }

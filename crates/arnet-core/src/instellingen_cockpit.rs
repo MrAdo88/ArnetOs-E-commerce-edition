@@ -105,7 +105,7 @@ const BUDGET: [(&str, &str, bool); 4] = [
 
 /// De agent waarmee ARIA zelf praat en werkt (`assistent::send`: ARIA gebruikt "ceo" als model-agent).
 pub const ARIA_AGENT: &str = "ceo";
-const ARIA_AGENT_EIGEN: &str = "De CEO-agent is de agent waarmee ARIA zelf werkt. Meer rechten, budget of Brain-toegang daarvoor zou ARIA's eigen rechten verhogen; dat zet je zelf bij Agents in het ARNET-venster";
+pub(crate) const ARIA_AGENT_EIGEN: &str = "De CEO-agent is de agent waarmee ARIA zelf werkt. Meer rechten, budget of Brain-toegang daarvoor zou ARIA's eigen rechten verhogen; dat zet je zelf bij Agents in het ARNET-venster";
 
 /// Hoogste budgetwaarde die je via de chat kunt zetten (tokens of eurocent); past ruim in een i64.
 const MAX_BUDGET: u64 = 1_000_000_000_000;
@@ -703,6 +703,22 @@ pub fn terugzetten(conn: &Connection, paths: &Paths, id: i64, voorgesteld_door: 
     let oud: Value = serde_json::from_str(&oud).map_err(|e| e.to_string())?;
     let s = lees_sleutel(conn, &w.sleutel)?;
     voorstel_maken(conn, paths, &s, oud, voorgesteld_door, Some(id))
+}
+
+/// B570: leg een al toegepaste wijziging uit de chat (zoals `aria_instellingen`: "stel agent … in") vast in
+/// `instelling_wijzigingen`, zodat die zichtbaar is in de instellingen-geschiedenis en ook teruggezet kan worden.
+pub(crate) fn noteer_toegepast(conn: &Connection, sleutel: &str, oud: Value, nieuw: Value, voorgesteld_door: &str, resultaat: &str) -> Result<i64, String> {
+    let s = lees_sleutel(conn, sleutel)?;
+    let lab = label(conn, &s);
+    let (risico, gevolg) = beoordeel(&s, &oud, &nieuw).unwrap_or(("midden", String::new()));
+    let nu = store::now();
+    conn.execute(
+        "INSERT INTO instelling_wijzigingen (voorgesteld_at, voorgesteld_door, besloten_at, sleutel, label, oud, nieuw, gevolg, risico, status, resultaat, terug_van)
+         VALUES (?1, ?2, ?1, ?3, ?4, ?5, ?6, ?7, ?8, 'toegepast', ?9, NULL)",
+        params![nu, door(voorgesteld_door), s.naam(), lab, oud.to_string(), nieuw.to_string(), gevolg, risico, resultaat],
+    )
+    .map_err(err)?;
+    Ok(conn.last_insert_rowid())
 }
 
 /// Geschiedenis: "vandaag", "gisteren", "week", "maand" of "alles" (lokale dagen), eventueel alleen sleutels die met

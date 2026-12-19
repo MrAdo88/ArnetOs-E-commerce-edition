@@ -6598,8 +6598,44 @@ Map: ${folder ?? "~"}
       let nu = "";
       let straks = "";
       let save: (() => Promise<unknown>) | null = null;
+      const noteer = (sleutel: string, oudW: unknown, nieuwW: unknown, resultaat = "Toegepast via de chat met ARIA") => {
+        try {
+          const s = cockpitSleutel(sleutel);
+          let risico = "midden";
+          let gevolg = "";
+          try {
+            [risico, gevolg] = cockpitBeoordeel(s, oudW, nieuwW);
+          } catch {
+            // al gecontroleerd vóór het opslaan
+          }
+          const t = now();
+          cockpitLog.push({
+            id: cockpitLog.length + 1,
+            sleutel: s.naam,
+            label: s.label,
+            nu: cockpitTekst(oudW),
+            straks: cockpitTekst(nieuwW),
+            gevolg,
+            risico,
+            goedkeuring: true,
+            verandert: true,
+            status: "toegepast",
+            resultaat,
+            voorgesteld_at: t,
+            voorgesteld_door: "ARIA",
+            besloten_at: t,
+            terug_van: null,
+            oudW,
+            nieuwW,
+          });
+        } catch {
+          // sleutel niet in demo-cockpit
+        }
+      };
+      let naOpslaan: (() => void) | null = null;
       if (change.soort === "recht") {
         if (change.gereedschap === "geld" || change.handeling === "betalen") throw `Het recht om te betalen zet ik niet vanuit de chat. Dat doe je zelf bij Agents → ${a.name} → Rechten, met een harde limiet; zo blijft geld uitgeven altijd jouw eigen keuze`;
+        if (change.aan && a.id === "ceo") throw ARIA_CEO;
         const tools = structuredClone(cfg.tools) as Record<string, string[]>;
         const ops = tools[change.gereedschap] ?? [];
         tools[change.gereedschap] = change.aan ? (ops.includes(change.handeling) ? ops : [...ops, change.handeling]) : ops.filter((o) => o !== change.handeling);
@@ -6608,14 +6644,28 @@ Map: ${folder ?? "~"}
         nu = text(cfg.tools);
         straks = text(tools);
         save = () => api.agentSettingsSave(a.id, { ...structuredClone(cfg), tools }, `recht ${change.gereedschap}: ${change.handeling} ${change.aan ? "aan" : "uit"}`);
+        naOpslaan = () => noteer(`agent.${a.id}.recht.${change.gereedschap}.${change.handeling}`, !change.aan, change.aan);
       } else if (change.soort === "profiel") {
         const pre = mockPresets(a, cfg.tools);
         const p = change.profiel.toLowerCase();
         const tools = p === "beperkt" ? pre.limited : p === "ontwikkelaar" ? pre.developer : pre.recommended;
+        if (a.id === "ceo" && Object.entries(tools).some(([g, ops]) => ops.some((h) => !(cfg.tools[g] ?? []).includes(h)))) throw ARIA_CEO;
         wat = `Zet de rechten van ${a.name} op ${p === "beperkt" ? "Beperkt" : p === "ontwikkelaar" ? "Ontwikkelaar" : "Aanbevolen"}`;
         nu = text(cfg.tools);
         straks = text(tools);
-        save = () => api.agentApplyPreset(a.id, p === "beperkt" ? "beperkt" : p === "ontwikkelaar" ? "ontwikkelaar" : "aanbevolen");
+        const voorTools = structuredClone(cfg.tools);
+        const presetNaam = p === "beperkt" ? "beperkt" : p === "ontwikkelaar" ? "ontwikkelaar" : "aanbevolen";
+        save = () => api.agentApplyPreset(a.id, presetNaam);
+        naOpslaan = () => {
+          const naTools = agentStore(a.id).current.config.tools;
+          for (const g of COCKPIT_TOOLS) {
+            for (const h of COCKPIT_OPS) {
+              const had = (voorTools[g] ?? []).includes(h);
+              const heeft = (naTools[g] ?? []).includes(h);
+              if (had !== heeft) noteer(`agent.${a.id}.recht.${g}.${h}`, had, heeft, `Profiel ${presetNaam} toegepast via de chat met ARIA`);
+            }
+          }
+        };
       } else {
         const provider = ["instellingen", "standaard", "default"].includes(change.aanbieder.toLowerCase()) ? "standaard" : change.aanbieder.toLowerCase();
         if (provider !== "standaard" && !change.model.trim()) throw "Noem ook het model (bijvoorbeeld claude-opus-5-5)";
@@ -6623,12 +6673,16 @@ Map: ${folder ?? "~"}
         wat = `Zet het AI-model van ${a.name} op ${modelText(provider, model)}`;
         nu = modelText(cfg.model.primary.provider, cfg.model.primary.model);
         straks = modelText(provider, model);
+        const oudM = !cfg.model.primary.provider || cfg.model.primary.provider === "standaard" ? "standaard" : `${cfg.model.primary.provider} ${cfg.model.primary.model}`.trim();
+        const nieuwM = provider === "standaard" ? "standaard" : `${provider} ${model}`.trim();
         save = () => api.agentSettingsSave(a.id, { ...structuredClone(cfg), model: { ...cfg.model, primary: { provider, model } } }, provider === "standaard" ? "model uit Instellingen" : `eigen model: ${provider} ${model}`);
+        naOpslaan = () => noteer(`agent.${a.id}.model`, oudM, nieuwM);
       }
       const out = { agent_id: a.id, agent: a.name, wat, nu, straks, verandert: nu !== straks };
       if (confirmed && out.verandert) {
         if (stop.active) throw "De noodstop staat aan: ARIA voert nu niets uit buiten ARNET";
         await save();
+        naOpslaan?.();
       }
       return out;
     },
