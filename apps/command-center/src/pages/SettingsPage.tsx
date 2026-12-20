@@ -9,10 +9,12 @@ import { errorText } from "../lib/api";
 import { magToestaan } from "../lib/nooitToestaan";
 import { AI_PROVIDERS, aiProvider, DEFAULT_WEERGAVE } from "../lib/rules";
 import { Segmented } from "../components/ProfileMenu";
+import { MoreInfo } from "../components/MoreInfo";
+import { RichText } from "../components/ReportCard";
 import { ModelPicker } from "../components/ModelPicker";
 import { AiRegister } from "../components/AiRegister";
 import { Sec, SECTIONS, sectionFor, SettingsHeader, SettingsNav, type SettingsCat } from "../components/SettingsHome";
-import type { LeerbankOverzicht, AccountStatus, ComputerBackup, ComputerFolder, ComputerOverview, AriaCapability, AriaHistoryItem, Licenses, MemoryCount, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, AdAccountChoice, MetaTokenCheck, McpInfo, McpOAuthClient, McpPending, McpSelfTest, TunnelStatus, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
+import type { LeerbankOverzicht, AccountStatus, ComputerBackup, ComputerFolder, ComputerOverview, AriaCapability, AriaHistoryItem, Licenses, MemoryCount, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, AdAccountChoice, MetaTokenCheck, McpInfo, McpOAuthClient, McpPending, McpSelfTest, TunnelStatus, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, FontChoice, ReadingSpaceChoice, ChatColorsChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
 import { AccountPanel } from "../components/AccountPanel";
 import { AvatarPicker } from "../components/AvatarPicker";
 import { AvatarStudio } from "../components/AvatarStudio";
@@ -190,11 +192,13 @@ export function McpCard() {
   return (
     <section className="card" role="region" aria-label="AI Connect">
       <h2>AI Connect: Claude-app en andere assistenten</h2>
-      <p className="muted">
-        Laat een AI-assistent op deze computer (bijv. de Claude-app voor Windows of Mac) met ARNET werken via MCP, een open standaard. De assistent kan alleen wat jij
-        hieronder aanzet. Geld uitgeven, versturen en plaatsen wachten altijd op jouw goedkeuring in ARNET, en alles staat in het logboek. De noodstop aanzetten mag
-        een assistent altijd; uitzetten alleen jij.
-      </p>
+      <MoreInfo summary="Koppel een lokale AI-assistent via MCP binnen de rechten die jij hieronder aanzet.">
+        <p className="muted">
+          Laat een AI-assistent op deze computer (bijv. de Claude-app voor Windows of Mac) met ARNET werken via MCP, een open standaard. De assistent kan alleen wat jij
+          hieronder aanzet. Geld uitgeven, versturen en plaatsen wachten altijd op jouw goedkeuring in ARNET, en alles staat in het logboek. De noodstop aanzetten mag
+          een assistent altijd; uitzetten alleen jij.
+        </p>
+      </MoreInfo>
       <label className="toggle">
         <input type="checkbox" checked={settings.mcp_enabled} onChange={(e) => void save({ mcp_enabled: e.target.checked })} />
         <span>
@@ -1074,12 +1078,14 @@ function LeerbankCard({ aan }: { aan: boolean }) {
   const STATUS: Record<string, string> = { klaar: "klaar om te delen", verstuurd: "verstuurd", weggehouden: "weggehouden door jou", afgekeurd: "niet klaargezet door het filter" };
   return (
     <div className="stack" role="group" aria-label="Leerbank: klaar om te delen">
-      <p className="muted">
-        <b>Er gaat niets vanzelf weg.</b> Je verstuurt elke bijdrage zelf, nadat je hebt gezien wat erin staat; daarvoor moet je zijn ingelogd bij je ARNET-account. Een verstuurde
-        bijdrage kun je intrekken: die wordt dan ook bij de leerbank gewist. Uit elke opdracht zijn sleutels, e-mailadressen, telefoonnummers,
-        rekening- en kaartnummers, postcodes, adressen, bestelnummers en de namen die ARNET van je klanten en relaties kent weggehaald. Blijft er iets twijfelachtigs over, dan wordt de opdracht
-        niet klaargezet. Werk van een betaalde online AI gaat nooit mee; daarvan blijft alleen jouw vraag over.
-      </p>
+      <MoreInfo summary={<><b>Er gaat niets vanzelf weg.</b> Jij keurt elke bijdrage zelf na en persoonsgegevens worden vooraf gewist.</>}>
+        <p className="muted">
+          <b>Er gaat niets vanzelf weg.</b> Je verstuurt elke bijdrage zelf, nadat je hebt gezien wat erin staat; daarvoor moet je zijn ingelogd bij je ARNET-account. Een verstuurde
+          bijdrage kun je intrekken: die wordt dan ook bij de leerbank gewist. Uit elke opdracht zijn sleutels, e-mailadressen, telefoonnummers,
+          rekening- en kaartnummers, postcodes, adressen, bestelnummers en de namen die ARNET van je klanten en relaties kent weggehaald. Blijft er iets twijfelachtigs over, dan wordt de opdracht
+          niet klaargezet. Werk van een betaalde online AI gaat nooit mee; daarvan blijft alleen jouw vraag over.
+        </p>
+      </MoreInfo>
       <div className="row">
         {aan && (
           <button className="btn" disabled={busy} onClick={() => run(async () => { const [klaar, afgekeurd] = await backend.leerbankKlaarzetten(); return `${klaar} bijdrage(n) klaargezet, ${afgekeurd} niet klaargezet door het filter. Er is niets verstuurd.`; })}>
@@ -1173,12 +1179,14 @@ function ComputerAccessCard() {
   return (
     <section className="card stack" role="region" aria-label="Computertoegang">
       <h3>Computertoegang</h3>
-      <p>
-        Hier zie en beheer je in welke mappen op deze computer je agents mogen werken. Zonder vrijgegeven map komen ze nergens. Heeft een agent een map nodig, dan vraagt hij dat in het
-        gesprek met ARIA en keur jij het daar goed of af; je kunt een map ook hier zelf vrijgeven. <b>Lezen</b> mag meteen in een vrijgegeven map. <b>Wijzigen</b> kan alleen
-        als je dat per map aanzet, en dan vraagt ARNET je nog steeds om goedkeuring voor elke wijziging. Er wordt niets stil overschreven of gewist: van een bestand dat verandert of verdwijnt
-        bewaart ARNET een reservekopie.
-      </p>
+      <MoreInfo summary="Agents komen alleen in de mappen die jij vrijgeeft; wijzigen vraagt altijd goedkeuring en maakt een back-up.">
+        <p>
+          Hier zie en beheer je in welke mappen op deze computer je agents mogen werken. Zonder vrijgegeven map komen ze nergens. Heeft een agent een map nodig, dan vraagt hij dat in het
+          gesprek met ARIA en keur jij het daar goed of af; je kunt een map ook hier zelf vrijgeven. <b>Lezen</b> mag meteen in een vrijgegeven map. <b>Wijzigen</b> kan alleen
+          als je dat per map aanzet, en dan vraagt ARNET je nog steeds om goedkeuring voor elke wijziging. Er wordt niets stil overschreven of gewist: van een bestand dat verandert of verdwijnt
+          bewaart ARNET een reservekopie.
+        </p>
+      </MoreInfo>
       {folders.length === 0 ? (
         <p className="muted">Er is nog geen map vrijgegeven.</p>
       ) : (
@@ -1258,16 +1266,18 @@ function ComputerAccessCard() {
         ))}
       </div>
       <div className="stack" role="group" aria-label="Bediening met muis en toetsenbord">
-        <p>
-          <b>Bediening met muis en toetsenbord</b>: staat dit aan, dan mag een agent een programma bedienen dat je bij ARIA-acties hebt toegestaan. Hij laat je eerst de precieze stappen zien
-          (klikken, typen, toetsen) en doet ze pas na jouw goedkeuring. ARNET zelf en vensters die om een wachtwoord of inlog vragen worden nooit bediend, en de noodstop stopt het meteen. Wat
-          een klik in een ander programma verandert, kan ARNET niet terugdraaien.
-        </p>
-        <p className="muted">
-          Hoort hierbij: <b>meekijken</b>. Een agent mag je vragen om één beeld van het venster van zo'n programma aan zijn AI-model te laten zien, bijvoorbeeld om een knop te vinden. Dat
-          vraagt hij elke keer opnieuw, en in de vraag staat of het beeld op deze computer blijft of naar een online AI-dienst gaat. Alles wat op dat moment in het venster staat, is op het
-          beeld te zien.
-        </p>
+        <MoreInfo summary={<><b>Bediening met muis en toetsenbord:</b> alleen voor toegestane programma's en altijd eerst na jouw goedkeuring.</>}>
+          <p>
+            <b>Bediening met muis en toetsenbord</b>: staat dit aan, dan mag een agent een programma bedienen dat je bij ARIA-acties hebt toegestaan. Hij laat je eerst de precieze stappen zien
+            (klikken, typen, toetsen) en doet ze pas na jouw goedkeuring. ARNET zelf en vensters die om een wachtwoord of inlog vragen worden nooit bediend, en de noodstop stopt het meteen. Wat
+            een klik in een ander programma verandert, kan ARNET niet terugdraaien.
+          </p>
+          <p className="muted">
+            Hoort hierbij: <b>meekijken</b>. Een agent mag je vragen om één beeld van het venster van zo'n programma aan zijn AI-model te laten zien, bijvoorbeeld om een knop te vinden. Dat
+            vraagt hij elke keer opnieuw, en in de vraag staat of het beeld op deze computer blijft of naar een online AI-dienst gaat. Alles wat op dat moment in het venster staat, is op het
+            beeld te zien.
+          </p>
+        </MoreInfo>
         <label className="check">
           <input
             type="checkbox"
@@ -1904,17 +1914,37 @@ function WeergaveCard() {
       <div className="form-grid">
         <Segmented<ThemeChoice> label="Thema" value={weergave.theme} options={[["donker", "Donker"], ["licht", "Licht"], ["systeem", "Systeem"]]} onChange={(theme) => setWeergave({ theme })} />
         <Segmented label="Tekstgrootte" value={weergave.text_size ?? "groot"} options={[["normaal", "Normaal"], ["groot", "Groot (aanbevolen)"], ["extra", "Extra groot"]]} onChange={(text_size) => setWeergave({ text_size })} />
+        <Segmented<FontChoice> label="Lettertype" value={weergave.font_family ?? "inter"} options={[["inter", "Inter"], ["atkinson", "Atkinson (extra leesbaar)"], ["lexend", "Lexend"], ["jakarta", "Jakarta"], ["systeem", "Systeem"]]} onChange={(font_family) => setWeergave({ font_family })} />
+        <Segmented<ReadingSpaceChoice> label="Leesruimte (alinea's)" value={weergave.reading_space ?? "ruim"} options={[["ruim", "Ruim (aanbevolen)"], ["normaal", "Normaal"]]} onChange={(reading_space) => setWeergave({ reading_space })} />
+        <Segmented<ChatColorsChoice> label="Chat-kleuren (neongroen blijft)" value={weergave.chat_colors ?? "neon"} options={[["neon", "ARNET Neon (standaard)"], ["contrast", "Hoog contrast"], ["rustig", "Rustig"]]} onChange={(chat_colors) => setWeergave({ chat_colors })} />
         <Segmented label="Ruimte" value={weergave.density} options={[["ruim", "Ruim"], ["compact", "Compact"]]} onChange={(density) => setWeergave({ density })} />
         <Segmented label="Beweging (overgangen)" value={weergave.motion ? "aan" : "uit"} options={[["aan", "Aan"], ["uit", "Uit"]]} onChange={(v) => setWeergave({ motion: v === "aan" })} />
         <Segmented label="Avataranimaties" value={weergave.avatar_motion ? "aan" : "uit"} options={[["aan", "Aan"], ["uit", "Uit"]]} onChange={(v) => setWeergave({ avatar_motion: v === "aan" })} />
       </div>
+      <div className="readability-preview" aria-label="Voorbeeld van je chatweergave">
+        <div className="card-label">Live voorbeeld van je chat</div>
+        <div className="chat-msg user">
+          <div className="chat-bubble">Een product kost € 121 incl. 21% btw en inkoop is € 45 excl. btw. Wat is mijn marge?</div>
+        </div>
+        <div className="chat-msg bot">
+          <div className="chat-bubble">
+            <RichText
+              highlightRoles
+              assistantName={weergave.assistant_name || "ARIA"}
+              text={"**Je brutomarge is 55% (€ 55,00 winst per stuk).**\n\n- Verkoopprijs excl. btw: **€ 100,00** (€ 21,00 btw)\n- Inkoopprijs excl. btw: **€ 45,00**\n\nWil je dat ik ook je verzend- en retourkosten meeneem?\n\nLet op: dit is alleen een voorbeeld om je lettertype, alinea's en kleuren te bekijken."}
+            />
+          </div>
+        </div>
+      </div>
       <AriaAvatarChoice />
       <Visual3DChoice />
       <LanguageFields />
-      <p className="card-note">
-        Avataranimaties: de portretten van de agents bewegen rustig mee met wat ze doen; uit = stilstaande portretten. Vraagt je computer om minder beweging, of staat Beweging uit, dan staat alles stil. Vastgepinde apps kies je bij Applicaties; de blokken op Home via "Home
-        aanpassen" onderaan Home.
-      </p>
+      <MoreInfo summary="Alle lettertypes staan lokaal in ARNET (geen internet nodig).">
+        <p className="card-note">
+          Avataranimaties: de portretten van de agents bewegen rustig mee met wat ze doen; uit = stilstaande portretten. Vraagt je computer om minder beweging, of staat Beweging uit, dan staat alles stil. Vastgepinde apps kies je bij Applicaties; de blokken op Home via "Home
+          aanpassen" onderaan Home.
+        </p>
+      </MoreInfo>
       <div className="row">
         <button className="btn ghost small" onClick={() => setWeergave({ ...DEFAULT_WEERGAVE, display_name: weergave.display_name, ...keepLanguage(weergave) })}>
           Standaardweergave herstellen

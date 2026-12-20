@@ -3750,11 +3750,21 @@ export interface AvatarCustom {
   earrings: number;
   beard: number;
 }
+export type FontChoice = "inter" | "atkinson" | "lexend" | "jakarta" | "systeem";
+export type ReadingSpaceChoice = "normaal" | "ruim";
+export type ChatColorsChoice = "neon" | "contrast" | "rustig";
+
 export interface Weergave {
   theme: ThemeChoice;
   density: "ruim" | "compact";
   /** Tekstgrootte in de hele app (B211); standaard "groot". */
   text_size: "normaal" | "groot" | "extra";
+  /** Lettertype (B574, 100% lokaal/offline); standaard "inter". */
+  font_family?: FontChoice;
+  /** Regel- en alinea-afstand in chat en lange teksten (B574); standaard "ruim". */
+  reading_space?: ReadingSpaceChoice;
+  /** Kleurrollen in de chat met behoud van neongroen voor eigen tekst (B574); standaard "neon". */
+  chat_colors?: ChatColorsChoice;
   sidebar_collapsed: boolean;
   /** Rechterbalk ingeklapt (B82). */
   rail_collapsed: boolean;

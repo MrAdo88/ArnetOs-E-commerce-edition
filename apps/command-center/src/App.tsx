@@ -305,9 +305,12 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     apply();
     root.dataset.dichtheid = weergave.density;
     root.dataset.beweging = weergave.motion ? "aan" : "uit";
+    root.dataset.font = weergave.font_family ?? "inter";
+    root.dataset.leesruimte = weergave.reading_space ?? "ruim";
+    root.dataset.chatKleur = weergave.chat_colors ?? "neon";
     mq?.addEventListener?.("change", apply);
     return () => mq?.removeEventListener?.("change", apply);
-  }, [weergave.theme, weergave.density, weergave.motion]);
+  }, [weergave.theme, weergave.density, weergave.motion, weergave.font_family, weergave.reading_space, weergave.chat_colors]);
 
   // Tekstgrootte (B211): de hele app schaalt mee (tekst, knoppen, ruimte), zodat niets wordt afgekapt.
   // In de app via de zoom van het venster (zoals Ctrl + in een browser; muis en schermbreedte kloppen dan),

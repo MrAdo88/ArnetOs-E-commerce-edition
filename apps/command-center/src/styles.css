@@ -4754,3 +4754,261 @@ button.bubble.action:hover {
 .concept-review-points { margin: 0; padding-inline-start: 18px; font-size: 0.9rem; }
 .concept-review-improved summary { cursor: pointer; font-size: 0.9rem; }
 .concept-review-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* ==========================================================================
+   B574: Leesbaarheid — lettertypes, ruime alinea's, chat-kleurrollen (met
+   behoud van de neongroene ARNET-huisstijl) en compacte "Meer uitleg"-blokken.
+   ========================================================================== */
+
+/* Lettertypes (allemaal 100% lokaal gebundeld via @fontsource). */
+html[data-font="inter"] {
+  font-family: "Inter Variable", Inter, "Segoe UI", "SF Pro Text", "Noto Sans", system-ui, sans-serif;
+}
+html[data-font="atkinson"] {
+  font-family: "Atkinson Hyperlegible", "Segoe UI", system-ui, sans-serif;
+}
+html[data-font="lexend"] {
+  font-family: "Lexend Variable", "Segoe UI", system-ui, sans-serif;
+}
+html[data-font="jakarta"] {
+  font-family: "Plus Jakarta Sans Variable", "Segoe UI", system-ui, sans-serif;
+}
+html[data-font="systeem"] {
+  font-family: "Segoe UI", "SF Pro Text", "Noto Sans", system-ui, sans-serif;
+}
+/* Arabisch (RTL) houdt altijd een goed Arabisch lettertype vooraan. */
+html[dir="rtl"][data-font] body {
+  font-family: "Segoe UI", "Noto Sans Arabic", "Geeza Pro", Tahoma, system-ui, sans-serif;
+}
+
+/* Ruime leesstand (standaard aan): luchtiger alinea's, opsommingen en prettige leesbreedte. */
+html[data-leesruimte="ruim"] .chat-log {
+  gap: 16px;
+}
+html[data-leesruimte="ruim"] .chat-bubble {
+  max-width: min(700px, 92%);
+  padding: 13px 16px;
+  line-height: 1.68;
+}
+html[data-leesruimte="ruim"] .chat.in-rail .chat-bubble {
+  max-width: 95%;
+  padding: 10px 13px;
+  line-height: 1.62;
+}
+html[data-leesruimte="ruim"] .chat-bubble p,
+html[data-leesruimte="ruim"] .chat-bubble li {
+  max-width: 66ch;
+}
+html[data-leesruimte="ruim"] .chat-bubble p + p,
+html[data-leesruimte="ruim"] .chat-bubble p + ul,
+html[data-leesruimte="ruim"] .chat-bubble p + ol,
+html[data-leesruimte="ruim"] .chat-bubble ul + p,
+html[data-leesruimte="ruim"] .chat-bubble ol + p,
+html[data-leesruimte="ruim"] .chat-bubble .rt-h + p,
+html[data-leesruimte="ruim"] .chat-bubble .rt-h + ul,
+html[data-leesruimte="ruim"] .chat-bubble .rt-h + ol {
+  margin-top: 13px;
+}
+html[data-leesruimte="ruim"] .chat-bubble p + .rt-h,
+html[data-leesruimte="ruim"] .chat-bubble ul + .rt-h,
+html[data-leesruimte="ruim"] .chat-bubble ol + .rt-h {
+  margin-top: 16px;
+}
+html[data-leesruimte="ruim"] .chat-bubble li + li {
+  margin-top: 6px;
+}
+html[data-leesruimte="ruim"] .chat-bubble ul,
+html[data-leesruimte="ruim"] .chat-bubble ol {
+  padding-left: 22px;
+}
+
+/* Chat-kleurrollen: jouw tekst houdt altijd de neongroene ARNET-huisstijl (--act / --act-ink). */
+.chat-msg.user .chat-bubble {
+  background: var(--act);
+  color: var(--act-ink);
+  font-weight: 500;
+}
+.chat-msg.bot .chat-bubble {
+  border-left: 3px solid var(--ai);
+}
+
+/* Vraag van ARIA aan jou: warm amber/goud accentblok, in 1 oogopslag herkenbaar. */
+.rt-question {
+  margin-top: 12px;
+  padding: 10px 13px;
+  border-radius: 10px;
+  border: 1px solid rgba(245, 158, 11, 0.38);
+  border-left: 3px solid var(--warn);
+  background: rgba(245, 158, 11, 0.11);
+  color: var(--text);
+}
+.rt-question-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 4px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: #fbbf24;
+}
+.rt-question-label::before {
+  content: "?";
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.24);
+  color: #fcd34d;
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+.rt-question p {
+  margin: 0;
+  color: var(--text);
+}
+
+/* ARNET-systeemnoot ("Let op:", "Nieuwe aanpak geleerd…"): rustig gescheiden van ARIA's tekst. */
+.rt-sysnote {
+  margin-top: 10px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-left: 3px solid var(--accent-2);
+  background: rgba(56, 189, 248, 0.07);
+  font-size: 0.88em;
+  color: var(--muted);
+}
+.rt-sysnote p {
+  margin: 0;
+}
+
+/* Licht thema: scherp contrast voor vraagblok, systeemnoot en ARIA-kaart. */
+html[data-kleur="licht"] .chat-msg.bot .chat-bubble {
+  border-left: 3px solid #7c3aed;
+}
+html[data-kleur="licht"] .rt-question {
+  background: #fffbeb;
+  border-color: rgba(180, 83, 9, 0.28);
+  border-left-color: #d97706;
+  color: #1c1917;
+}
+html[data-kleur="licht"] .rt-question-label {
+  color: #b45309;
+}
+html[data-kleur="licht"] .rt-question-label::before {
+  background: rgba(217, 119, 6, 0.16);
+  color: #92400e;
+}
+html[data-kleur="licht"] .rt-question p {
+  color: #1c1917;
+}
+html[data-kleur="licht"] .rt-sysnote {
+  background: #f1f5f9;
+  border-color: rgba(15, 27, 46, 0.12);
+  border-left-color: #0284c7;
+  color: #475569;
+}
+
+/* Kleurstijl: Hoog contrast (sterkere kleurscheiding, neongroen blijft voor eigen tekst). */
+html[data-chat-kleur="contrast"] .chat-msg.bot .chat-bubble {
+  border-left-width: 4px;
+  border-color: rgba(139, 92, 246, 0.35);
+  border-left-color: #a78bfa;
+}
+html[data-chat-kleur="contrast"] .rt-question {
+  border-width: 1.5px;
+  border-left-width: 4px;
+  border-color: rgba(245, 158, 11, 0.65);
+  background: rgba(245, 158, 11, 0.18);
+}
+html[data-kleur="licht"][data-chat-kleur="contrast"] .rt-question {
+  background: #fef3c7;
+  border-color: #d97706;
+}
+html[data-chat-kleur="contrast"] .rt-sysnote {
+  border-left-width: 4px;
+  border-color: rgba(56, 189, 248, 0.45);
+  color: var(--text);
+}
+
+/* Kleurstijl: Rustig (subtielere tinten, neongroen blijft voor eigen tekst). */
+html[data-chat-kleur="rustig"] .chat-msg.bot .chat-bubble {
+  border-left-width: 2px;
+  border-left-color: rgba(139, 92, 246, 0.55);
+}
+html[data-chat-kleur="rustig"] .rt-question {
+  background: rgba(245, 158, 11, 0.06);
+  border-color: rgba(245, 158, 11, 0.24);
+  border-left-width: 2px;
+}
+html[data-kleur="licht"][data-chat-kleur="rustig"] .rt-question {
+  background: #fefce8;
+  border-color: rgba(180, 83, 9, 0.2);
+}
+
+/* Live voorbeeldkaart in Instellingen → Weergave. */
+.readability-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--bg-2);
+}
+
+/* Pakket 2: compacte "Meer uitleg"-uitklapper voor tekst-zware schermen. */
+.more-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.more-info-lead {
+  margin: 0;
+  line-height: 1.55;
+}
+.more-info-details {
+  display: inline-block;
+}
+.more-info-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--link);
+  list-style: none;
+  padding: 2px 0;
+  user-select: none;
+}
+.more-info-toggle::-webkit-details-marker {
+  display: none;
+}
+.more-info-toggle::after {
+  content: "▾";
+  font-size: 0.82rem;
+  transition: transform 0.15s ease;
+}
+.more-info-details[open] > .more-info-toggle::after {
+  transform: rotate(180deg);
+}
+.more-info-body {
+  margin-top: 6px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 0.9rem;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.more-info-body p {
+  margin: 0;
+}
+.more-info-body p + p {
+  margin-top: 8px;
+}

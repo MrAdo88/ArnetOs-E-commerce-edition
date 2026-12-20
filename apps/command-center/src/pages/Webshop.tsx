@@ -7,6 +7,7 @@ import { formatDateTime, formatMoney } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import { readOrDash } from "../lib/rules";
 import { BrandIcon } from "../components/BrandIcon";
+import { MoreInfo } from "../components/MoreInfo";
 
 const STATUS: Record<string, string> = {
   PAID: "Betaald",
@@ -309,12 +310,14 @@ function StoreActions() {
         <h2 className="section-title">Winkelacties (prijs, voorraad, publiceren)</h2>
           <ChevronDown size={18} aria-hidden className="fold-chev" />
         </summary>
-      <p className="muted">
-        De Shopify-agent zet de wijziging klaar. Standaard <strong>wacht elke wijziging op jouw goedkeuring</strong>. Wil je dat hij routinewerk zelf doet, zet
-        dan hieronder een regel aan en geef de Shopify-agent autonomie 3 (Agents → Shopify → Instellingen). ARNET controleert vooraf of de oude waarde nog
-        klopt en leest achteraf terug of Shopify de nieuwe waarde echt heeft. Je Shopify-app heeft hiervoor <code>write_products</code> en, voor voorraad,{" "}
-        <code>write_inventory</code> nodig.
-      </p>
+      <MoreInfo summary={<>Standaard <strong>wacht elke winkelwijziging op jouw goedkeuring</strong>.</>}>
+        <p className="muted">
+          De Shopify-agent zet de wijziging klaar. Standaard <strong>wacht elke wijziging op jouw goedkeuring</strong>. Wil je dat hij routinewerk zelf doet, zet
+          dan hieronder een regel aan en geef de Shopify-agent autonomie 3 (Agents → Shopify → Instellingen). ARNET controleert vooraf of de oude waarde nog
+          klopt en leest achteraf terug of Shopify de nieuwe waarde echt heeft. Je Shopify-app heeft hiervoor <code>write_products</code> en, voor voorraad,{" "}
+          <code>write_inventory</code> nodig.
+        </p>
+      </MoreInfo>
       {note && (
         <p className={note.ok ? "ok-text" : "error-text"} role="status">
           {note.text}
@@ -822,11 +825,13 @@ function StockSync() {
         <h2 className="section-title">Voorraad gelijk houden tussen winkels</h2>
           <ChevronDown size={18} aria-hidden className="fold-chev" />
         </summary>
-      <p className="muted">
-        Kies de winkel waar je voorraad klopt. Staat een product (zelfde SKU; bij bol.com je referentie) in een andere winkel met een ander aantal, dan zet
-        ARNET daar een voorraadwijziging klaar: met jouw goedkeuring, of als routine binnen je grenzen. Standaard werkt dit in één richting: verkopen op
-        bol.com gaan dan niet vanzelf van de voorraad in de leidende winkel af.
-      </p>
+      <MoreInfo summary="Kies de leidende winkel; ARNET zet voorraadverschillen bij andere winkels voor je klaar.">
+        <p className="muted">
+          Kies de winkel waar je voorraad klopt. Staat een product (zelfde SKU; bij bol.com je referentie) in een andere winkel met een ander aantal, dan zet
+          ARNET daar een voorraadwijziging klaar: met jouw goedkeuring, of als routine binnen je grenzen. Standaard werkt dit in één richting: verkopen op
+          bol.com gaan dan niet vanzelf van de voorraad in de leidende winkel af.
+        </p>
+      </MoreInfo>
       <div className="row">
         <label className="field">
           <span>Leidende winkel</span>
@@ -855,15 +860,17 @@ function StockSync() {
             />
             <span>Verkopen in andere winkels ook van de leidende voorraad afhalen</span>
           </label>
-          <p className="muted small">
-            Staat dit aan, dan telt ARNET elke nieuwe verkoop op bol.com of WooCommerce (besteld ná het aanzetten, niet in {shopName(cfg.master)} zelf)
-            één keer, en zet per product één voorraadwijziging klaar in {shopName(cfg.master)}: huidige voorraad min verkocht, nooit onder 0. Met jouw
-            goedkeuring, of als routine binnen je grenzen. Wacht er voor dat product nog een wijziging, dan telt ARNET de verkopen later samen, en zolang
-            slaat "gelijk houden" dat product over (anders zou het de verkoop elders terugdraaien). Eerlijk: verkopen in Shopify en Amazon telt dit (nog)
-            niet mee; een later geannuleerde bestelling komt niet vanzelf terug op de voorraad; liep een wijziging "onzeker" af, dan blijft die verkoop
-            meegeteld (kijk dan zelf in je winkel); en valt ARNET precies tijdens het klaarzetten weg, dan wordt die ene verkoop niet afgehaald (liever te
-            weinig dan dubbel).
-          </p>
+          <MoreInfo summary={`Telt nieuwe verkopen op bol.com of WooCommerce één keer en trekt ze af van ${shopName(cfg.master)}.`}>
+            <p className="muted small">
+              Staat dit aan, dan telt ARNET elke nieuwe verkoop op bol.com of WooCommerce (besteld ná het aanzetten, niet in {shopName(cfg.master)} zelf)
+              één keer, en zet per product één voorraadwijziging klaar in {shopName(cfg.master)}: huidige voorraad min verkocht, nooit onder 0. Met jouw
+              goedkeuring, of als routine binnen je grenzen. Wacht er voor dat product nog een wijziging, dan telt ARNET de verkopen later samen, en zolang
+              slaat "gelijk houden" dat product over (anders zou het de verkoop elders terugdraaien). Eerlijk: verkopen in Shopify en Amazon telt dit (nog)
+              niet mee; een later geannuleerde bestelling komt niet vanzelf terug op de voorraad; liep een wijziging "onzeker" af, dan blijft die verkoop
+              meegeteld (kijk dan zelf in je winkel); en valt ARNET precies tijdens het klaarzetten weg, dan wordt die ene verkoop niet afgehaald (liever te
+              weinig dan dubbel).
+            </p>
+          </MoreInfo>
           {deduct.last_note && (
             <p className="muted small">
               Laatste keer klaargezet{deduct.last_run ? ` ${formatDateTime(deduct.last_run)}` : ""}: {deduct.last_note}
@@ -1044,12 +1051,14 @@ function EventCard() {
   return (
     <section className="card stack" role="region" aria-label="Vanzelf bij lage voorraad">
       <h2 className="section-title">Vanzelf bij lage voorraad</h2>
-      <p className="muted">
-        Als een product bijna op raakt, start ARNET zelf de werkstroom "Winkeltaak met het team": Growth analyseert en geeft een aanvulvoorstel, Finance
-        toetst aan je doelen, en de Shopify-agent zet hooguit één winkelwijziging klaar (bijvoorbeeld een prijs). Die wacht op jouw goedkeuring, tenzij
-        je daar een routineregel voor aanzette. Het team verhoogt de voorraad niet zonder echte nieuwe voorraad; bijbestellen doe je zelf, ARNET bestelt
-        en betaalt niets. Per product hooguit één keer per week; werkt alleen zolang ARNET of de achtergronddienst draait. Noodstop en pauze gelden altijd.
-      </p>
+      <MoreInfo summary="Start automatisch een voorraadcheck met het team; bijbestellen en betalen blijven altijd bij jou.">
+        <p className="muted">
+          Als een product bijna op raakt, start ARNET zelf de werkstroom "Winkeltaak met het team": Growth analyseert en geeft een aanvulvoorstel, Finance
+          toetst aan je doelen, en de Shopify-agent zet hooguit één winkelwijziging klaar (bijvoorbeeld een prijs). Die wacht op jouw goedkeuring, tenzij
+          je daar een routineregel voor aanzette. Het team verhoogt de voorraad niet zonder echte nieuwe voorraad; bijbestellen doe je zelf, ARNET bestelt
+          en betaalt niets. Per product hooguit één keer per week; werkt alleen zolang ARNET of de achtergronddienst draait. Noodstop en pauze gelden altijd.
+        </p>
+      </MoreInfo>
       <div className="row">
         <label className="row">
           Hooguit per dag
