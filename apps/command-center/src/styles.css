@@ -4822,14 +4822,31 @@ html[data-leesruimte="ruim"] .chat-bubble ol {
   padding-left: 22px;
 }
 
-/* Chat-kleurrollen: jouw tekst houdt altijd de neongroene ARNET-huisstijl (--act / --act-ink). */
-.chat-msg.user .chat-bubble {
+/* Chat-kleurrollen: jouw tekst houdt altijd de neongroene ARNET-huisstijl (--act / --act-ink), ook in Sessies (.ses-main). */
+.chat-msg.user .chat-bubble,
+.ses-main .chat-msg.user .chat-bubble {
   background: var(--act);
   color: var(--act-ink);
+  border-color: transparent;
   font-weight: 500;
+}
+.ses-main .chat-msg.user .chat-bubble .chat-time {
+  color: var(--act-ink);
+  opacity: 0.72;
 }
 .chat-msg.bot .chat-bubble {
   border-left: 3px solid var(--ai);
+}
+.ses-main .chat-msg.bot .chat-bubble {
+  border-left: 3px solid var(--ai);
+  padding-left: 14px;
+  border-radius: 2px;
+}
+html[data-leesruimte="ruim"] .ses-main .chat-msg.bot .chat-bubble {
+  line-height: 1.72;
+}
+html[data-leesruimte="normaal"] .ses-main .chat-msg.bot .chat-bubble {
+  line-height: 1.52;
 }
 
 /* Vraag van ARIA aan jou: warm amber/goud accentblok, in 1 oogopslag herkenbaar. */
@@ -4886,7 +4903,8 @@ html[data-leesruimte="ruim"] .chat-bubble ol {
 }
 
 /* Licht thema: scherp contrast voor vraagblok, systeemnoot en ARIA-kaart. */
-html[data-kleur="licht"] .chat-msg.bot .chat-bubble {
+html[data-kleur="licht"] .chat-msg.bot .chat-bubble,
+html[data-kleur="licht"] .ses-main .chat-msg.bot .chat-bubble {
   border-left: 3px solid #7c3aed;
 }
 html[data-kleur="licht"] .rt-question {
@@ -4913,7 +4931,8 @@ html[data-kleur="licht"] .rt-sysnote {
 }
 
 /* Kleurstijl: Hoog contrast (sterkere kleurscheiding, neongroen blijft voor eigen tekst). */
-html[data-chat-kleur="contrast"] .chat-msg.bot .chat-bubble {
+html[data-chat-kleur="contrast"] .chat-msg.bot .chat-bubble,
+html[data-chat-kleur="contrast"] .ses-main .chat-msg.bot .chat-bubble {
   border-left-width: 4px;
   border-color: rgba(139, 92, 246, 0.35);
   border-left-color: #a78bfa;
@@ -4935,7 +4954,8 @@ html[data-chat-kleur="contrast"] .rt-sysnote {
 }
 
 /* Kleurstijl: Rustig (subtielere tinten, neongroen blijft voor eigen tekst). */
-html[data-chat-kleur="rustig"] .chat-msg.bot .chat-bubble {
+html[data-chat-kleur="rustig"] .chat-msg.bot .chat-bubble,
+html[data-chat-kleur="rustig"] .ses-main .chat-msg.bot .chat-bubble {
   border-left-width: 2px;
   border-left-color: rgba(139, 92, 246, 0.55);
 }
