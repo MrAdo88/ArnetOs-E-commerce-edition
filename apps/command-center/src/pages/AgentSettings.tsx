@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useApp } from "../App";
 import { ModelPicker } from "../components/ModelPicker";
+import { MoreInfo } from "../components/MoreInfo";
 import { aiProvider } from "../lib/rules";
 import { errorText } from "../lib/api";
 import { AI_PROVIDERS, formatLlmMetrics } from "../lib/rules";
@@ -565,12 +566,14 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
         )}
         <section className="stack" role="region" aria-label="ARNET LLM lokale agenttest">
           <h3>ARNET LLM — lokale agenttest</h3>
-          <p className="card-note">
-            Probeer deze agent met een geverifieerd GGUF-model op je eigen computer. Dit gebruikt de OPGESLAGEN
-            agentinstructies en AI-rechten, zonder cloud-API of wijziging van je AI-aanbieder.
-            Er worden geen acties uitgevoerd. Token- en eurobudgetlimieten kunnen nog niet worden gemeten:
-            bij ingestelde tokenlimieten wordt de proef geweigerd.
-          </p>
+          <MoreInfo summary="Test deze agent lokaal op je eigen pc met een GGUF-model (zonder cloud-API of acties).">
+            <p className="card-note">
+              Probeer deze agent met een geverifieerd GGUF-model op je eigen computer. Dit gebruikt de OPGESLAGEN
+              agentinstructies en AI-rechten, zonder cloud-API of wijziging van je AI-aanbieder.
+              Er worden geen acties uitgevoerd. Token- en eurobudgetlimieten kunnen nog niet worden gemeten:
+              bij ingestelde tokenlimieten wordt de proef geweigerd.
+            </p>
+          </MoreInfo>
           <label className="field">
             <span>Geïmporteerd lokaal model</span>
             <select value={localModel} disabled={busy} onChange={(e) => { setLocalModel(e.target.value); setLocalResult(null); }}>
@@ -603,12 +606,14 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
         {draft.model.primary.provider === "arnet_llm" && (
           <section className="stack" role="region" aria-label="ARNET LLM opgeslagen teksttaak">
             <h3>ARNET LLM — teksttaak uitvoeren</h3>
-            <p className="card-note">
-              Voer één lokale teksttaak uit met het OPGESLAGEN model en de OPGESLAGEN rechten.
-              Geen externe tools, automatische acties, API-betalingen of cloud-fallback.
-              De noodstop en modelintegriteit worden opnieuw gecontroleerd.
-              Tokengebruik is nog niet betrouwbaar meetbaar.
-            </p>
+            <MoreInfo summary="Voert één lokale teksttaak uit met je opgeslagen model en rechten (geen externe tools of cloud).">
+              <p className="card-note">
+                Voer één lokale teksttaak uit met het OPGESLAGEN model en de OPGESLAGEN rechten.
+                Geen externe tools, automatische acties, API-betalingen of cloud-fallback.
+                De noodstop en modelintegriteit worden opnieuw gecontroleerd.
+                Tokengebruik is nog niet betrouwbaar meetbaar.
+              </p>
+            </MoreInfo>
             <p className="card-note">
               {savedNative
                 ? `Opgeslagen lokaal model: ${bundle.stored.config.model.primary.model}`

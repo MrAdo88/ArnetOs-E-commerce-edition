@@ -114,17 +114,19 @@ export function BotText({
   backend,
   onOpenFiles,
   streaming = false,
+  assistantName = "ARIA",
 }: {
   text: string;
   backend?: Backend;
   onOpenFiles?: () => void;
   streaming?: boolean;
+  assistantName?: string;
 }) {
   const { lead, reports } = parseDeliverables(text);
   const directReport = !streaming && reports.length === 0 && isStructuredReport(lead);
   return (
     <>
-      {lead.trim() && <RichText text={lead} />}
+      {lead.trim() && <RichText text={lead} highlightRoles={!streaming} assistantName={assistantName} />}
       {reports.map((rep) => (
         <ReportCard
           key={rep.id}
@@ -151,13 +153,13 @@ export function BotText({
  * Het antwoord woord voor woord in beeld (B280), zoals bij ChatGPT en Claude. Alleen de weergave: de tekst is al door
  * de kern gecontroleerd. `onShown` hoort hoeveel er al staat, zodat het eindantwoord daar verder kan schrijven.
  */
-function TypedBotText({ text, startAt = 0, streaming = false, backend, onOpenFiles, onShown }: { text: string; startAt?: number; streaming?: boolean; backend?: Backend; onOpenFiles?: () => void; onShown?: (n: number) => void }) {
+function TypedBotText({ text, startAt = 0, streaming = false, backend, onOpenFiles, onShown, assistantName = "ARIA" }: { text: string; startAt?: number; streaming?: boolean; backend?: Backend; onOpenFiles?: () => void; onShown?: (n: number) => void; assistantName?: string }) {
   const typed = useTypewriter(text, true, startAt);
   useEffect(() => onShown?.(typed.text.length), [typed.text.length, onShown]);
-  if (typed.done && !streaming) return <BotText text={text} backend={backend} onOpenFiles={onOpenFiles} />;
+  if (typed.done && !streaming) return <BotText text={text} backend={backend} onOpenFiles={onOpenFiles} assistantName={assistantName} />;
   return (
     <div className="typing-text">
-      <BotText text={typed.text} streaming />
+      <BotText text={typed.text} streaming assistantName={assistantName} />
     </div>
   );
 }
@@ -1817,9 +1819,9 @@ export function Chat({
                 </>
               ) : (
                 typing?.id === m.id ? (
-                  <TypedBotText text={m.content} startAt={typing.from} backend={backend} onOpenFiles={openFilesPage} />
+                  <TypedBotText text={m.content} startAt={typing.from} backend={backend} onOpenFiles={openFilesPage} assistantName={name} />
                 ) : (
-                  <BotText text={m.content} backend={backend} onOpenFiles={openFilesPage} />
+                  <BotText text={m.content} backend={backend} onOpenFiles={openFilesPage} assistantName={name} />
                 )
               )}
               {m.role === "assistent" && m.sources?.short_line && (
@@ -1893,7 +1895,7 @@ export function Chat({
               {(liveTurn.stages.length > 0 || liveTurn.thinking) && <TurnActivity record={liveTurn} live startedAt={turnStart.current} />}
               {streamed ? (
                 <div className="chat-bubble streaming" role="status" aria-live="polite" aria-label={`${name} schrijft`}>
-                  <TypedBotText text={streamed} streaming onShown={onShown} />
+                  <TypedBotText text={streamed} streaming onShown={onShown} assistantName={name} />
                 </div>
               ) : liveTurn.stages.length === 0 && !liveTurn.thinking ? (
                 <div className="chat-bubble typing" role="status" aria-label={`${name} denkt na`}>

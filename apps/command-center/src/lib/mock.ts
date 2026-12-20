@@ -3879,7 +3879,7 @@ export function createMockBackend(
     ["aria_beheren", "ARIA: bestanden beheren", "aria", ["nietRuimer", ARIA_EIGEN]],
     ["computer_control", "Muis en toetsenbord bedienen", "aria", ["nietRuimer", ARIA_EIGEN]],
   ];
-  const COCKPIT_WEERGAVE: [string, string][] = [["theme", "Thema"], ["density", "Dichtheid"], ["text_size", "Tekstgrootte"], ["motion", "Bewegingen"], ["voice_reply", "ARIA antwoordt hardop"], ["assistant_name", "Naam van de assistent"]];
+  const COCKPIT_WEERGAVE: [string, string][] = [["theme", "Thema"], ["density", "Dichtheid"], ["text_size", "Tekstgrootte"], ["font_family", "Lettertype"], ["reading_space", "Leesruimte"], ["chat_colors", "Chat-kleuren"], ["motion", "Bewegingen"], ["voice_reply", "ARIA antwoordt hardop"], ["assistant_name", "Naam van de assistent"]];
   const COCKPIT_TOOLS = ["ai", "web", "winkel", "administratie", "geld", "berichten", "publiceren", "bestanden", "agents", "apps"];
   const COCKPIT_OPS = ["lezen", "schrijven", "uitvoeren", "verwijderen", "publiceren", "betalen", "extern"];
   const COCKPIT_APPS = ["google.mail", "google.agenda", "google.bestanden", "microsoft.mail", "microsoft.agenda", "microsoft.bestanden"];
@@ -4086,6 +4086,9 @@ export function createMockBackend(
       if (!["donker", "licht", "systeem"].includes(next.theme)) throw "Kies donker, licht of systeem";
       if (!["ruim", "compact"].includes(next.density)) throw "Kies ruim of compact";
       if (!["normaal", "groot", "extra"].includes(next.text_size)) throw "Kies tekstgrootte normaal, groot of extra groot";
+      if (!["inter", "atkinson", "lexend", "jakarta", "systeem"].includes(next.font_family ?? "inter")) throw "Kies lettertype inter, atkinson, lexend, jakarta of systeem";
+      if (!["normaal", "ruim"].includes(next.reading_space ?? "ruim")) throw "Kies leesruimte normaal of ruim";
+      if (!["neon", "contrast", "rustig"].includes(next.chat_colors ?? "neon")) throw "Kies chat-kleuren neon, contrast of rustig";
       if (next.pinned.length > 12) throw "Je kunt maximaal 12 apps vastpinnen";
       if (!next.pinned.every((x) => /^[a-z_-]{1,40}$/.test(x))) throw "Onbekende pagina bij vastgepinde apps";
       if (![...next.hidden_blocks, ...next.block_order].every((b) => HOME_BLOCKS.includes(b))) throw "Onbekend blok op Home";

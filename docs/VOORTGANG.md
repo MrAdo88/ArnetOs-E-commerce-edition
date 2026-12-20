@@ -18,6 +18,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Leesbaarheid, lettertypes, chat-kleurrollen en compacte schermen (B574) (20-12)
+
+✅ Gebouwd en getest (Pakket 1 + 2, met behoud van de neongroene ARNET-huisstijl):
+- **Lettertypes (100% offline):** keuze uit `Inter`, `Atkinson Hyperlegible`, `Lexend`, `Plus Jakarta Sans` en `Systeem`, plus **Leesruimte** (`Ruim` standaard / `Normaal`) en **Chat-kleuren** (`ARNET Neon` / `Hoog contrast` / `Rustig`) in *Instellingen → Weergave* (met live voorbeeldkaart) en het profielmenu.
+- **Kleurrollen in de chat:** jouw berichten blijven neongroen, ARIA's antwoorden krijgen een rustige paarse zijlijn en ruime alinea-afstand, vragen van ARIA aan jou springen automatisch uit in een warm-amber **Vraag van ARIA**-blok, en ARNET-systeemnoten staan los in een rustig blauwgrijs kader.
+- **Betere alinea's:** ARIA's systeemprompt stuurt op korte alinea's (max. 2–3 zinnen met witregels) en een losse laatste alinea voor vragen aan jou.
+- **Drukke schermen opgeschoond:** de langste uitlegblokken op *Instellingen*, *Webshop*, *Voice Studio*, *AI Connect* en *Agent-instellingen* tonen nu één korte kernzin met `Meer uitleg ▾`.
+
 ## Drie herstellingen uit de live test met ARIA (B573) (20-12)
 
 ✅ Gebouwd, getest en samengevoegd:

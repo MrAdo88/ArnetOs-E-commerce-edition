@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useApp } from "../App";
-import type { ThemeChoice } from "../lib/types";
+import type { ChatColorsChoice, FontChoice, ReadingSpaceChoice, ThemeChoice } from "../lib/types";
 
 export function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -38,6 +38,9 @@ export function ProfileMenu() {
           <Segmented label="Modus" value={simple ? "eenvoudig" : "pro"} options={[["eenvoudig", "Eenvoudig"], ["pro", "Professioneel"]]} onChange={(v) => void setSimple(v === "eenvoudig")} />
           <Segmented<ThemeChoice> label="Thema" value={weergave.theme} options={[["donker", "Donker"], ["licht", "Licht"], ["systeem", "Systeem"]]} onChange={(theme) => setWeergave({ theme })} />
           <Segmented label="Tekstgrootte" value={weergave.text_size ?? "groot"} options={[["normaal", "Normaal"], ["groot", "Groot (aanbevolen)"], ["extra", "Extra groot"]]} onChange={(text_size) => setWeergave({ text_size })} />
+          <Segmented<FontChoice> label="Lettertype" value={weergave.font_family ?? "inter"} options={[["inter", "Inter"], ["atkinson", "Atkinson"], ["lexend", "Lexend"], ["jakarta", "Jakarta"], ["systeem", "Systeem"]]} onChange={(font_family) => setWeergave({ font_family })} />
+          <Segmented<ReadingSpaceChoice> label="Leesruimte" value={weergave.reading_space ?? "ruim"} options={[["ruim", "Ruim"], ["normaal", "Normaal"]]} onChange={(reading_space) => setWeergave({ reading_space })} />
+          <Segmented<ChatColorsChoice> label="Chat-kleuren" value={weergave.chat_colors ?? "neon"} options={[["neon", "ARNET Neon"], ["contrast", "Hoog contrast"], ["rustig", "Rustig"]]} onChange={(chat_colors) => setWeergave({ chat_colors })} />
           <Segmented label="Ruimte" value={weergave.density} options={[["ruim", "Ruim"], ["compact", "Compact"]]} onChange={(density) => setWeergave({ density })} />
           <Segmented label="Beweging" value={weergave.motion ? "aan" : "uit"} options={[["aan", "Aan"], ["uit", "Uit"]]} onChange={(v) => setWeergave({ motion: v === "aan" })} />
           <Segmented label="Avataranimaties" value={weergave.avatar_motion ? "aan" : "uit"} options={[["aan", "Aan"], ["uit", "Uit"]]} onChange={(v) => setWeergave({ avatar_motion: v === "aan" })} />

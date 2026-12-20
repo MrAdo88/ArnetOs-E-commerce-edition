@@ -17,6 +17,12 @@ pub const DENSITIES: [&str; 2] = ["ruim", "compact"];
 pub const BLOCKS: [&str; 8] = ["vandaag", "agents", "activiteit", "snelstart", "aanbevolen", "bedrijf", "systeem", "browser"];
 /// Tekstgroottes (B211).
 pub const TEXT_SIZES: [&str; 3] = ["normaal", "groot", "extra"];
+/// B574: ingebouwde lettertypes (100% lokaal/offline).
+pub const FONTS: [&str; 5] = ["inter", "atkinson", "lexend", "jakarta", "systeem"];
+/// B574: regel- en alinea-afstand in de chat en lange teksten.
+pub const READING_SPACES: [&str; 2] = ["normaal", "ruim"];
+/// B574: kleurstijl voor rollen in de chat (neongroene huisstijl blijft altijd behouden).
+pub const CHAT_COLORS: [&str; 3] = ["neon", "contrast", "rustig"];
 pub const MAX_PINNED: usize = 12;
 /// Talen van de interface (B100); "" = nog niet gekozen of "volgt de interfacetaal".
 pub const LANGUAGES: [&str; 4] = ["", "nl", "en", "ar"];
@@ -28,6 +34,12 @@ pub struct Weergave {
     pub density: String,
     /// Tekstgrootte in de hele app (B211): "normaal", "groot" (aanbevolen, standaard) of "extra".
     pub text_size: String,
+    /// B574: lettertype: "inter" (standaard), "atkinson" (extra leesbaar), "lexend", "jakarta" of "systeem".
+    pub font_family: String,
+    /// B574: leesruimte (regel- en alinea-afstand): "ruim" (standaard) of "normaal".
+    pub reading_space: String,
+    /// B574: kleurrollen in de chat (neongroen voor eigen tekst blijft): "neon" (standaard), "contrast" of "rustig".
+    pub chat_colors: String,
     pub sidebar_collapsed: bool,
     /// Rechterbalk (Actieve agents, ARNET Voice, gesprek; B82) ingeklapt.
     pub rail_collapsed: bool,
@@ -184,6 +196,9 @@ impl Default for Weergave {
             theme: "donker".into(),
             density: "ruim".into(),
             text_size: "groot".into(),
+            font_family: "inter".into(),
+            reading_space: "ruim".into(),
+            chat_colors: "neon".into(),
             sidebar_collapsed: false,
             rail_collapsed: false,
             pinned: Vec::new(),
@@ -254,6 +269,15 @@ impl Weergave {
         }
         if !TEXT_SIZES.contains(&self.text_size.as_str()) {
             return Err("Kies tekstgrootte normaal, groot of extra groot".into());
+        }
+        if !FONTS.contains(&self.font_family.as_str()) {
+            return Err("Kies lettertype inter, atkinson, lexend, jakarta of systeem".into());
+        }
+        if !READING_SPACES.contains(&self.reading_space.as_str()) {
+            return Err("Kies leesruimte normaal of ruim".into());
+        }
+        if !CHAT_COLORS.contains(&self.chat_colors.as_str()) {
+            return Err("Kies chat-kleuren neon, contrast of rustig".into());
         }
         if !DENSITIES.contains(&self.density.as_str()) {
             return Err("Kies ruim of compact".into());
@@ -574,5 +598,23 @@ mod tests {
         assert!(bad(|x| { x.voice_library.insert("voice_02".into(), LibraryVoice { model: "eleven_turbo_v2".into(), ..LibraryVoice::default() }); }));
         assert!(bad(|x| { x.voice_library.insert("voice_02".into(), LibraryVoice { elevenlabs_voice_id: "../x".into(), ..LibraryVoice::default() }); }));
         assert!(bad(|x| { x.voice_profiles.insert("aria".into(), VoiceProfile { library: "voice_9".into(), ..VoiceProfile::default() }); }));
+    }
+
+    #[test]
+    fn b574_lettertype_leesruimte_en_chat_kleuren_blijven_bewaard() {
+        let (_d, p) = temp();
+        // Oud weergave.json zonder de drie nieuwe velden: geldige standaarden.
+        let oud: Weergave = serde_json::from_str(r#"{"theme":"donker","text_size":"groot"}"#).unwrap();
+        assert!(oud.validate().is_ok());
+        assert_eq!((oud.font_family.as_str(), oud.reading_space.as_str(), oud.chat_colors.as_str()), ("inter", "ruim", "neon"));
+
+        let w = Weergave { font_family: "atkinson".into(), reading_space: "normaal".into(), chat_colors: "contrast".into(), ..Weergave::default() };
+        save(&p, &w).unwrap();
+        let terug = load(&p);
+        assert_eq!((terug.font_family.as_str(), terug.reading_space.as_str(), terug.chat_colors.as_str()), ("atkinson", "normaal", "contrast"));
+
+        assert!(Weergave { font_family: "comic-sans".into(), ..Weergave::default() }.validate().is_err());
+        assert!(Weergave { reading_space: "enorm".into(), ..Weergave::default() }.validate().is_err());
+        assert!(Weergave { chat_colors: "regenboog".into(), ..Weergave::default() }.validate().is_err());
     }
 }
