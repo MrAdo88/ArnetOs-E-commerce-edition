@@ -5213,6 +5213,9 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     if !refused.is_empty() {
         answer.push_str(&format!("\n\n({}: {}.)", lang.refused_label(), refused.join("; ")));
     }
+    // B573: eigen antwoord van ARIA vastleggen vóór ARNET er eigen waarschuwingen onder zet,
+    // zodat ARNET's eigen noten (zoals "klik op Toepassen") de beloftecontrole niet zelf activeren.
+    let antwoord_voor_noten = answer.clone();
     if gated && started.is_empty() {
         // Alleen bij naam als het antwoord zelf die specialist noemde ("Ik zet de Executive Assistant aan het werk"); bij een
         // groet waar het model toch iemand wilde inzetten blijft het de algemene zin.
@@ -5230,8 +5233,12 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     if about_money(text) && !vervolg_beurt {
         answer.push_str(&format!("\n\n{}", lang.money_note()));
     } else if stripped && claim_weggehaald(&origineel, &answer) {
-        // Bij werk aan de broncode gaat het niet om versturen of betalen, maar om "nog niets aangepast".
-        let note = if vervolg_beurt || code_edit.is_some() { lang.code_claim_note() } else { lang.claim_note() };
+        // B573: alleen bij echt broncode- of werkmapwerk de broncode-noot gebruiken, niet bij webonderzoek.
+        let is_code_werk = code_edit.is_some()
+            || map_edit.is_some()
+            || over_broncode(&context)
+            || matches!(vervolg_uitkomst, Some((_, _, MAX_VERVOLG_CODE)));
+        let note = if is_code_werk { lang.code_claim_note() } else { lang.claim_note() };
         answer.push_str(&format!("\n\n{note}"));
     }
     if let Some(noot) = &bewijs_noot {
@@ -5312,7 +5319,7 @@ dat deel van het gesprek niet meer ziet en vraag het na; zeg niet dat het niet g
     // zonder knop). Alleen Nederlands: de herkenning kent alleen Nederlandse zinnen.
     let heeft_voorstel = handelt || !started.is_empty() || !already.is_empty() || !scheduled.is_empty() || !voorgesteld.is_empty();
     if speaker == ARIA && lang == Lang::Nl {
-        if let Some(correctie) = crate::belofte_controle::corrigeer(&answer, heeft_voorstel) {
+        if let Some(correctie) = crate::belofte_controle::corrigeer(&antwoord_voor_noten, heeft_voorstel) {
             answer.push_str(&format!("\n\n({correctie})"));
         }
     }
@@ -7616,6 +7623,40 @@ mod tests {
         let v = ask(&conn, &p, &s, &Endpoints::default(), None, "En nu?").unwrap();
         let a = &v.messages.last().unwrap().content;
         assert!(!a.contains(crate::belofte_controle::CORRECTIE), "{a}");
+    }
+
+    /// B573: webonderzoek krijgt geen broncode-waarschuwing ("klik op Toepassen") en ARNET's eigen noten
+    /// triggeren de beloftecontrole nooit zelf.
+    #[test]
+    fn b573_webonderzoek_krijgt_geen_broncode_noot_en_geen_valse_beloftecontrole() {
+        let (_d, p, conn) = setup();
+        let (s, _) = ai(vec![
+            json!({"antwoord": "Ik zoek het op.", "taken": []}).to_string(),
+            json!({"antwoord": "Het hoge btw-tarief is 21% volgens belastingdienst.nl en government.nl. Ik heb het btw-tarief aangepast naar 21%.", "taken": []}).to_string(),
+            json!({"antwoord": "Ik heb de broncode aangepast.", "taken": []}).to_string(),
+        ]);
+        // 1. Webonderzoek (vervolgbeurt, geen broncode): geen code_claim_note en geen beloftecontrole-trigger.
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Wat is het huidige btw-tarief in Nederland?").unwrap();
+        let id = v.conversation.id;
+        record_action(
+            &conn,
+            &p,
+            ARIA,
+            Some(id),
+            None,
+            "Opgezocht op internet: \"btw tarief\" (Brave Search, 2 van 2 pagina's gelezen op de achtergrond).\nBron [1]\nGelezen: belastingdienst.nl (https://belastingdienst.nl)\nHet algemene tarief is 21%.\nBron [2]\nGelezen: government.nl (https://government.nl)\nStandard VAT rate is 21%.",
+        )
+        .unwrap();
+        let v2 = ask(&conn, &p, &s, &Endpoints::default(), Some(id), VERVOLG).unwrap();
+        let a = &v2.messages.last().unwrap().content;
+        assert!(!a.contains(Lang::Nl.code_claim_note()), "geen broncode-noot op webonderzoek: {a}");
+        assert!(!a.contains(crate::belofte_controle::CORRECTIE), "ARNET's eigen noot mag beloftecontrole niet triggeren: {a}");
+
+        // 2. Echt broncodewerk waar code_claim_note wel komt: die noot zelf triggert beloftecontrole ook niet.
+        let v3 = ask(&conn, &p, &s, &Endpoints::default(), None, "Pas een fout aan in de broncode (crates/arnet-core/src/assistent.rs)").unwrap();
+        let a3 = &v3.messages.last().unwrap().content;
+        assert!(a3.contains(Lang::Nl.code_claim_note()), "wel broncode-noot bij broncodewerk: {a3}");
+        assert!(!a3.contains(crate::belofte_controle::CORRECTIE), "code_claim_note mag beloftecontrole niet zelf activeren: {a3}");
     }
 
     /// Meting fase 6 (B93, 7B): geen teambelofte zonder gestart werk, en een antwoord dat na

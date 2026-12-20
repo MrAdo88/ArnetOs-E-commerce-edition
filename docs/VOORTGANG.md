@@ -18,6 +18,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Drie herstellingen uit de live test met ARIA (B573) (20-12)
+
+✅ Gebouwd, getest en samengevoegd:
+- **Terminal-tijdslimiet stopt op Windows de hele procesboom:** `aria_terminal::draai` gebruikt nu het Windows-taakobject (`engineering::begrenzing::Taak`), zodat bij een timeout ook onderliggende `cargo`/`rustc`-processen direct stoppen.
+- **Geen onterechte broncode-waarschuwing op webonderzoek:** `code_claim_note` komt alleen bij echt code- of werkmapwerk, en `belofte_controle` toetst alleen ARIA's eigen antwoord (vóór ARNET's eigen noten).
+- **SumatraPDF en vergelijkbare Windows-programma's sluiten weer netjes:** `desktop_apps::close_with` probeert op Windows naast `taskkill /IM` nu ook een nette `CloseMainWindow()` op numerieke proces-id's (nooit geforceerd).
+
 ## Nachtelijke ARIA live test: vier herstellingen (waarvan één door ARIA zelf gecodeerd) (B572) (19-12)
 
 ✅ Gebouwd, getest en samengevoegd. Direct uit de live tests met ARIA op downloaden/installeren, tool-koppeling en zelf-codering:

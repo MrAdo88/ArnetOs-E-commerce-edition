@@ -642,6 +642,16 @@ fn veilige_windows_exe(exe: &str) -> bool {
     exe.chars().all(|c| c.is_alphanumeric() || " ._-+".contains(c))
 }
 
+/// B573: nette sluitopdracht voor Windows via het hoofdvenster (`CloseMainWindow`, nooit geforceerd).
+/// Alleen numerieke proces-id's (geen vrije tekst).
+fn windows_close_main_window_cmd(pids: &[u32]) -> Option<String> {
+    if pids.is_empty() {
+        return None;
+    }
+    let lijst = pids.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
+    Some(format!("Get-Process -Id {lijst} -ErrorAction SilentlyContinue | ForEach-Object {{ [void]$_.CloseMainWindow() }}"))
+}
+
 /// Een programma netjes laten afsluiten (fase A, v4) en controleren dat het echt weg is. Alleen
 /// programma's die de gebruiker voor ARIA heeft toegestaan; de app vraagt vooraf om bevestiging
 /// (niet-opgeslagen werk). Nooit geforceerd: Windows krijgt een gewone sluitopdracht (`taskkill`
@@ -677,10 +687,25 @@ pub fn close_with(app: &InstalledApp, allowed: &[String], timeout: Duration, dir
         }
     }
     let start = Instant::now();
+    let mut win_venster_geprobeerd = false;
     while start.elapsed() < timeout {
         std::thread::sleep(Duration::from_millis(300));
         if !matches(&hints, &running_processes()) {
             return Ok(CloseResult { status: "gesloten".into(), name: app.name.clone(), message: format!("{} is gesloten (gecontroleerd: het programma draait niet meer).", app.name) });
+        }
+        // B573: sommige Windows-programma's (zoals SumatraPDF) reageren niet op `taskkill /IM` zonder /F,
+        // maar sluiten wel direct en netjes op `CloseMainWindow()` (nog steeds zonder forceren).
+        if cfg!(windows) && app.id.starts_with("win:") && !win_venster_geprobeerd && start.elapsed() >= Duration::from_millis(600) {
+            win_venster_geprobeerd = true;
+            let pids = matching_pids(&hints);
+            if let Some(cmd) = windows_close_main_window_cmd(&pids) {
+                let _ = crate::proces::stil("powershell")
+                    .args(["-NoProfile", "-NonInteractive", "-Command", &cmd])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+            }
         }
     }
     Ok(CloseResult { status: "draait_nog".into(), name: app.name.clone(), message: format!("{} draait nog. Misschien vraagt het of je wilt opslaan: kijk even in het programma.", app.name) })
@@ -902,6 +927,14 @@ mod tests {
         for bad in ["a\"b.exe", "..\\x.exe", "a/b.exe", "*.exe", "a?.exe", "a;b.exe", "a&b.exe", "a|b.exe", "%x%.exe", "a>b.exe", "$(id).exe", "`id`.exe", "a^b.exe"] {
             assert!(!veilige_windows_exe(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn b573_windows_close_main_window_cmd_alleen_getallen() {
+        assert_eq!(windows_close_main_window_cmd(&[]), None);
+        let cmd = windows_close_main_window_cmd(&[42, 1337]).unwrap();
+        assert!(cmd.contains("Get-Process -Id 42,1337") && cmd.contains("CloseMainWindow()"), "{cmd}");
+        assert!(!cmd.contains("/F") && !cmd.contains("Stop-Process"), "nooit forceren: {cmd}");
     }
 
     #[test]

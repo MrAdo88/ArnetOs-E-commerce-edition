@@ -267,6 +267,10 @@ pub fn draai(opdracht: &str, map: &Path, limiet: Duration) -> Result<Uitkomst, S
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("Terminal kon niet starten: {e}"))?;
+    // B573: op Windows het proces in een taakobject (job object) zetten zodat bij tijdslimiet
+    // of na afloop de hele procesboom (ook cargo/rustc onder PowerShell) netjes stopt.
+    #[cfg(windows)]
+    let mut taak = crate::engineering::begrenzing::Taak::om(&kind).ok();
     let lees = |mut r: Box<dyn Read + Send>| {
         std::thread::spawn(move || {
             let mut buf = Vec::new();
@@ -284,12 +288,16 @@ pub fn draai(opdracht: &str, map: &Path, limiet: Duration) -> Result<Uitkomst, S
         }
         if start.elapsed() > limiet {
             te_lang = true;
+            #[cfg(windows)]
+            drop(taak.take());
             let _ = kind.kill();
             let _ = kind.wait();
             break None;
         }
         std::thread::sleep(Duration::from_millis(50));
     };
+    #[cfg(windows)]
+    drop(taak);
     let mut alles = out.join().unwrap_or_default();
     let fout = err.join().unwrap_or_default();
     if !fout.trim().is_empty() {
@@ -460,5 +468,21 @@ mod tests {
         assert!(!heeft_cargo_zonder_toolchain("cargo +stable-x86_64-pc-windows-gnu test"));
         assert!(!heeft_cargo_zonder_toolchain("$env:RUSTUP_TOOLCHAIN='stable'; cargo test"));
         assert!(!heeft_cargo_zonder_toolchain("echo cargo_test"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn b573_timeout_stopt_ook_onderliggende_processen() {
+        let d = tempfile::tempdir().unwrap();
+        let start = Instant::now();
+        // Start een kindproces dat 30 s wacht: zonder taakobject zou out.join() 30 s blijven hangen.
+        let u = draai(
+            "Start-Process -NoNewWindow powershell.exe -ArgumentList '-NoProfile','-Command','Start-Sleep -Seconds 30' -Wait",
+            d.path(),
+            Duration::from_secs(1),
+        )
+        .unwrap();
+        assert!(u.te_lang, "{u:?}");
+        assert!(start.elapsed() < Duration::from_secs(10), "onderliggend proces bleef hangen: {:?}", start.elapsed());
     }
 }
