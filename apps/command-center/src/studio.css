@@ -22,6 +22,27 @@ html[data-studio] body {
   font-family: var(--font-ui);
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
+/* B574: lettertypekeuze uit Weergave werkt ook in de Studio-werkplek. */
+html[data-studio][data-font="atkinson"],
+html[data-studio][data-font="atkinson"] body {
+  --font-ui: "Atkinson Hyperlegible", "Segoe UI", system-ui, sans-serif;
+  font-feature-settings: normal;
+}
+html[data-studio][data-font="lexend"],
+html[data-studio][data-font="lexend"] body {
+  --font-ui: "Lexend Variable", "Segoe UI", system-ui, sans-serif;
+  font-feature-settings: normal;
+}
+html[data-studio][data-font="jakarta"],
+html[data-studio][data-font="jakarta"] body {
+  --font-ui: "Plus Jakarta Sans Variable", "Segoe UI", system-ui, sans-serif;
+  font-feature-settings: normal;
+}
+html[data-studio][data-font="systeem"],
+html[data-studio][data-font="systeem"] body {
+  --font-ui: "Segoe UI", "SF Pro Text", "Noto Sans", system-ui, sans-serif;
+  font-feature-settings: normal;
+}
 html[data-studio] .mono,
 html[data-studio] code,
 html[data-studio] pre,
