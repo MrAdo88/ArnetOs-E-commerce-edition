@@ -5032,3 +5032,82 @@ html[data-kleur="licht"][data-chat-kleur="rustig"] .rt-question {
 .more-info-body p + p {
   margin-top: 8px;
 }
+
+/* B575: Uitklapbare lange teksten (>500 tekens) op Meldingen e.d., met schone RichText-opmaak. */
+.rich-block p {
+  margin: 0;
+  line-height: 1.62;
+}
+.rich-block p + p,
+.rich-block p + ul,
+.rich-block ul + p {
+  margin-top: 10px;
+}
+.fold-text {
+  display: block;
+}
+.fold-text-sum {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.fold-text-sum::-webkit-details-marker {
+  display: none;
+}
+.fold-text-preview {
+  display: block;
+  line-height: 1.58;
+  color: var(--text);
+}
+.fold-text-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--link);
+}
+.fold-text-more::after {
+  content: "▾";
+  font-size: 0.82rem;
+}
+.fold-text-less {
+  display: none;
+}
+.fold-text-less::after {
+  content: "▴";
+  font-size: 0.82rem;
+}
+.fold-text[open] > .fold-text-sum .fold-text-preview,
+.fold-text[open] > .fold-text-sum .fold-text-more {
+  display: none;
+}
+.fold-text[open] > .fold-text-sum .fold-text-less {
+  display: inline-flex;
+}
+.fold-text-body {
+  margin-top: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  line-height: 1.66;
+}
+.fold-text-body p {
+  margin: 0;
+  max-width: 72ch;
+}
+.fold-text-body p + p,
+.fold-text-body p + ul,
+.fold-text-body ul + p {
+  margin-top: 10px;
+}
+.fold-text-body ul,
+.fold-text-body ol {
+  margin: 6px 0 0;
+  padding-left: 20px;
+}
