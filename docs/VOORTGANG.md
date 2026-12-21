@@ -18,6 +18,12 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Meldingen-scherm overzichtelijker: lange teksten (> 500 tekens) uitklapbaar (B575) (21-12)
+
+✅ Gebouwd en getest:
+- Elke tekst langer dan 500 tekens op **Vandaag → Meldingen** (zowel de bovenste briefingkaart als lange tabelrijen) wordt nu automatisch ingekort tot een nette voorvertoning met uitklapbaar venster (*Volledige tekst openen ▾* / *Inklappen ▴*).
+- Briefings en meldingen worden opgemaakt via `RichText`, zodat losse `**`-sterretjes verdwijnen en koppen/alinea's schoon leesbaar zijn.
+
 ## Leesbaarheid, lettertypes, chat-kleurrollen en compacte schermen (B574) (20-12)
 
 ✅ Gebouwd en getest (Pakket 1 + 2, met behoud van de neongroene ARNET-huisstijl):

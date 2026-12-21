@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import { useApp } from "../App";
+import { CollapsibleText } from "../components/MoreInfo";
 import { formatDateTime } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import type { NotificationStatus } from "../lib/types";
@@ -150,7 +151,7 @@ export function Notifications() {
           </p>
         )}
         {briefing.data ? (
-          <div className="pre-line">{briefing.data.text}</div>
+          <CollapsibleText text={briefing.data.text} maxChars={500} />
         ) : null}
       </div>
 
@@ -221,8 +222,8 @@ export function Notifications() {
                   <tr key={n.id}>
                     <td className="nowrap">{formatDateTime(n.sent_at ?? n.created_at)}</td>
                     <td className="muted">{KIND[n.kind] ?? n.kind}</td>
-                    <td className="pre-line">
-                      {n.text}
+                    <td>
+                      <CollapsibleText text={n.text} maxChars={500} />
                       {n.error && <span className="error-text block">{n.error}</span>}
                     </td>
                     <td className="nowrap">
