@@ -44,13 +44,38 @@ function splitTableRow(line: string): string[] {
     .map((c) => c.trim());
 }
 
+const SYSNOTE_RE = /^(?:Let op:|Note:\s*ARNET|\(Let op:|\(Nieuwe aanpak geleerd:|\(ARIA heeft de |\(Er loopt nu geen nieuwe|\(Het voorgestelde codevoorstel|\(De instelling bestaat wel|\(No new search or read)/i;
+
+/** B574: herkent ARNET's eigen systeemnoten los van ARIA's eigen uitleg. */
+export function isSystemNoteParagraph(text: string): boolean {
+  return SYSNOTE_RE.test(text.trim());
+}
+
+/** B574: herkent een afsluitende vraag van ARIA aan de gebruiker (kort en eindigend op '?'). */
+export function isAriaQuestionParagraph(text: string): boolean {
+  const t = text.trim();
+  return t.length >= 8 && t.length <= 320 && t.endsWith("?") && !SYSNOTE_RE.test(t);
+}
+
 /**
  * Veilige, overzichtelijke opmaak voor ARIA-antwoorden en rapporten:
  * koppen (#/##/###), alinea's, opsommingen (ook direct onder een kop), tabellen, codeblokken en scheidingslijnen.
+ * Met `highlightRoles` (B574) krijgen vragen van ARIA en ARNET-systeemnoten een eigen rustige kleurrol.
  */
-export function RichText({ text }: { text: string }) {
+export function RichText({
+  text,
+  highlightRoles = false,
+  assistantName = "ARIA",
+}: {
+  text: string;
+  highlightRoles?: boolean;
+  assistantName?: string;
+}) {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
-  const nodes: ReactNode[] = [];
+  type Block =
+    | { kind: "node"; node: ReactNode }
+    | { kind: "para"; start: number; lines: string[]; plain: string; sysnote: boolean };
+  const blocks: Block[] = [];
   let i = 0;
 
   while (i < lines.length) {
@@ -76,8 +101,10 @@ export function RichText({ text }: { text: string }) {
       // B413: als codekaart (taal, Kopiëren, kleuren), zoals in andere AI-chats.
       // B415/B416: een prompt, e-mail of tekst om te versturen als eigen venster (Kopiëren, Bewerken; prompt ook Uitvoeren).
       const kind = textKind(lang);
-      if (kind) nodes.push(<TextCard key={`text-${start}`} text={codeLines.join("\n")} kind={kind} />);
-      else nodes.push(<CodeBlock key={`code-${start}`} code={codeLines.join("\n")} lang={lang} />);
+      blocks.push({
+        kind: "node",
+        node: kind ? <TextCard key={`text-${start}`} text={codeLines.join("\n")} kind={kind} /> : <CodeBlock key={`code-${start}`} code={codeLines.join("\n")} lang={lang} />,
+      });
       continue;
     }
 
@@ -89,13 +116,13 @@ export function RichText({ text }: { text: string }) {
         images.push(...imagesIn(lines[i]));
         i++;
       }
-      nodes.push(<ChatPhotos key={`img-${start}`} images={images} />);
+      blocks.push({ kind: "node", node: <ChatPhotos key={`img-${start}`} images={images} /> });
       continue;
     }
 
     // Scheidingslijn
     if (HR_RE.test(trimmed)) {
-      nodes.push(<hr key={`hr-${i}`} className="rt-hr" />);
+      blocks.push({ kind: "node", node: <hr key={`hr-${i}`} className="rt-hr" /> });
       i++;
       continue;
     }
@@ -104,11 +131,14 @@ export function RichText({ text }: { text: string }) {
     const hm = HEADING_RE.exec(trimmed);
     if (hm) {
       const level = hm[1].length;
-      nodes.push(
-        <div key={`h-${i}`} className={`rt-h rt-h${level}`} role="heading" aria-level={Math.min(6, level + 2)}>
-          {renderInline(hm[2].trim())}
-        </div>,
-      );
+      blocks.push({
+        kind: "node",
+        node: (
+          <div key={`h-${i}`} className={`rt-h rt-h${level}`} role="heading" aria-level={Math.min(6, level + 2)}>
+            {renderInline(hm[2].trim())}
+          </div>
+        ),
+      });
       i++;
       continue;
     }
@@ -123,28 +153,31 @@ export function RichText({ text }: { text: string }) {
         rows.push(splitTableRow(lines[i]));
         i++;
       }
-      nodes.push(
-        <div key={`tbl-${start}`} className="rt-table-wrap">
-          <table className="rt-table">
-            <thead>
-              <tr>
-                {headers.map((h, ci) => (
-                  <th key={ci}>{renderInline(h)}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r, ri) => (
-                <tr key={ri}>
-                  {headers.map((_, ci) => (
-                    <td key={ci}>{renderInline(r[ci] ?? "")}</td>
+      blocks.push({
+        kind: "node",
+        node: (
+          <div key={`tbl-${start}`} className="rt-table-wrap">
+            <table className="rt-table">
+              <thead>
+                <tr>
+                  {headers.map((h, ci) => (
+                    <th key={ci}>{renderInline(h)}</th>
                   ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>,
-      );
+              </thead>
+              <tbody>
+                {rows.map((r, ri) => (
+                  <tr key={ri}>
+                    {headers.map((_, ci) => (
+                      <td key={ci}>{renderInline(r[ci] ?? "")}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ),
+      });
       continue;
     }
 
@@ -158,7 +191,7 @@ export function RichText({ text }: { text: string }) {
         i++;
       }
       const listItems = items.map((item, idx) => <li key={idx}>{renderInline(item)}</li>);
-      nodes.push(ordered ? <ol key={`ol-${start}`}>{listItems}</ol> : <ul key={`ul-${start}`}>{listItems}</ul>);
+      blocks.push({ kind: "node", node: ordered ? <ol key={`ol-${start}`}>{listItems}</ol> : <ul key={`ul-${start}`}>{listItems}</ul> });
       continue;
     }
 
@@ -173,19 +206,56 @@ export function RichText({ text }: { text: string }) {
       para.push(cur);
       i++;
     }
-    nodes.push(
-      <p key={`p-${start}`}>
-        {para.map((l, j) => (
-          <Fragment key={j}>
-            {j > 0 && <br />}
-            {renderInline(l)}
-          </Fragment>
-        ))}
-      </p>,
-    );
+    const plain = para.join(" ").trim();
+    blocks.push({ kind: "para", start, lines: para, plain, sysnote: highlightRoles && isSystemNoteParagraph(plain) });
   }
 
-  return <>{nodes}</>;
+  // Laatste niet-systeemnoot-blok bepalen: als dat een korte vraag aan de gebruiker is, lichten we hem uit (B574).
+  let questionIdx = -1;
+  if (highlightRoles) {
+    for (let idx = blocks.length - 1; idx >= 0; idx--) {
+      const b = blocks[idx];
+      if (b.kind === "para" && b.sysnote) continue;
+      if (b.kind === "para" && isAriaQuestionParagraph(b.plain)) {
+        questionIdx = idx;
+      }
+      break;
+    }
+  }
+
+  return (
+    <>
+      {blocks.map((b, idx) => {
+        if (b.kind === "node") return b.node;
+        const content = (
+          <p key={`p-${b.start}`}>
+            {b.lines.map((l, j) => (
+              <Fragment key={j}>
+                {j > 0 && <br />}
+                {renderInline(l)}
+              </Fragment>
+            ))}
+          </p>
+        );
+        if (b.sysnote) {
+          return (
+            <div key={`sn-${b.start}`} className="rt-sysnote" role="note">
+              {content}
+            </div>
+          );
+        }
+        if (idx === questionIdx) {
+          return (
+            <div key={`q-${b.start}`} className="rt-question" role="note" aria-label={`Vraag van ${assistantName}`}>
+              <span className="rt-question-label">Vraag van {assistantName}</span>
+              {content}
+            </div>
+          );
+        }
+        return content;
+      })}
+    </>
+  );
 }
 
 /** Haalt een schone titel uit een rapport/document (eerste Markdown-kop of eerste korte regel). */

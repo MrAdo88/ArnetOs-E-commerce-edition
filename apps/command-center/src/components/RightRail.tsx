@@ -5,7 +5,10 @@ import { errorText } from "../lib/api";
 import { usePolled } from "../lib/hooks";
 import { aiProvider } from "../lib/rules";
 import { formatCents, formatDateTime } from "../lib/format";
-import type { Agent, Approval, WorkItem } from "../lib/types";
+import type { Agent, Approval, RejectReason, WorkItem } from "../lib/types";
+import { useT } from "../i18n";
+import { MemoryProposalNotice, RejectReasonPicker } from "./RejectReasonPicker";
+import { isComputerRequest } from "../lib/computerVraag";
 import { AgentAvatar, agentState, currentWork, workProgress, type AgentState } from "./AgentAvatar";
 import { Chat } from "./Chat";
 import { VoicePanel } from "./VoicePanel";
@@ -128,24 +131,7 @@ function LookPopover({ onClose }: { onClose: () => void }) {
   );
 }
 
-/**
- * Aanvragen voor computertoegang in het gesprek (B264): vraagt een agent toegang tot een map, of wil hij
- * een bestand wijzigen of een programma draaien, dan staat de vraag hier, met wat het betekent, en beslist
- * de gebruiker met één tik. Niets gebeurt vóór die tik; afwijzen laat alles zoals het was.
- */
-export function isComputerRequest(a: Approval): boolean {
-  if (a.status !== "wacht") return false;
-  // B272: ook meekijken naar een venster en bedienen met muis en toetsenbord horen in het gesprek.
-  // B305: ook een programma openen en een website openen in de browser.
-  return (
-    a.title.startsWith("Toegang tot map ") ||
-    a.title.startsWith("Meekijken naar het venster van ") ||
-    a.title.includes(" bedienen met muis en toetsenbord (") ||
-    a.title.startsWith("Programma openen: ") ||
-    a.title.startsWith("Website openen in ") ||
-    / computer\.[a-z]+ /.test(a.detail)
-  );
-}
+export { isComputerRequest };
 
 function AccessRequests({ approvals, onDecided }: { approvals: Approval[]; onDecided: () => void }) {
   const { backend, navigate } = useApp();
@@ -229,6 +215,11 @@ function WaitingForYou({ approvals, onDecided }: { approvals: Approval[]; onDeci
   const todo = usePolled(useCallback(() => backend.workNeedsUser(), [backend]), 5000);
   const [busy, setBusy] = useState<number | null>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const { t } = useT();
+  // ARIA leert van afwijzen (B444, fase C): voor welke goedkeuring de keuze van een reden open staat, en of de
+  // afwijzing een geheugenvoorstel opleverde (melding met knop naar Geheugen).
+  const [rejecting, setRejecting] = useState<number | null>(null);
+  const [proposal, setProposal] = useState(false);
   const [hidden, setHidden] = useState<string[]>(hiddenKeys);
   const hide = (keys: string[]) => {
     const next = [...new Set([...hidden, ...keys])].slice(-200);
@@ -244,15 +235,18 @@ function WaitingForYou({ approvals, onDecided }: { approvals: Approval[]; onDeci
   const asks = allAsks.filter((a) => !hidden.includes(approvalKey(a)));
   const acts = (todo.data ?? []).filter((w) => !hidden.includes(workKey(w)));
   const open = asks.length + acts.length;
-  const decide = async (a: Approval, approve: boolean) => {
+  const decide = async (a: Approval, approve: boolean, reason: RejectReason | null = null, reasonNote: string | null = null) => {
     setBusy(a.id);
     setNote(null);
     try {
-      const result = await backend.decideApproval(a.id, approve);
+      const result = approve ? await backend.decideApproval(a.id, true) : await backend.decideApproval(a.id, false, reason, reasonNote);
+      setRejecting(null);
+      if (result.memory_proposal) setProposal(true);
+      const rejected = reason ? t("reject.doneReason", { reason: t(`reject.reason.${reason}`), title: a.title }) : `Afgewezen: ${a.title}`;
       setNote(
         result.status === "geblokkeerd"
           ? { ok: false, text: `Geblokkeerd: ${result.reason}` }
-          : { ok: true, text: approve ? `Goedgekeurd: ${a.title}` : `Afgewezen: ${a.title}. Er is niets veranderd.` },
+          : { ok: true, text: approve ? `Goedgekeurd: ${a.title}` : `${rejected}. Er is niets veranderd.` },
       );
       onDecided();
       onChange();
@@ -264,9 +258,18 @@ function WaitingForYou({ approvals, onDecided }: { approvals: Approval[]; onDeci
   };
   // Niets meer open: de melding verdwijnt meteen. Alleen een fout (bijv. geblokkeerd door een harde limiet)
   // blijft staan tot de gebruiker hem sluit, zodat die niet ongezien wegvalt.
-  if (open === 0 && (!note || note.ok)) return null;
+  if (open === 0 && (!note || note.ok) && !proposal) return null;
   return (
     <section className="rail-wait" role="region" aria-label="Wacht op jou">
+      {proposal && (
+        <MemoryProposalNotice
+          onOpen={() => {
+            setProposal(false);
+            navigate("settings", "geheugen");
+          }}
+          onClose={() => setProposal(false)}
+        />
+      )}
       {open > 0 && (
         <p className="rail-wait-head" aria-live="polite">
           <Bell size={15} aria-hidden /> <b>Wacht op jou ({open})</b>
@@ -292,14 +295,18 @@ function WaitingForYou({ approvals, onDecided }: { approvals: Approval[]; onDeci
             </p>
           )}
           <p className="muted small-text pre-line">{a.detail}</p>
-          <div className="row">
-            <button className="btn primary small" disabled={busy !== null} onClick={() => void decide(a, true)} aria-label={`Goedkeuren: ${a.title}`}>
-              Goedkeuren
-            </button>
-            <button className="btn ghost small" disabled={busy !== null} onClick={() => void decide(a, false)} aria-label={`Afwijzen: ${a.title}`}>
-              Afwijzen
-            </button>
-          </div>
+          {rejecting === a.id ? (
+            <RejectReasonPicker busy={busy === a.id} onReject={(reason, reasonNote) => void decide(a, false, reason, reasonNote)} onCancel={() => setRejecting(null)} />
+          ) : (
+            <div className="row">
+              <button className="btn primary small" disabled={busy !== null} onClick={() => void decide(a, true)} aria-label={`Goedkeuren: ${a.title}`}>
+                Goedkeuren
+              </button>
+              <button className="btn ghost small" disabled={busy !== null} onClick={() => setRejecting(a.id)} aria-label={`Afwijzen: ${a.title}`}>
+                Afwijzen
+              </button>
+            </div>
+          )}
         </div>
       ))}
       {asks.length > WAIT_SHOWN && (

@@ -44,6 +44,12 @@ pub const MARKETPLACES: [(&str, &str, &str); 5] = [
     ("A13V1IB3VIYZZH", "Frankrijk", "EUR"),
     ("A1RKKUPIHCS9HS", "Spanje", "EUR"),
 ];
+/// B566: zo heet het lezen van bestellingen in foutmeldingen (eigen uitleg bij 403: andere rol nodig).
+const BESTELLINGEN: &str = "Bestellingen lezen";
+/// B566: zoveel dagen bestellingen terug (stille week kijkt 35 dagen terug: deze week + 4 weken ervoor).
+pub const BESTELLINGEN_DAGEN: i64 = 35;
+/// B566: Orders API, 100 per pagina; getOrders mag in een korte burst ±20 keer, dus hooguit zoveel pagina's per ronde.
+const ORDER_PAGES: usize = 15;
 const PAGE_SIZE: usize = 20;
 const MAX_PAGES: usize = 100;
 /// Teruglezen na een geaccepteerde wijziging: zo vaak, met deze pauze.
@@ -69,6 +75,7 @@ fn http_err(what: &str, e: ureq::Error) -> String {
             let b: Value = r.into_json().unwrap_or(Value::Null);
             format!("Inloggen: Amazon weigert de sleutels ({}); controleer Client ID, secret en vernieuwingssleutel", b["error_description"].as_str().or(b["error"].as_str()).unwrap_or("onbekend"))
         }
+        ureq::Error::Status(403, _) if what == BESTELLINGEN => format!("{what}: Amazon geeft geen toegang tot bestellingen (rol \"Inventory and Order Tracking\" van je ontwikkelaarsapp ontbreekt, of de vernieuwingssleutel is van vóór die rol: vraag dan een nieuwe aan)"),
         ureq::Error::Status(403, _) => format!("{what}: Amazon geeft geen toegang (rol \"Product Listing\" van je ontwikkelaarsapp, of de vernieuwingssleutel is ingetrokken)"),
         ureq::Error::Status(404, _) => format!("{what}: niet gevonden bij Amazon (klopt je Verkopers-ID en de SKU?)"),
         ureq::Error::Status(429, r) => format!("{what}: te veel verzoeken bij Amazon; probeer over {} seconden opnieuw", r.header("Retry-After").unwrap_or("60")),
@@ -206,6 +213,34 @@ impl Amazon {
             }
         }
         Err(format!("Meer dan {} listings; ARNET leest nog niet alle listings. De vorige momentopname blijft staan", MAX_PAGES * PAGE_SIZE))
+    }
+
+    /// B566: bestellingen sinds `after` (ISO 8601, UTC) op de eigen marktplaats, via de Orders API v0
+    /// (`GET /orders/v0/orders?MarketplaceIds=…&CreatedAfter=…`, 100 per pagina, `NextToken`). Alleen de bestelling
+    /// zelf (nummer, tijdstip, status, aantallen, totaal), geen klantgegevens. Alleen lezen.
+    pub fn orders(&self, after: &str) -> Result<Vec<Value>, String> {
+        let mut out = Vec::new();
+        let mut next: Option<String> = None;
+        for _ in 0..ORDER_PAGES {
+            let mut path = format!("/orders/v0/orders?MarketplaceIds={}&CreatedAfter={}&MaxResultsPerPage=100", self.marketplace, encode(after));
+            if let Some(t) = &next {
+                path.push_str(&format!("&NextToken={}", encode(t)));
+            }
+            let v = crate::http::agent(Duration::from_secs(30))
+                .get(&format!("{}{path}", self.api))
+                .set("x-amz-access-token", &self.token)
+                .set("Accept", "application/json")
+                .call()
+                .map_err(|e| http_err(BESTELLINGEN, e))?
+                .into_json::<Value>()
+                .map_err(|_| "Amazon gaf een onverwacht antwoord bij de bestellingen".to_string())?;
+            out.extend(v["payload"]["Orders"].as_array().into_iter().flatten().cloned());
+            match v["payload"]["NextToken"].as_str() {
+                Some(t) if !t.is_empty() => next = Some(t.to_string()),
+                _ => return Ok(out),
+            }
+        }
+        Err(format!("Meer dan {} Amazon-bestellingen in {BESTELLINGEN_DAGEN} dagen; ARNET leest er nog niet zoveel. Niets bijgewerkt", ORDER_PAGES * 100))
     }
 
     /// Huidige waarde van één attribuut (bijv. purchasable_offer), om alleen het nodige te veranderen.
@@ -654,5 +689,45 @@ mod tests {
         let patch = seen.lock().unwrap()[3].clone();
         assert!(patch.contains(r#""path":"/attributes/fulfillment_availability""#) && patch.contains(r#""quantity":8"#) && patch.contains(r#""lead_time_to_ship_max_days":2"#), "verzendtijd blijft staan: {patch}");
         assert!(propose_stock(&conn, &p, "shopify", "HOES-1", 8).unwrap_err().contains("niets dubbel"));
+    }
+
+    /// B566: bestellingen lezen over meerdere pagina's (NextToken), alleen de eigen marktplaats; omzetten naar regels
+    /// (geannuleerd = 0, geen SKU); een ontbrekende rol geeft een eerlijke uitleg.
+    #[test]
+    fn b566_bestellingen_lezen_en_omzetten() {
+        let p1 = json!({"payload": {"Orders": [
+            {"AmazonOrderId": "402-1", "PurchaseDate": "2026-12-10T09:30:00Z", "OrderStatus": "Shipped", "NumberOfItemsShipped": 2, "NumberOfItemsUnshipped": 0, "OrderTotal": {"CurrencyCode": "EUR", "Amount": "39.90"}},
+            {"AmazonOrderId": "402-2", "PurchaseDate": "2026-12-11T10:00:00Z", "OrderStatus": "Canceled", "OrderTotal": {"CurrencyCode": "EUR", "Amount": "12.50"}}
+        ], "NextToken": "volgende/+="}});
+        let p2 = json!({"payload": {"Orders": [
+            {"AmazonOrderId": "402-3", "PurchaseDate": "2026-12-12T11:00:00+01:00", "OrderStatus": "Pending"}
+        ]}});
+        let (base, seen) = server(vec![("200 OK", p1.to_string()), ("200 OK", p2.to_string())]);
+        let orders = amz(&base).orders("2026-11-13T00:00:00Z").unwrap();
+        assert_eq!(orders.len(), 3);
+        let reqs = seen.lock().unwrap().clone();
+        assert!(reqs[0].starts_with(&format!("GET /orders/v0/orders?MarketplaceIds={NL}&CreatedAfter=2026-11-13T00%3A00%3A00Z&MaxResultsPerPage=100 ")), "{}", reqs[0]);
+        assert!(reqs[1].contains("&NextToken=volgende%2F%2B%3D "), "{}", reqs[1]);
+        assert!(reqs[0].to_ascii_lowercase().contains("x-amz-access-token: tok"));
+        let regels = crate::verkopen::amazon_lines(&orders);
+        assert_eq!(regels.len(), 3);
+        assert_eq!((regels[0].quantity, regels[0].line_total_cents, regels[0].currency.as_str(), regels[0].sku.as_str()), (2, Some(3990), "EUR", ""));
+        assert_eq!((regels[1].quantity, regels[1].line_total_cents), (0, Some(0)), "geannuleerd telt niet");
+        assert_eq!((regels[2].quantity, regels[2].line_total_cents, regels[2].at.as_str()), (1, None, "2026-12-12T10:00:00Z"), "wachtend: wel binnengekomen, geen bedrag verzonnen");
+        // Ontbrekende rol: eerlijke uitleg welke rol nodig is.
+        let (base, _) = server(vec![("403 Forbidden", "{}".into())]);
+        let e = amz(&base).orders("2026-11-13T00:00:00Z").unwrap_err();
+        assert!(e.contains("Inventory and Order Tracking"), "{e}");
+    }
+
+    /// B566: Amazon-regels hebben geen SKU en tellen dus nooit mee bij voorraad doortellen of verkopen per product.
+    #[test]
+    fn b566_amazon_regels_tellen_niet_voor_voorraad_of_per_product() {
+        let (_d, _p, conn) = setup();
+        let o = json!([{"AmazonOrderId": "402-9", "PurchaseDate": "2026-12-10T09:30:00Z", "OrderStatus": "Unshipped", "NumberOfItemsUnshipped": 1}]);
+        crate::verkopen::store(&conn, "amazon", &crate::verkopen::amazon_lines(o.as_array().unwrap())).unwrap();
+        assert!(crate::verkopen::sold_by_sku(&conn, "2000-01-01").unwrap().is_empty());
+        let n: i64 = conn.query_row("SELECT COUNT(*) FROM channel_sales WHERE channel = 'amazon' AND quantity = 1", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 1);
     }
 }

@@ -147,6 +147,34 @@ pub fn bol_lines(conn: &Connection, orders: &[Value]) -> Result<Vec<Line>, Strin
     Ok(out)
 }
 
+/// B566: Amazon-bestellingen (Orders API v0) → één regel per bestelling. De Orders API geeft per bestelling geen SKU's
+/// (daarvoor is per bestelling een aparte, trage aanroep nodig), dus de SKU blijft leeg: deze regels tellen mee voor
+/// "kwam er iets binnen" (stille week), niet voor verkopen per product of voorraad doortellen. Geannuleerd = aantal 0.
+pub fn amazon_lines(orders: &[Value]) -> Vec<Line> {
+    let mut out = Vec::new();
+    for o in orders {
+        let oid = o["AmazonOrderId"].as_str().unwrap_or_default().trim().to_string();
+        let at = o["PurchaseDate"].as_str().and_then(|d| chrono::DateTime::parse_from_rfc3339(d).ok()).map(|d| d.with_timezone(&chrono::Utc).to_rfc3339_opts(chrono::SecondsFormat::Secs, true));
+        let (Some(at), false) = (at, oid.is_empty()) else { continue };
+        let geannuleerd = o["OrderStatus"].as_str() == Some("Canceled");
+        let stuks = o["NumberOfItemsShipped"].as_i64().unwrap_or(0) + o["NumberOfItemsUnshipped"].as_i64().unwrap_or(0);
+        let quantity = if geannuleerd { 0 } else { stuks.max(1) };
+        let total = o["OrderTotal"]["Amount"].as_str().filter(|s| !s.trim().is_empty()).and_then(crate::shopify::parse_money);
+        let line_total_cents = total.map(|t| if geannuleerd { 0 } else { t });
+        out.push(Line {
+            line_id: oid.clone(),
+            order_id: oid,
+            at,
+            sku: String::new(),
+            ean: String::new(),
+            quantity,
+            line_total_cents,
+            currency: if line_total_cents.is_some() { o["OrderTotal"]["CurrencyCode"].as_str().unwrap_or_default().trim().to_ascii_uppercase() } else { String::new() },
+        });
+    }
+    out
+}
+
 /// Verkocht per SKU (kleine letters) en kanaal sinds `since_day` (lokale dag, JJJJ-MM-DD).
 pub fn sold_by_sku(conn: &Connection, since_day: &str) -> Result<Vec<(String, String, i64)>, String> {
     let mut stmt = conn

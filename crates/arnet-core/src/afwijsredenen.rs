@@ -184,6 +184,7 @@ pub fn leer(conn: &Connection, paths: &Paths, a: &Approval) -> Result<Option<Mem
         content,
         source: bron(&momenten),
         checked_at: None,
+        geldig_tot: None,
     };
     let markeer = |memory_id: Option<i64>| {
         conn.execute(
@@ -451,7 +452,7 @@ mod tests {
         geheugen::add(
             &conn,
             &p,
-            &NewMemory { agent_id: Some("facturatie".into()), kind: "voorkeur".into(), project: String::new(), title: "Toon".into(), content: "Houd de toon vriendelijk en minder streng".into(), source: String::new(), checked_at: None },
+            &NewMemory { agent_id: Some("facturatie".into()), kind: "voorkeur".into(), project: String::new(), title: "Toon".into(), content: "Houd de toon vriendelijk en minder streng".into(), source: String::new(), checked_at: None, geldig_tot: None },
         )
         .unwrap();
         for i in 0..3 {

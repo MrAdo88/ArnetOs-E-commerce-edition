@@ -11,6 +11,7 @@ import type { AiConnectOverview, AiModelUsage, EigenModel, ArnetLlmCatalogEntry,
 import { McpCard } from "./SettingsPage";
 import { BrandIcon } from "../components/BrandIcon";
 import { ResourceMonitor } from "../components/ResourceMonitor";
+import { MoreInfo } from "../components/MoreInfo";
 
 // AI Connect (B72, docs/AI-CONNECT.md): kies je AI, zie wat het kost, beheer gratis lokale modellen
 // (Ollama) en laat de Claude-app met ARNET werken (MCP). Niets schakelt vanzelf over naar betaald.
@@ -1171,8 +1172,10 @@ export function FinopsAccountCostAudit() {
   return (
     <section className="card stack" role="region" aria-label="Dagelijkse organisatiekosten van AI-providers">
       <h2 className="section-title">C4 — Organisatiekosten en afwijkingen</h2>
-      <p className="muted">Lees op jouw verzoek de officiële, dagelijkse <strong>USD-organisatiekosten</strong> van OpenAI of Claude. Dit is alleen een vergelijking op organisatieniveau: andere apps, projecten of gebruikers kunnen in dezelfde rekening zitten. Er worden geen EUR-budgetten, reserveringen of per-verzoekkosten gewijzigd.</p>
-      <p className="card-note">Vereist een aparte organisatie-admin-sleutel in <strong>Sleutels</strong>: OpenAI organisatiekosten of Claude organisatiekosten. Een gewone AI-modelsleutel is hiervoor niet altijd bevoegd. De sleutel blijft in de native keyring.</p>
+      <MoreInfo summary="Vergelijk de officiële dagelijkse USD-organisatiekosten van OpenAI of Claude (alleen lezen).">
+        <p className="muted">Lees op jouw verzoek de officiële, dagelijkse <strong>USD-organisatiekosten</strong> van OpenAI of Claude. Dit is alleen een vergelijking op organisatieniveau: andere apps, projecten of gebruikers kunnen in dezelfde rekening zitten. Er worden geen EUR-budgetten, reserveringen of per-verzoekkosten gewijzigd.</p>
+        <p className="card-note">Vereist een aparte organisatie-admin-sleutel in <strong>Sleutels</strong>: OpenAI organisatiekosten of Claude organisatiekosten. Een gewone AI-modelsleutel is hiervoor niet altijd bevoegd. De sleutel blijft in de native keyring.</p>
+      </MoreInfo>
       <div className="row">
         <label className="field"><span>Provider</span>
           <select value={provider} onChange={(e) => setProvider(e.target.value as "openai" | "anthropic")} aria-label="Kostenprovider">
@@ -1204,7 +1207,9 @@ export function FinopsAccountCostAudit() {
           ))}</tbody>
         </table>
       )}
-      <p className="card-note">Ook een volledig opgehaald rapport is géén definitieve factuur: bedragen kunnen nog worden bijgesteld, bevatten mogelijk niet alle belasting, credits, prepaid of contractkosten. Anthropic meldt een verversingstijd; OpenAI geeft voor dit rapport geen vergelijkbare versheidstijd. Er wordt geen automatische USD→EUR-conversie of afboeking uitgevoerd.</p>
+      <MoreInfo summary="Let op: dit overzicht is een indicatie en geen definitieve factuur.">
+        <p className="card-note">Ook een volledig opgehaald rapport is géén definitieve factuur: bedragen kunnen nog worden bijgesteld, bevatten mogelijk niet alle belasting, credits, prepaid of contractkosten. Anthropic meldt een verversingstijd; OpenAI geeft voor dit rapport geen vergelijkbare versheidstijd. Er wordt geen automatische USD→EUR-conversie of afboeking uitgevoerd.</p>
+      </MoreInfo>
       {notice && <p role="status" className={notice.ok ? "ok-text" : "error-text"}>{notice.text}</p>}
     </section>
   );

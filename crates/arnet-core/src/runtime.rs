@@ -287,6 +287,9 @@ impl From<String> for Step {
     }
 }
 
+/// B517: zo vaak (minuten) leest ARNET de winkelrechten opnieuw zolang er een actie op een recht wacht.
+const RECHTEN_OPNIEUW_MINUTEN: i64 = 2;
+
 fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) -> Result<(), Step> {
     guard(paths)?;
     let settings = load_settings(paths)?;
@@ -333,6 +336,16 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     growth_content::step(conn)?;
     ad_actions::step(conn)?;
     crate::apps::step(conn, paths)?;
+    // B517: acties die op een winkelrecht wachten. Hooguit elke paar minuten de rechten opnieuw lezen (alleen lezen);
+    // is het recht er nu, dan gaan ze vanzelf door.
+    if !crate::apps::waiting_for_rights(conn)?.is_empty() {
+        guard(paths)?;
+        let last = crate::winkelrechten::laatst_gecontroleerd(conn)?.unwrap_or_default();
+        if last < crate::store::minutes_ago(RECHTEN_OPNIEUW_MINUTEN) {
+            let _ = crate::winkelrechten::check(conn, &settings);
+        }
+        report.executed += crate::apps::resume_waiting(conn, paths, &|app| crate::apps_gebruik::performer(&settings, &opts.endpoints, app))?;
+    }
     // TikTok verwerkt video's na het uploaden; elke paar minuten navragen of ze geplaatst zijn.
     if growth_channels::poll_due(conn)? {
         guard(paths)?;
@@ -356,6 +369,16 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     // 1a2b. Assistent (B80): klaar werk van het team als één antwoord in het gesprek zetten.
     guard(paths)?;
     crate::assistent::follow_up(conn, paths, &settings, &opts.endpoints)?;
+
+    // 1a2c. ARIA kijkt concepten na (ronde 3, optie B): aangemelde tekstconcepten bij Goedkeuringen krijgen één
+    // AI-nakijkronde. Niet blokkerend voor de gebruiker (de kaart toont intussen "ARIA kijkt dit na…"); wacht net als
+    // ander AI-werk in de geheugennoodstand. Een fout hier mag de rest van de ronde niet tegenhouden.
+    guard(paths)?;
+    if !ai_wacht {
+        if let Err(e) = crate::nakijken::ronde(conn, paths, &settings, &opts.endpoints) {
+            append_log(paths, "ARIA", "Concepten nakijken mislukt", &e)?;
+        }
+    }
 
     // 1a3. Verbeterlus (B63): alleen voor agents waarvoor de gebruiker het beleid aanzette.
     guard(paths)?;
@@ -684,6 +707,33 @@ mod tests {
         save_settings(&p, &Settings { ollama_url: "http://127.0.0.1:9".into(), quiet_from: 0, quiet_until: 0, welcome_done: true, ..Settings::default() }).unwrap();
         let opts = Options { demo_interval_secs: 0, max_pending: 5, desktop_program: notify::test_desktop_program(true), ..Options::default() };
         (d, p, open_in_memory().unwrap(), opts)
+    }
+
+    /// ARIA kijkt concepten na: de runtime doet de nakijkronde (niet de plek die het concept klaarzette). Eerst staat de
+    /// goedkeuring er met "bezig", na een ronde met de uitkomst; met de noodstop gebeurt er niets.
+    #[test]
+    fn nakijkronde_loopt_in_de_runtime() {
+        let (_d, p, conn, opts) = setup();
+        save_settings(&p, &Settings { demo_mode: false, ..load_settings(&p).unwrap() }).unwrap();
+        tick(&conn, &p, &opts).unwrap(); // eenmalig werk van de dag (briefing e.d.) zonder bereikbare AI
+        let antwoord = serde_json::json!({"ok": true, "punten": [], "verbeterd": ""}).to_string();
+        let (url, h) = crate::ai::tests::serve(vec![(
+            "200 OK",
+            serde_json::json!({"choices": [{"message": {"content": antwoord}}], "usage": {"prompt_tokens": 10, "completion_tokens": 5}}).to_string(),
+        )]);
+        let s = Settings { aria_nakijken: true, ai_provider: "compatibel".into(), ai_model: "test".into(), ai_compat_url: url, ..load_settings(&p).unwrap() };
+        save_settings(&p, &s).unwrap();
+        let payload = serde_json::json!({"to": "klant@voorbeeld.nl", "subject": "Hoi", "body": "Beste klant, je pakket is onderweg."});
+        let act = crate::apps::propose(&conn, &p, "assistent", "google", "mail_versturen", "Mail versturen aan klant@voorbeeld.nl", "x", &payload, None).unwrap();
+        assert_eq!(approvals::get(&conn, act.approval_id).unwrap().nakijk.unwrap().status, crate::nakijken::BEZIG);
+        crate::store::set_emergency_stop(&p, true, "test").unwrap();
+        assert!(tick(&conn, &p, &opts).unwrap().paused);
+        assert_eq!(approvals::get(&conn, act.approval_id).unwrap().nakijk.unwrap().status, crate::nakijken::BEZIG, "noodstop: geen ronde");
+        crate::store::set_emergency_stop(&p, false, "").unwrap();
+        tick(&conn, &p, &opts).unwrap();
+        assert_eq!(h.join().unwrap().len(), 1);
+        let a = approvals::get(&conn, act.approval_id).unwrap();
+        assert_eq!((a.nakijk.unwrap().status.as_str(), a.status.as_str()), (crate::nakijken::OK, approvals::WACHT));
     }
 
     /// Neural FastPath fase 1: in de geheugennoodstand blijft werk onaangeroerd in de wachtrij; daarna gaat het verder.

@@ -50,11 +50,16 @@ pub struct Approval {
     /// Alleen in de uitkomst van een afwijzing: het nummer van het geheugenvoorstel dat deze afwijzing deed ontstaan
     /// (patroon in afwijsredenen). Wordt niet opgeslagen; in een lijst altijd leeg.
     pub memory_proposal: Option<i64>,
+    /// ARIA kijkt concepten na (`nakijken`): de uitkomst van de nakijkronde bij een tekstconcept. Leeg = niet aangemeld
+    /// (instelling uit, geen tekstconcept, of een uitgave).
+    pub nakijk: Option<crate::nakijken::Nakijk>,
     /// Hoort bij een voorbeeldtaak uit de demo-modus: er gebeurt niets echt en het telt niet mee
     /// voor de echte uitgaven en limieten.
     pub demo: bool,
     /// Goedkeuren geldt voor de hele opdracht (werk op de computer), tenzij de gebruiker "alleen deze stap" kiest.
     pub hele_opdracht: bool,
+    /// B520: ARNET heeft dit concept zelf gecontroleerd (vaste regels, geen AI); alleen bij wachtende mailconcepten.
+    pub controle: Option<crate::conceptcontrole::Controle>,
 }
 
 pub struct Request<'a> {
@@ -92,13 +97,24 @@ fn from_row(r: &Row) -> rusqlite::Result<Approval> {
         reject_reason: r.get("reject_reason")?,
         reject_note: r.get("reject_note")?,
         memory_proposal: None,
+        nakijk: crate::nakijken::uit_rij(r)?,
         demo: r.get("is_demo")?,
         hele_opdracht: r.get::<_, Option<String>>("work_pending")?.is_some_and(|p| crate::werk::wachtende_stap_hele_opdracht(&p)),
+        controle: None,
     })
+}
+
+/// B520: wachtende mailconcepten krijgen de uitkomst van ARNET's vaste controle mee.
+fn met_controle(conn: &Connection, mut a: Approval) -> Approval {
+    if a.status == WACHT {
+        a.controle = crate::conceptcontrole::voor_goedkeuring(conn, a.id);
+    }
+    a
 }
 
 pub fn get(conn: &Connection, id: i64) -> Result<Approval, String> {
     conn.query_row(&format!("{SELECT} WHERE ap.id = ?1"), [id], from_row)
+        .map(|a| met_controle(conn, a))
         .map_err(|_| format!("Goedkeuring {id} bestaat niet"))
 }
 
@@ -108,7 +124,8 @@ pub fn list(conn: &Connection, status: Option<&str>, limit: usize) -> Result<Vec
         .prepare(&format!("{SELECT} WHERE (?1 IS NULL OR ap.status = ?1) ORDER BY ap.id DESC LIMIT ?2"))
         .map_err(err)?;
     let rows = stmt.query_map(params![status, limit as i64], from_row).map_err(err)?;
-    rows.collect::<Result<_, _>>().map_err(err)
+    let lijst: Vec<Approval> = rows.collect::<Result<_, _>>().map_err(err)?;
+    Ok(lijst.into_iter().map(|a| met_controle(conn, a)).collect())
 }
 
 pub fn pending_count(conn: &Connection) -> Result<i64, String> {

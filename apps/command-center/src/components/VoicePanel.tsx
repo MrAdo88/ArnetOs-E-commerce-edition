@@ -23,6 +23,7 @@ import { createLiveTranscriber, createPauseCutter, type LiveTranscriber, type Pa
 import { createSegmenter, parseWake, WAKE_ARMED_MS, WAKE_IDLE_MS, WAKE_SILENCE_MS } from "../lib/wakeword";
 import { translate } from "../i18n";
 import { liveSttPieces, sttLang, sttStatusText, type SttUsed } from "../lib/sttMotor";
+import { hasOwnEngine } from "../lib/localVoices";
 
 const MB = (b: number) => `${Math.round(b / 1_000_000)} MB`;
 /** Motornamen voor de stemdiagnose (B177). */
@@ -147,7 +148,7 @@ export function VoiceSetup({ status, onChanged }: { status: SpeechStatus; onChan
               {chosen && <small>Licentie: {chosen.license}</small>}
             </span>
             {chosen && !chosen.installed && (
-              <button className="btn small" disabled={!!busy || (!chosen.id.startsWith("supertonic-") && !status.tts_engine_installed)} onClick={() => void run("voice", () => trackDownload(`stem-${voice}`, `Stem ${voice}`, "voice", () => backend.voiceInstallVoice(voice)))}>
+              <button className="btn small" disabled={!!busy || (!hasOwnEngine(chosen.id) && !status.tts_engine_installed)} onClick={() => void run("voice", () => trackDownload(`stem-${voice}`, `Stem ${voice}`, "voice", () => backend.voiceInstallVoice(voice)))}>
                 <Download size={14} aria-hidden /> {busy === "voice" ? "Bezig…" : "Downloaden"}
               </button>
             )}

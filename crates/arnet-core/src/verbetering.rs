@@ -312,6 +312,7 @@ pub fn learn_from_failure(
             content,
             source: "zelfverbeterlus".into(),
             checked_at: None,
+            geldig_tot: None,
         },
         LOOP,
     )?;

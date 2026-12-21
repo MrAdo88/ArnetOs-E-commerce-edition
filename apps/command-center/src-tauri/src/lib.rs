@@ -682,6 +682,78 @@ fn agent_apply_preset(agent_id: Option<String>, preset: String) -> Result<arnet_
     }
 }
 
+/// B517: een agent instellen vanuit de chat met ARIA. Zonder `confirmed` alleen laten zien wat er verandert; met
+/// `confirmed` (de knop Bevestigen) via dezelfde route als het scherm Agents (nieuwe versie, terug te zetten).
+#[tauri::command]
+fn aria_agent_wijzigen(agent: String, change: arnet_core::aria_instellingen::Wijziging, confirmed: bool) -> Result<arnet_core::aria_instellingen::Uitkomst, String> {
+    let c = conn()?;
+    if confirmed {
+        arnet_core::aria_instellingen::toepassen(&c, &paths()?, &agent, &change)
+    } else {
+        arnet_core::aria_instellingen::plan(&c, &agent, &change)
+    }
+}
+
+/// B557: ARIA als cockpit voor alle instellingen (`instellingen_cockpit`). De echte waarden als tabel.
+#[tauri::command]
+fn aria_instellingen_tonen(onderwerp: String) -> Result<arnet_core::instellingen_cockpit::Overzicht, String> {
+    arnet_core::instellingen_cockpit::overzicht(&conn()?, &paths()?, &onderwerp)
+}
+
+/// B557: een wijziging voorstellen (nu → straks, gevolg). Verandert niets; `door` is "ARIA" of "gebruiker" (schakelaar).
+#[tauri::command]
+fn aria_instelling_voorstellen(sleutel: String, waarde: String, door: String) -> Result<arnet_core::instellingen_cockpit::Wijziging, String> {
+    arnet_core::instellingen_cockpit::voorstellen(&conn()?, &paths()?, &sleutel, &waarde, &door)
+}
+
+/// B557: alleen de knop Bevestigen (of een door de gebruiker zelf getypt "ja") roept dit aan; nooit ARIA's antwoord.
+#[tauri::command]
+fn aria_instelling_bevestigen(id: i64) -> Result<arnet_core::instellingen_cockpit::Wijziging, String> {
+    arnet_core::instellingen_cockpit::bevestigen(&conn()?, &paths()?, id)
+}
+
+#[tauri::command]
+fn aria_instelling_afwijzen(id: i64) -> Result<arnet_core::instellingen_cockpit::Wijziging, String> {
+    arnet_core::instellingen_cockpit::afwijzen(&conn()?, id)
+}
+
+#[tauri::command]
+fn aria_instellingen_geschiedenis(periode: String, filter: Option<String>) -> Result<Vec<arnet_core::instellingen_cockpit::Wijziging>, String> {
+    arnet_core::instellingen_cockpit::geschiedenis(&conn()?, &periode, filter.as_deref(), 50)
+}
+
+/// B557: een eerdere wijziging terugzetten = een nieuw voorstel met de oude waarde (weer met Bevestigen).
+#[tauri::command]
+fn aria_instelling_terugzetten(id: i64, door: String) -> Result<arnet_core::instellingen_cockpit::Wijziging, String> {
+    arnet_core::instellingen_cockpit::terugzetten(&conn()?, &paths()?, id, &door)
+}
+
+/// B545: opgeslagen logins (zonder geheimen). Wachtwoord en authenticatorsleutel gaan alleen de sleutelkluis in.
+#[tauri::command]
+fn inlog_lijst() -> Result<Vec<arnet_core::inloggegevens::Inlog>, String> {
+    arnet_core::inloggegevens::lijst(&paths()?)
+}
+
+#[tauri::command]
+async fn inlog_opslaan(inlog: arnet_core::inloggegevens::NieuweInlog) -> Result<arnet_core::inloggegevens::Inlog, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::inloggegevens::opslaan(&p, &inlog)).await
+}
+
+#[tauri::command]
+async fn inlog_verwijderen(id: String) -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || arnet_core::inloggegevens::verwijderen(&p, &id)).await
+}
+
+/// B517 stap 3: de opdracht om ontbrekende Shopify-rechten aan te zetten (maakt nog geen werk; dat doet de app via
+/// `work_create`, zoals bij elke opdracht van ARIA aan een agent).
+#[tauri::command]
+fn aria_shopify_recht_opdracht(rechten: Vec<String>) -> Result<arnet_core::winkelrechten::RechtOpdracht, String> {
+    let p = paths()?;
+    arnet_core::winkelrechten::shopify_recht_opdracht(&conn()?, &store::load_settings(&p)?, &rechten)
+}
+
 #[tauri::command]
 fn agents_use_default_model(replace_overrides: bool) -> Result<arnet_core::agentbeheer::BulkResult, String> {
     arnet_core::agentbeheer::use_default_model_for_all(&conn()?, &paths()?, &store::load_settings(&paths()?)?, replace_overrides, agentconfig::USER)
@@ -1311,6 +1383,16 @@ fn skill_deactivate(naam: String) -> Result<String, String> {
     arnet_core::vaardigheden::deactivate(&conn()?, &paths()?, "gebruiker", &naam)
 }
 
+/// B536: een geslaagd getest onderzoeksrecept van ARIA aanzetten door de gebruiker (één klik = de goedkeuring); met
+/// logboek. Alleen recepten (`onderzoek-…`): andere vaardigheden gaan zoals altijd via Goedkeuringen.
+#[tauri::command(async)]
+fn skill_activate(naam: String) -> Result<String, String> {
+    if !naam.trim().starts_with(arnet_core::brain_core::recepten::VOORVOEGSEL) {
+        return Err("Hier kun je alleen een onderzoeksaanpak van ARIA aanzetten".into());
+    }
+    arnet_core::vaardigheden::activate(&conn()?, &paths()?, "gebruiker", &naam, None)
+}
+
 /// Wat het team vandaag deed (B126), voor ARIA ("wat hebben mijn agents vandaag gedaan?").
 #[tauri::command(async)]
 fn work_today() -> Result<werk::Today, String> {
@@ -1463,6 +1545,18 @@ fn decide_approval(id: i64, approve: bool, reason: Option<String>, note: Option<
         });
     }
     Ok(a)
+}
+
+/// ARIA kijkt concepten na: de verbeterde versie in het concept zetten. Keurt niet goed en verstuurt niets.
+#[tauri::command]
+fn concept_use_improved(id: i64) -> Result<Approval, String> {
+    arnet_core::nakijken::gebruik_verbeterd(&conn()?, &paths()?, id, "gebruiker")
+}
+
+/// ARIA kijkt concepten na: terug naar het oorspronkelijke concept.
+#[tauri::command]
+fn concept_restore_original(id: i64) -> Result<Approval, String> {
+    arnet_core::nakijken::zet_origineel_terug(&conn()?, &paths()?, id, "gebruiker")
 }
 
 #[derive(Serialize)]
@@ -3050,6 +3144,9 @@ pub fn run() {
             aria::aria_favicon,
             aria::aria_image,
             aria::aria_terminal_run,
+            aria::aria_terminal_taak,
+            aria::aria_terminal_zelf_mag,
+            aria::aria_terminal_zelf,
             aria::aria_form_fill,
             aria::aria_form_submit,
             aria::aria_capabilities,
@@ -3068,7 +3165,9 @@ pub fn run() {
             aria::aria_history,
             aria::aria_read_document,
             aria::aria_hardware,
+            aria::aria_programs,
             aria::aria_create_file,
+            aria::aria_website,
             aria::aria_open_url,
             aria::aria_arnet_source_status,
             broncodemap::aria_arnet_source_pick,
@@ -3513,6 +3612,7 @@ pub fn run() {
             codeerhulp_installeren,
             ai_proef_starten,
             skill_deactivate,
+            skill_activate,
             live_shell,
             software_registry,
             serverpakket_status,
@@ -3560,6 +3660,17 @@ pub fn run() {
             agents_overview,
             agent_presets,
             agent_apply_preset,
+            aria_agent_wijzigen,
+            aria_instellingen_tonen,
+            aria_instelling_voorstellen,
+            aria_instelling_bevestigen,
+            aria_instelling_afwijzen,
+            aria_instellingen_geschiedenis,
+            aria_instelling_terugzetten,
+            aria_shopify_recht_opdracht,
+            inlog_lijst,
+            inlog_opslaan,
+            inlog_verwijderen,
             agents_use_default_model,
             agents_invalid_models,
             ai_register_overview,
@@ -3576,6 +3687,8 @@ pub fn run() {
             local_reasoning_analyze,
             list_approvals,
             decide_approval,
+            concept_use_improved,
+            concept_restore_original,
             runtime_status,
             latest_briefing,
             clear_demo,
@@ -3694,6 +3807,7 @@ pub fn run() {
                 arnet_core::spraak_kroko::KROKO.stop();
                 arnet_core::spraak_onderbreken::VAD_LIVE.stop();
                 arnet_core::spraak::piper_worker::stop();
+                arnet_core::spraak_voxtream::worker::stop();
             }
         });
 }

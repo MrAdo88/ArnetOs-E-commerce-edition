@@ -661,6 +661,22 @@ pub async fn aria_hardware() -> Result<arnet_core::studio_engine::HardwareReport
     .await
 }
 
+/// Programma's die ARIA mag bedienen (toegestaan en niet uitgesloten), als leesbare tekst. Zelfde filter als bediening_feit.
+#[tauri::command]
+pub async fn aria_programs() -> Result<String, String> {
+    crate::blocking_task(|| {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        aria_acties::check(&p, &settings, "navigeren")?;
+        let apps = arnet_core::desktop_apps::installed();
+        let namen: Vec<&str> = apps.iter().filter(|a| arnet_core::volledige_toegang::app_mag(&settings.aria_apps_allowed, &a.id) && arnet_core::desktop_apps::nooit_bedienen(&a.name).is_none()).map(|a| a.name.as_str()).collect();
+        let tekst = arnet_core::programmas_tonen::programmas_tekst(&namen);
+        let _ = aria_acties::record(&p, "lezen", "programma's", "gelukt", &format!("{} programma('s)", namen.len()));
+        Ok(tekst)
+    })
+    .await
+}
+
 /// Nieuw bestand aanmaken in een bekende map (nooit stilzwijgend overschrijven; geen uitvoerbare bestanden).
 #[tauri::command]
 pub async fn aria_create_file(folder: String, name: String, content: String, overwrite: bool, confirmed: bool) -> Result<aria_beheer::ActionReport, String> {
@@ -668,6 +684,56 @@ pub async fn aria_create_file(folder: String, name: String, content: String, ove
         let p = paths()?;
         let settings = store::load_settings(&p)?;
         Ok(aria_beheer::create_file(&p, &settings, &aria_beheer::roots(), &folder, &name, &content, overwrite, confirmed))
+    })
+    .await
+}
+
+/// B513: een website bouwen of klonen, na de klik op Bevestigen. Altijd in een nieuwe map onder
+/// Documenten/ARNET Werk/Websites (er wordt niets overschreven). Daarna hoort die map bij het gesprek (lokale sessie,
+/// B420), zodat ARIA hem kan aanpassen, en opent de startpagina in je browser.
+#[tauri::command]
+pub async fn aria_website(
+    conversation: Option<i64>,
+    soort: String,
+    naam: String,
+    opdracht: String,
+    url: Option<String>,
+    paginas: Option<usize>,
+) -> Result<arnet_core::websitebouwer::WebsiteResultaat, String> {
+    use arnet_core::websitebouwer;
+    crate::blocking_task(move || {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        // Bestanden maken valt onder "bestanden beheren" (Instellingen → AI & Agents → ARIA-acties); daar zit ook de noodstop in.
+        aria_acties::check(&p, &settings, "beheren")?;
+        let r = match soort.as_str() {
+            "bouwen" => {
+                let conn = arnet_core::db::open(&p)?;
+                websitebouwer::bouw(&conn, &p, &settings, &naam, &opdracht)
+            }
+            "klonen" => {
+                aria_acties::check(&p, &settings, "navigeren")?;
+                let (adres, _) = aria_acties::open_url(url.as_deref().unwrap_or(""))?;
+                websitebouwer::kloon(&p, &adres, &naam, paginas.unwrap_or(websitebouwer::STANDAARD_KLOON_PAGINAS))
+            }
+            _ => Err("Onbekende soort websiteopdracht".into()),
+        };
+        let doel = format!("website {soort}: {}", if naam.trim().is_empty() { url.clone().unwrap_or_default() } else { naam.clone() });
+        let _ = match &r {
+            Ok(res) => aria_acties::record(&p, "bestand", &doel, "gelukt", &format!("{} bestand(en) in {}", res.bestanden.len(), res.map)),
+            Err(e) => aria_acties::record(&p, "bestand", &doel, "mislukt", e),
+        };
+        if let Ok(res) = &r {
+            if let Some(c) = conversation {
+                if let (Ok(conn), Ok(map)) = (arnet_core::db::open(&p), arnet_core::werkmap::kies(&p, &res.map)) {
+                    let _ = arnet_core::werkmap::koppel(&conn, c, Some(&map));
+                }
+            }
+            if aria_acties::check(&p, &settings, "navigeren").is_ok() {
+                let _ = crate::openen::open(&res.start);
+            }
+        }
+        r
     })
     .await
 }
@@ -814,6 +880,41 @@ pub async fn aria_terminal_run(opdracht: String, map: Option<String>) -> Result<
         let p = paths()?;
         let settings = store::load_settings(&p)?;
         arnet_core::aria_terminal::uitvoeren(&p, &settings, &opdracht, map.as_deref()).map(|u| u.tekst())
+    })
+    .await
+}
+
+/// B546: de gebruiker keurt de hele taak goed (`aan`) of trekt de goedkeuring in, voor één gesprek. Geldt alleen tot
+/// ARNET sluit; de noodstop trekt hem ook in.
+#[tauri::command]
+pub fn aria_terminal_taak(gesprek: i64, aan: bool) -> Result<(), String> {
+    let p = paths()?;
+    if aan {
+        if store::emergency_active(&p) {
+            return Err("Noodstop actief: ARIA mag nu niets zelf uitvoeren".into());
+        }
+        arnet_core::aria_terminal::taak_goedkeuren(gesprek);
+        let _ = arnet_core::aria_acties::record(&p, "app", &format!("terminal: goedkeuring voor de hele taak (gesprek #{gesprek})"), "gelukt", "door de gebruiker");
+    } else {
+        arnet_core::aria_terminal::taak_intrekken(Some(gesprek));
+    }
+    Ok(())
+}
+
+/// B546: mag ARIA deze opdracht nu zelf draaien? `None` = ja; anders de reden waarom hij op de knop wacht.
+#[tauri::command]
+pub fn aria_terminal_zelf_mag(gesprek: i64, opdracht: String) -> Result<Option<String>, String> {
+    let p = paths()?;
+    Ok(arnet_core::aria_terminal::zelf_mag(&p, gesprek, &opdracht).err())
+}
+
+/// B546: ARIA draait een opdracht zelf onder de taakgoedkeuring (de kern controleert alles opnieuw).
+#[tauri::command]
+pub async fn aria_terminal_zelf(gesprek: i64, opdracht: String, map: Option<String>) -> Result<String, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        arnet_core::aria_terminal::zelf_uitvoeren(&p, &settings, gesprek, &opdracht, map.as_deref()).map(|u| u.tekst())
     })
     .await
 }

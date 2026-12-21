@@ -36,6 +36,10 @@ export interface Settings {
   fastpath_cache_max?: number;
   fastpath_cache_mb?: number;
   fastpath_cache_dagen?: number;
+  /** ARIA kijkt concepten na (ronde 3, optie B): één AI-nakijkronde per tekstconcept bij Goedkeuringen; standaard uit. */
+  aria_nakijken?: boolean;
+  /** Hoeveel concepten ARIA per dag nakijkt (1 tot 500, standaard 20). */
+  aria_nakijken_daglimiet?: number;
   /** Lokaal (Ollama-)model per rol voor modelkeuze "auto": klein = Dunky, midden = The Mule, groot = Dark Horse. Leeg = ARNET kiest zelf. */
   ai_rol_klein?: string;
   ai_rol_midden?: string;
@@ -364,10 +368,37 @@ export interface Approval {
   reject_note?: string | null;
   /** Alleen in de uitkomst van een afwijzing: nummer van het geheugenvoorstel dat deze afwijzing deed ontstaan. */
   memory_proposal?: number | null;
+  /** ARIA kijkt concepten na: uitkomst bij een tekstconcept. Leeg = niet aangemeld (uit, geen tekst of een uitgave). Oudere kern: ontbreekt. */
+  nakijk?: ConceptReview | null;
   /** Voorbeeld uit de demo-modus: er gebeurt niets echt en het telt niet mee voor echte uitgaven. */
   demo: boolean;
   /** Goedkeuren geldt voor de hele opdracht (werk op de computer), tenzij "Alleen deze stap". Oudere kern: ontbreekt. */
   hele_opdracht?: boolean;
+  /** B520: ARNET heeft dit mailconcept zelf gecontroleerd (vaste regels, geen AI). Oudere kern of geen mail: ontbreekt. */
+  controle?: Controle | null;
+}
+
+/** B520: uitkomst van ARNET's vaste controle, gelijk aan `conceptcontrole::Controle` in de kern. */
+export interface Controle {
+  punten: { ok: boolean; tekst: string }[];
+  let_op: number;
+}
+
+/** Status van ARIA's nakijkronde: bezig/loopt (ARIA kijkt dit na…), ok (in orde), punten, niet (niet nagekeken, met reden). */
+export type ConceptReviewStatus = "bezig" | "loopt" | "ok" | "punten" | "niet";
+
+/** Uitkomst van ARIA's nakijkronde, gelijk aan `nakijken::Nakijk` in de kern. */
+export interface ConceptReview {
+  status: ConceptReviewStatus;
+  /** Hooguit 3 punten, elk met de voorkeur of regel waarop het steunt. */
+  punten: { punt: string; regel: string }[];
+  /** Verbeterde versie (alleen als die geen nieuwe getallen, bedragen of beloftes bevat). */
+  verbeterd: string | null;
+  /** Waarom niet nagekeken, of waarom de verbeterde versie is weggelaten. */
+  reden: string | null;
+  at: string | null;
+  /** De verbeterde versie staat nu in het concept; terugzetten kan. */
+  vervangen: boolean;
 }
 
 /** Vaste afwijsredenen, gelijk aan `afwijsredenen::REDENEN` in de kern. */
@@ -2855,6 +2886,23 @@ export interface Memory {
   /** Alleen bij een regel die verandert (belasting, wetgeving, platformbeleid, advertentieregels): de dag
    * (JJJJ-MM-DD) waarop de officiële bron voor het laatst is nagekeken. Leeg = gewone kennis. */
   checked_at?: string | null;
+  /** Einddatum (fase C): de laatste lokale dag (JJJJ-MM-DD) waarop deze herinnering geldt. Leeg = geen einddatum. */
+  geldig_tot?: string | null;
+  /** Na de einddatum: niet meer gebruikt door ARIA en de agents; in Geheugen "verlopen" (kern: `geheugen::is_verlopen`). */
+  verlopen?: boolean;
+  /** Fase D: welke agents deze herinnering meekregen naar hun taalmodel (`geheugen::Gebruik`). Ontbreekt = niet opgehaald;
+   * lege lijst = nog door geen enkele agent gebruikt. */
+  gebruik?: MemoryGebruik[];
+  /** Review M2: voor herinneringen van vóór de telling (SCHEMA_V94): sinds wanneer er geteld wordt. */
+  gebruik_sinds?: string | null;
+}
+
+/** Fase D: één agent die een herinnering gebruikte: hoe vaak en wanneer laatst (UTC). */
+export interface MemoryGebruik {
+  agent_id: string;
+  naam: string;
+  aantal: number;
+  laatst_gebruikt: string;
 }
 
 export interface NewMemory {
@@ -2866,6 +2914,8 @@ export interface NewMemory {
   source: string;
   /** Gevuld = dit is een regel die verandert; dan is de bron een https-adres. */
   checked_at?: string | null;
+  /** Optionele einddatum ("geldig tot", JJJJ-MM-DD); niet vóór vandaag, behalve de datum die er al stond. */
+  geldig_tot?: string | null;
 }
 
 /** Evaluaties (B62): vaste testvragen per agent om instellingen eerlijk te vergelijken. */
@@ -3479,7 +3529,7 @@ export interface AppAction {
   kind: string;
   title: string;
   payload: Record<string, unknown>;
-  status: "wacht_op_goedkeuring" | "bezig" | "gedaan" | "mislukt" | "onzeker" | "afgewezen";
+  status: "wacht_op_goedkeuring" | "bezig" | "gedaan" | "mislukt" | "onzeker" | "afgewezen" | "wacht_op_recht";
   due_at: string | null;
   result: string | null;
   error: string | null;
@@ -3717,11 +3767,21 @@ export interface AvatarCustom {
   earrings: number;
   beard: number;
 }
+export type FontChoice = "inter" | "atkinson" | "lexend" | "jakarta" | "systeem";
+export type ReadingSpaceChoice = "normaal" | "ruim";
+export type ChatColorsChoice = "neon" | "contrast" | "rustig";
+
 export interface Weergave {
   theme: ThemeChoice;
   density: "ruim" | "compact";
   /** Tekstgrootte in de hele app (B211); standaard "groot". */
   text_size: "normaal" | "groot" | "extra";
+  /** Lettertype (B574, 100% lokaal/offline); standaard "inter". */
+  font_family?: FontChoice;
+  /** Regel- en alinea-afstand in chat en lange teksten (B574); standaard "ruim". */
+  reading_space?: ReadingSpaceChoice;
+  /** Kleurrollen in de chat met behoud van neongroen voor eigen tekst (B574); standaard "neon". */
+  chat_colors?: ChatColorsChoice;
   sidebar_collapsed: boolean;
   /** Rechterbalk ingeklapt (B82). */
   rail_collapsed: boolean;
@@ -4088,6 +4148,26 @@ export interface AssistantView {
   terminal_opdracht?: { opdracht: string; map?: string | null; reden: string } | null;
   /** B420: in een lokale sessie: voorgestelde wijziging in de werkmap (eerst diff, dan pas "Toepassen"). */
   werkmap_wijziging?: { bestand: string; oud: string; nieuw: string; reden: string } | null;
+  /** B513: een website bouwen of klonen (eerst tonen wat ARIA maakt, dan pas "Bevestigen"). */
+  website?: WebsiteOpdracht | null;
+}
+
+/** B513: wat ARIA wil bouwen of klonen (`assistent::WebsiteOpdracht`). */
+export interface WebsiteOpdracht {
+  soort: "bouwen" | "klonen";
+  naam: string;
+  opdracht: string;
+  url?: string | null;
+  paginas?: number | null;
+}
+
+/** B513: wat er gemaakt is (`websitebouwer::WebsiteResultaat`). */
+export interface WebsiteResultaat {
+  map: string;
+  start: string;
+  bestanden: string[];
+  melding: string;
+  waarschuwingen: string[];
 }
 
 /** ARIA-acties (B102): vaste doelen uit de kern. */
@@ -4613,6 +4693,96 @@ export interface AgentBulkResult {
   changed: string[];
   kept: string[];
   unchanged: string[];
+}
+/** B517: een agent instellen vanuit de chat met ARIA (zie crates/arnet-core/src/aria_instellingen.rs). */
+export type AgentWijziging =
+  | { soort: "recht"; gereedschap: string; handeling: string; aan: boolean }
+  | { soort: "profiel"; profiel: string }
+  | { soort: "model"; aanbieder: string; model: string };
+/** B545: een opgeslagen login (crates/arnet-core/src/inloggegevens.rs). Wachtwoord en code komen nooit terug naar de interface. */
+export interface Inlog {
+  id: string;
+  naam: string;
+  herkenning: string[];
+  gebruikersnaam: string;
+  heeft_wachtwoord: boolean;
+  heeft_code: boolean;
+}
+/** Wat de gebruiker invult. Wachtwoord/code leeg = het bestaande houden. */
+export interface NieuweInlog {
+  id?: string;
+  naam: string;
+  herkenning: string;
+  gebruikersnaam: string;
+  wachtwoord?: string;
+  code?: string;
+  code_wissen?: boolean;
+}
+/** B517 stap 3: opdracht om ontbrekende Shopify-rechten aan te zetten (crates/arnet-core/src/winkelrechten.rs). */
+export interface ShopifyRechtOpdracht {
+  agent_id: string;
+  agent: string;
+  rechten: string[];
+  titel: string;
+  beschrijving: string;
+}
+export interface AgentWijzigingUitkomst {
+  agent_id: string;
+  agent: string;
+  wat: string;
+  nu: string;
+  straks: string;
+  verandert: boolean;
+}
+/** B557: ARIA als cockpit voor alle instellingen (`instellingen_cockpit.rs`). */
+/** B567: er staat al een voorstel open voor deze instelling (wacht op Bevestigen). */
+export interface InstellingWacht {
+  id: number;
+  straks: string;
+}
+export interface InstellingOptie {
+  sleutel: string;
+  label: string;
+  aan: boolean;
+  wijzigbaar: boolean;
+  uitleg: string | null;
+  wacht?: InstellingWacht | null;
+}
+export interface InstellingRij {
+  sleutel: string;
+  label: string;
+  waarde: string;
+  /** "aanuit", "getal", "tekst", "lijst", "keuze", "rechten" (schakelaars in `opties`) of "agent" (samenvatting). */
+  soort: string;
+  aan: boolean | null;
+  keuzes: string[];
+  opties: InstellingOptie[];
+  wijzigbaar: boolean;
+  uitleg: string | null;
+  wacht?: InstellingWacht | null;
+}
+export interface InstellingenOverzicht {
+  onderwerp: string;
+  titel: string;
+  rijen: InstellingRij[];
+}
+export interface InstellingWijziging {
+  /** 0 = er verandert niets (niets vastgelegd). */
+  id: number;
+  sleutel: string;
+  label: string;
+  nu: string;
+  straks: string;
+  gevolg: string;
+  risico: "laag" | "midden" | "hoog" | string;
+  goedkeuring: boolean;
+  verandert: boolean;
+  status: "voorgesteld" | "toegepast" | "mislukt" | "afgewezen" | "verlopen" | "vervangen" | string;
+  resultaat: string;
+  voorgesteld_at: string;
+  voorgesteld_door: string;
+  besloten_at: string | null;
+  terug_van: number | null;
 }
 /** Modelregister (B208): de toestand van één AI-aanbieder. Alleen AVAILABLE is echt gecontroleerd en werkt. */
 export type AiRegisterStatus = "AVAILABLE" | "UNVERIFIED" | "UNCONFIGURED" | "OFFLINE" | "AUTH_FAILED" | "QUOTA_EXCEEDED" | "BUDGET_BLOCKED" | "CAPABILITY_MISMATCH" | "DISABLED";

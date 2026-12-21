@@ -1931,10 +1931,95 @@ CREATE TABLE IF NOT EXISTS afwijs_patronen (
 );
 ";
 
-/// V89: hybride semantische RAG-index voor agent-geheugen (SQLite FTS5 + vector-opslag met
+/// V89 (B517): een goedgekeurde winkelactie kan wachten tot de winkel het nodige recht geeft (`wacht_op_recht`).
+/// SQLite kan een CHECK niet aanpassen: de tabel wordt opnieuw gemaakt met dezelfde kolommen en gegevens.
+pub const SCHEMA_V89: &str = "
+CREATE TABLE app_actions_new (
+    id          INTEGER PRIMARY KEY,
+    app         TEXT NOT NULL,
+    kind        TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    payload     TEXT NOT NULL,
+    status      TEXT NOT NULL CHECK (status IN ('wacht_op_goedkeuring', 'bezig', 'gedaan', 'mislukt', 'onzeker', 'afgewezen', 'wacht_op_recht')),
+    due_at      TEXT,
+    result      TEXT,
+    error       TEXT,
+    approval_id INTEGER NOT NULL UNIQUE REFERENCES approvals(id),
+    task_id     INTEGER NOT NULL REFERENCES tasks(id),
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+INSERT INTO app_actions_new (id, app, kind, title, payload, status, due_at, result, error, approval_id, task_id, created_at, updated_at)
+SELECT id, app, kind, title, payload, status, due_at, result, error, approval_id, task_id, created_at, updated_at FROM app_actions;
+DROP TABLE app_actions;
+ALTER TABLE app_actions_new RENAME TO app_actions;
+";
+
+/// V90 (B541, ARIA kijkt concepten na, ronde 3 optie B): bij een goedkeuring met een tekstconcept bewaart ARNET de uitkomst
+/// van één AI-nakijkronde. De kolommen bij `approvals` komen erbij met `add_column_once`: `nakijk_status` (leeg = niet
+/// aangemeld; bezig, loopt, ok, punten, niet), `nakijk` (JSON met punten, verbeterde versie en reden), `nakijk_at` (UTC),
+/// `nakijk_ai` (1 = er ging een AI-vraag uit; telt voor de daglimiet) en `concept_origineel` (JSON met het oorspronkelijke
+/// concept zolang de verbeterde versie in gebruik is, zodat terugzetten kan).
+pub const SCHEMA_V90: &str = "";
+
+/// V91 (ARIA's wensen ronde 3, fase C): een herinnering kan een einddatum krijgen (`agent_memories.geldig_tot`, lokale dag
+/// JJJJ-MM-DD, leeg = geen einddatum). Na die dag gebruiken ARIA en de agents de herinnering niet meer; in Geheugen staat ze als
+/// "verlopen" en kan de gebruiker haar verlengen of wissen. De kolom komt erbij met `add_column_once`.
+pub const SCHEMA_V91: &str = "";
+
+/// V92 (B557, ARIA als cockpit voor alle instellingen, `instellingen_cockpit.rs`): elke wijziging die ARIA voorstelt,
+/// met oude en nieuwe waarde (JSON), gevolg, risico en uitkomst. Een voorstel (`voorgesteld`) verandert niets; pas de
+/// klik van de gebruiker maakt er `toegepast` (na controle) of `mislukt` van. Ook `afgewezen` en `verlopen`.
+/// `terug_van` = het nummer van de wijziging die een terugzetvoorstel terugdraait.
+pub const SCHEMA_V92: &str = "
+CREATE TABLE IF NOT EXISTS instelling_wijzigingen (
+    id               INTEGER PRIMARY KEY,
+    voorgesteld_at   TEXT NOT NULL,
+    voorgesteld_door TEXT NOT NULL,
+    besloten_at      TEXT,
+    sleutel          TEXT NOT NULL,
+    label            TEXT NOT NULL,
+    oud              TEXT NOT NULL,
+    nieuw            TEXT NOT NULL,
+    gevolg           TEXT NOT NULL DEFAULT '',
+    risico           TEXT NOT NULL DEFAULT 'laag',
+    status           TEXT NOT NULL,
+    resultaat        TEXT NOT NULL DEFAULT '',
+    terug_van        INTEGER
+);
+CREATE INDEX IF NOT EXISTS instelling_wijzigingen_tijd ON instelling_wijzigingen(voorgesteld_at);
+";
+
+/// V93 is bewust overgeslagen (founder, 17-12: fase D krijgt V94). Gebruik geen V93 meer: een database die al op 94 staat,
+/// zou een latere V93 nooit uitvoeren. De volgende nieuwe migratie is V95.
+///
+/// V94 (ARIA's wensen ronde 3, fase D): (1) welke agent een herinnering gebruikte: per herinnering en agent één regel met
+/// een teller en het laatste moment (UTC), geen logboek van elke keer; weg met de herinnering. (2) Meldingen in de
+/// briefing die hooguit één keer per week mogen komen (stille week): per soort de lokale dag van de laatste melding.
+/// (3) Review M2: vanaf wanneer ARNET gebruik telt (UTC); van daarvóór is niets bekend, dus "nog niet gebruikt sinds …".
+pub const SCHEMA_V94: &str = "
+CREATE TABLE IF NOT EXISTS geheugen_gebruik (
+    memory_id       INTEGER NOT NULL REFERENCES agent_memories(id) ON DELETE CASCADE,
+    agent_id        TEXT NOT NULL,
+    aantal          INTEGER NOT NULL DEFAULT 0,
+    laatst_gebruikt TEXT NOT NULL,
+    PRIMARY KEY (memory_id, agent_id)
+);
+CREATE TABLE IF NOT EXISTS briefing_meldingen (
+    sleutel     TEXT PRIMARY KEY,
+    dag         TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS geheugen_gebruik_sinds (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    sinds       TEXT NOT NULL
+);
+INSERT OR IGNORE INTO geheugen_gebruik_sinds (id, sinds) VALUES (1, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));
+";
+
+/// V95: hybride semantische RAG-index voor agent-geheugen (SQLite FTS5 + vector-opslag met
 /// samengestelde sleutel `(memory_id, model)` zodat offline `arnet-ngram-512` en lokale
 /// Ollama-embeddings zoals `nomic-embed-text` of `bge-m3` naast elkaar bewaard blijven).
-pub const SCHEMA_V89: &str = "
+pub const SCHEMA_V95: &str = "
 CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
     memory_id UNINDEXED,
     title,
@@ -1954,10 +2039,10 @@ CREATE TABLE IF NOT EXISTS memory_vectors (
 CREATE INDEX IF NOT EXISTS memory_vectors_model ON memory_vectors (model);
 ";
 
-/// V90: zelfverbeterlus — uitgebreide deterministische evaluatiemethoden ('bevat_niet', 'regex',
+/// V96: zelfverbeterlus — uitgebreide deterministische evaluatiemethoden ('bevat_niet', 'regex',
 /// 'json_velden') naast 'bevat' en 'ai-oordeel', met behoud van alle bestaande kolommen (`mode`, `tools`).
-pub const SCHEMA_V90: &str = "
-CREATE TABLE IF NOT EXISTS eval_cases_v90 (
+pub const SCHEMA_V96: &str = "
+CREATE TABLE IF NOT EXISTS eval_cases_v96 (
     id          INTEGER PRIMARY KEY,
     agent_id    TEXT NOT NULL REFERENCES agents (id),
     name        TEXT NOT NULL,
@@ -1968,14 +2053,14 @@ CREATE TABLE IF NOT EXISTS eval_cases_v90 (
     mode        TEXT NOT NULL DEFAULT 'antwoord',
     tools       TEXT NOT NULL DEFAULT ''
 );
-INSERT OR IGNORE INTO eval_cases_v90 (id, agent_id, name, prompt, expected, method, created_at, mode, tools)
+INSERT OR IGNORE INTO eval_cases_v96 (id, agent_id, name, prompt, expected, method, created_at, mode, tools)
     SELECT id, agent_id, name, prompt, expected, method, created_at, mode, tools FROM eval_cases;
 DROP TABLE eval_cases;
-ALTER TABLE eval_cases_v90 RENAME TO eval_cases;
+ALTER TABLE eval_cases_v96 RENAME TO eval_cases;
 ";
 
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 90;
+pub const LATEST: i64 = 96;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2417,7 +2502,32 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(&format!("{SCHEMA_V89} PRAGMA user_version = 89;")).map_err(err)?;
     }
     if version < 90 {
+        // ARIA kijkt concepten na: uitkomst van de nakijkronde en het originele concept (voor terugzetten).
+        add_column_once(conn, "approvals", "nakijk_status", "TEXT")?;
+        add_column_once(conn, "approvals", "nakijk", "TEXT")?;
+        add_column_once(conn, "approvals", "nakijk_at", "TEXT")?;
+        add_column_once(conn, "approvals", "nakijk_ai", "INTEGER NOT NULL DEFAULT 0")?;
+        add_column_once(conn, "approvals", "concept_origineel", "TEXT")?;
         conn.execute_batch(&format!("{SCHEMA_V90} PRAGMA user_version = 90;")).map_err(err)?;
+    }
+    if version < 91 {
+        // Einddatum bij een herinnering ("geldig tot"); bestaande herinneringen hebben er geen.
+        add_column_once(conn, "agent_memories", "geldig_tot", "TEXT")?;
+        conn.execute_batch(&format!("{SCHEMA_V91} PRAGMA user_version = 91;")).map_err(err)?;
+    }
+    if version < 92 {
+        conn.execute_batch(&format!("{SCHEMA_V92} PRAGMA user_version = 92;")).map_err(err)?;
+    }
+    // V93 bestaat niet (overgeslagen, zie SCHEMA_V94).
+    if version < 94 {
+        // Wie gebruikte een herinnering, en meldingen die één keer per week mogen komen (fase D).
+        conn.execute_batch(&format!("{SCHEMA_V94} PRAGMA user_version = 94;")).map_err(err)?;
+    }
+    if version < 95 {
+        conn.execute_batch(&format!("{SCHEMA_V95} PRAGMA user_version = 95;")).map_err(err)?;
+    }
+    if version < 96 {
+        conn.execute_batch(&format!("{SCHEMA_V96} PRAGMA user_version = 96;")).map_err(err)?;
     }
     Ok(())
 }
@@ -2626,6 +2736,63 @@ mod tests {
         let met_reden: i64 = conn.query_row("SELECT COUNT(*) FROM approvals WHERE reject_reason IS NOT NULL OR reject_note IS NOT NULL", [], |r| r.get(0)).unwrap();
         let oude: String = conn.query_row("SELECT status FROM approvals WHERE title = 'Oude goedkeuring'", [], |r| r.get(0)).unwrap();
         assert_eq!((afwijs, patronen, met_reden, oude.as_str()), (2, 0, 0, "afgewezen"), "V87: afwijsreden bij goedkeuringen");
+        // V90 (B541, ARIA kijkt concepten na): de nakijkkolommen bestaan; een oude goedkeuring is niet aangemeld en telt niet mee.
+        let nakijk: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('approvals') WHERE name IN ('nakijk_status', 'nakijk', 'nakijk_at', 'nakijk_ai', 'concept_origineel')",
+            [], |r| r.get(0),
+        ).unwrap();
+        let (st, ai, orig): (Option<String>, i64, Option<String>) = conn.query_row(
+            "SELECT nakijk_status, nakijk_ai, concept_origineel FROM approvals WHERE title = 'Oude goedkeuring'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        ).unwrap();
+        assert_eq!((nakijk, st, ai, orig), (5, None, 0, None), "V90: nakijkkolommen bij goedkeuringen");
+        // V91 (einddatum bij een herinnering): de kolom bestaat en bestaande kennis heeft geen einddatum.
+        let geldig_kolom: i64 = conn.query_row("SELECT COUNT(*) FROM pragma_table_info('agent_memories') WHERE name = 'geldig_tot'", [], |r| r.get(0)).unwrap();
+        let met_einddatum: i64 = conn.query_row("SELECT COUNT(*) FROM agent_memories WHERE geldig_tot IS NOT NULL", [], |r| r.get(0)).unwrap();
+        assert_eq!((geldig_kolom, met_einddatum), (1, 0), "V91: einddatum bij herinneringen");
+        // V90 → V91 met een herinnering erin (B553): een database van versie 90 (zonder de kolom) met een goedgekeurde
+        // herinnering; na de upgrade staat die er nog, zonder einddatum.
+        let v90 = open_in_memory().unwrap();
+        v90.execute(
+            "INSERT INTO agent_memories (agent_id, kind, title, content, source, approved, created_by, created_at, updated_at) \
+             VALUES (NULL, 'feit', 'Oude herinnering', 'De winkel heet Zonnig', 'gebruiker', 1, 'gebruiker', '2026-10-20T10:00:00', '2026-10-20T10:00:00')",
+            [],
+        )
+        .unwrap();
+        v90.execute_batch("ALTER TABLE agent_memories DROP COLUMN geldig_tot; PRAGMA user_version = 90;").unwrap();
+        let kolom = |c: &Connection| c.query_row("SELECT COUNT(*) FROM pragma_table_info('agent_memories') WHERE name = 'geldig_tot'", [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(kolom(&v90), 0, "echt een versie-90-database");
+        migrate(&v90).unwrap();
+        let (inhoud, tot, versie): (String, Option<String>, i64) = v90
+            .query_row("SELECT content, geldig_tot, (SELECT user_version FROM pragma_user_version) FROM agent_memories WHERE title = 'Oude herinnering'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap();
+        assert_eq!((inhoud.as_str(), tot, versie, kolom(&v90)), ("De winkel heet Zonnig", None, LATEST, 1), "V91: oude herinnering blijft, zonder einddatum");
+        // V94 (fase D): een database van versie 91 met een herinnering; na de upgrade staat die er nog, nog door niemand
+        // gebruikt, en is er nog geen weekmelding.
+        let v91 = open_in_memory().unwrap();
+        v91.execute(
+            "INSERT INTO agent_memories (agent_id, kind, title, content, source, approved, created_by, created_at, updated_at) \
+             VALUES (NULL, 'voorkeur', 'Oude voorkeur', 'Altijd tutoyeren', 'gebruiker', 1, 'gebruiker', '2026-10-20T10:00:00', '2026-10-20T10:00:00')",
+            [],
+        )
+        .unwrap();
+        v91.execute_batch("DROP TABLE geheugen_gebruik; DROP TABLE briefing_meldingen; PRAGMA user_version = 91;").unwrap();
+        migrate(&v91).unwrap();
+        let (oud, gebruik, meldingen, versie): (String, i64, i64, i64) = v91
+            .query_row(
+                "SELECT content, (SELECT COUNT(*) FROM geheugen_gebruik), (SELECT COUNT(*) FROM briefing_meldingen), (SELECT user_version FROM pragma_user_version) \
+                 FROM agent_memories WHERE title = 'Oude voorkeur'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!((oud.as_str(), gebruik, meldingen, versie), ("Altijd tutoyeren", 0, 0, LATEST), "V94: herinnering blijft, nog niet gebruikt");
+        // Review M2: de oude herinnering is van vóór het tellen: Geheugen zegt "nog niet gebruikt sinds <moment>", geen 0.
+        let m = crate::geheugen::list(&v91, None).unwrap().into_iter().find(|m| m.title == "Oude voorkeur").unwrap();
+        let sinds: String = v91.query_row("SELECT sinds FROM geheugen_gebruik_sinds", [], |r| r.get(0)).unwrap();
+        assert!(sinds.ends_with('Z') && sinds.as_str() > "2026-10-20", "{sinds}");
+        assert_eq!((m.gebruik, m.gebruik_sinds), (Some(Vec::new()), Some(sinds)));
+        let gebruik_fase3: i64 = conn.query_row("SELECT COUNT(*) FROM geheugen_gebruik", [], |r| r.get(0)).unwrap();
+        assert_eq!(gebruik_fase3, 0, "V94: tabel bestaat ook na upgrade vanaf fase 3");
         // V86 (fase A): bestaande testgevallen blijven antwoordgevallen.
         let mode_col: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM pragma_table_info('eval_cases') WHERE name = 'mode')", [], |r| r.get(0)).unwrap();
         assert!(mode_col, "eval_cases.mode ontbreekt na de upgrade");

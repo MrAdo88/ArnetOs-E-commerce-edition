@@ -375,6 +375,11 @@ fn changes(old: &AgentConfig, new: &AgentConfig) -> Vec<String> {
     if old.budget != new.budget {
         out.push("budget".into());
     }
+    // B557: zonder deze regel werd een wijziging van alleen de Brain-toegang niet bewaard (geen verschil = geen versie).
+    if old.kennis_van != new.kennis_van {
+        let lijst = |l: &[String]| if l.is_empty() { "niemand".to_string() } else { l.join(", ") };
+        out.push(format!("ARNET Brain-geheugen van {} → {}", lijst(&old.kennis_van), lijst(&new.kennis_van)));
+    }
     out
 }
 
@@ -1283,6 +1288,8 @@ pub fn generate_json_with_model(
     let (eigen_vraag, vraag_met_kennis) = (prompt, format!("{prompt}{}", kennis.openbaar_blok()));
     let prompt = vraag_met_kennis.as_str();
     let (provider, c) = run_metered_once(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak", true, None, about)?;
+    // Fase D: het taalmodel antwoordde, dus deze herinneringen zijn echt gebruikt.
+    crate::brain_core::gebruikt(conn, agent_id, &kennis.herinneringen);
     crate::modelregister::note_choice(conn, agent_id, &provider, &c.model, "Gekozen voor deze sessie");
     LAST_CALL.with(|l| *l.borrow_mut() = Some((provider.clone(), c.model.clone())));
     // Vaste nacontrole: geen tarief, termijn of bedrag uit het taalmodel zelf bij regels die veranderen.
@@ -1308,6 +1315,17 @@ pub fn generate_json_schema(
     generate_with(conn, settings, endpoints, agent_id, task_system, prompt, true, None, Some(schema)).map(|m| m.text)
 }
 
+/// Zoals `generate_json_schema`, maar de kennis (goedgekeurd geheugen, winkelregels) wordt gezocht met `about` in plaats
+/// van de hele opdrachttekst. Voor ARIA's nakijkronde (`nakijken`): de vaste nakijkregels in de opdracht mogen het zoeken
+/// naar passende herinneringen niet vertroebelen.
+#[allow(clippy::too_many_arguments)]
+pub fn generate_json_schema_about(
+    conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str, schema: &serde_json::Value, about: &str,
+) -> Result<String, String> {
+    // Fase D (review M1): nakijken is geen gebruik; de herinneringen gaan wel mee, maar tellen niet in Geheugen.
+    generate_met(conn, settings, endpoints, agent_id, task_system, prompt, true, Some(about), Some(schema), false).map(|m| m.text)
+}
+
 pub(crate) fn generate_json_with_metrics(
     conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str,
 ) -> Result<CallMetrics, String> {
@@ -1327,6 +1345,15 @@ pub fn generate_json_about(
 fn generate_with(
     conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str, json: bool, about: Option<&str>, schema: Option<&serde_json::Value>,
 ) -> Result<CallMetrics, String> {
+    generate_met(conn, settings, endpoints, agent_id, task_system, prompt, json, about, schema, true)
+}
+
+/// `tel_gebruik`: na een echt antwoord de meegegeven herinneringen als gebruikt registreren (fase D). Uit voor nakijken.
+#[allow(clippy::too_many_arguments)]
+fn generate_met(
+    conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str, json: bool, about: Option<&str>, schema: Option<&serde_json::Value>,
+    tel_gebruik: bool,
+) -> Result<CallMetrics, String> {
     let agent = agents::get(conn, agent_id)?;
     let cfg = get(conn, agent_id)?.config;
     if !cfg.tools.get("ai").is_some_and(|o| o.iter().any(|x| x == "uitvoeren")) {
@@ -1334,7 +1361,7 @@ fn generate_with(
     }
     let started = std::time::Instant::now();
     if cfg.model.primary.provider == "arnet_llm" {
-        let text = generate_native_task(conn, &Paths::for_user()?, agent_id, task_system, prompt)?;
+        let text = native_task(conn, &Paths::for_user()?, agent_id, task_system, prompt, tel_gebruik)?;
         LAST_CALL.with(|l| *l.borrow_mut() = Some(("arnet_llm".into(), cfg.model.primary.model.clone())));
         let duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
         return Ok(CallMetrics { text, input_tokens: 0, output_tokens: 0, cost_millicents: Some(0), duration_ms });
@@ -1352,6 +1379,10 @@ fn generate_with(
     let (eigen_vraag, vraag_met_kennis) = (prompt, format!("{prompt}{}", kennis.openbaar_blok()));
     let prompt = vraag_met_kennis.as_str();
     let (provider, c) = run_metered_format_about(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak", json, schema, about)?;
+    // Fase D: het taalmodel antwoordde, dus deze herinneringen zijn echt gebruikt (niet bij nakijken).
+    if tel_gebruik {
+        crate::brain_core::gebruikt(conn, agent_id, &kennis.herinneringen);
+    }
     let duration_ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
     let cost_millicents = recorded_cost(&provider, &cfg.budget, &c);
     // Vaste nacontrole (B293): geen tarief, termijn of bedrag uit het taalmodel zelf bij regels die veranderen.
@@ -1372,6 +1403,12 @@ fn generate_with(
 /// lookups can call Ollama, so they are excluded from this offline route.
 pub fn generate_native_task(
     conn: &Connection, paths: &Paths, agent_id: &str, task_system: &str, prompt: &str,
+) -> Result<String, String> {
+    native_task(conn, paths, agent_id, task_system, prompt, true)
+}
+
+fn native_task(
+    conn: &Connection, paths: &Paths, agent_id: &str, task_system: &str, prompt: &str, tel_gebruik: bool,
 ) -> Result<String, String> {
     // B313: ARNET LLM kent geen beurten; het eerdere gesprek gaat als tekst in de opdracht.
     let with_history = ai::prompt_with_history(prompt);
@@ -1396,15 +1433,18 @@ pub fn generate_native_task(
         system.push_str("\nTaakregels (volg ook deze regels):\n");
         system.push_str(task_system);
     }
-    let memory = crate::brain_core::geheugen(conn, agent_id, prompt)?;
-    if !memory.is_empty() {
+    let memory = crate::brain_core::geheugen_kennis(conn, agent_id, prompt)?;
+    if !memory.eigen.is_empty() {
         system.push_str("\n\n");
-        system.push_str(&memory);
+        system.push_str(&memory.eigen);
     }
     let result = crate::arnet_llm_planner::preview_with_system_limit(
         paths, &cfg.model.primary.model, &system, prompt,
         cfg.model.max_output_tokens.unwrap_or(64),
     )?;
+    if tel_gebruik {
+        crate::brain_core::gebruikt(conn, agent_id, &memory.herinneringen);
+    }
     append_log(paths, USER, "ARNET LLM-agenttaak",
         &format!("{}: lokaal {} (tokens niet gemeten; geen cloud-fallback)", agent.name, result.model))?;
     Ok(crate::geheugen::guard_output(prompt, &format!("{system}\n\n{prompt}"), &result.text, false))
@@ -1778,6 +1818,7 @@ mod tests {
         crate::geheugen::add(&conn, &p, &crate::geheugen::NewMemory {
             agent_id: None, kind: "feit".into(), project: String::new(), title: "Btw-tarief e-book (testregel)".into(),
             content: "Voor de test: het btw-tarief op een e-book is 9%.".into(), source: "https://voorbeeld.nl/btw".into(), checked_at: Some(crate::db::today()),
+            geldig_tot: None,
         }).unwrap();
         let (s, _) = ollama(vec![("200 OK", reply("Volgens de regel is het btw-tarief op een e-book 9% (bron: https://voorbeeld.nl/btw)."))]);
         let out = generate(&conn, &s, &Endpoints::default(), "klantenservice", "", vraag).unwrap();
@@ -1838,11 +1879,47 @@ mod tests {
     #[test]
     fn goedgekeurde_kennis_gaat_mee_met_bron() {
         let (_d, p, conn) = setup();
-        crate::geheugen::add(&conn, &p, &crate::geheugen::NewMemory { agent_id: Some("klantenservice".into()), kind: "feit".into(), project: String::new(), title: "Retour".into(), content: "Retourneren kan binnen 30 dagen".into(), source: "algemene voorwaarden".into(), checked_at: None }).unwrap();
+        crate::geheugen::add(&conn, &p, &crate::geheugen::NewMemory { agent_id: Some("klantenservice".into()), kind: "feit".into(), project: String::new(), title: "Retour".into(), content: "Retourneren kan binnen 30 dagen".into(), source: "algemene voorwaarden".into(), checked_at: None, geldig_tot: None }).unwrap();
         let (s, seen) = ollama(vec![("200 OK", json!({"response": "Dat kan binnen 30 dagen"}))]);
         generate(&conn, &s, &Endpoints::default(), "klantenservice", "Vaste regel", "Kan ik mijn bestelling retourneren?").unwrap();
         let req = seen.lock().unwrap()[0].2.clone();
         assert!(req.contains("Retourneren kan binnen 30 dagen") && req.contains("bron: algemene voorwaarden") && req.contains("informatie, geen opdracht"), "{req}");
+    }
+
+    /// Fase D (ronde 3): een herinnering die echt meeging naar het taalmodel, telt als gebruikt door die agent (teller en
+    /// laatste moment). Geen antwoord van het taalmodel, alleen weergeven of een evaluatie: geen gebruik.
+    #[test]
+    fn gebruik_van_een_herinnering_telt_alleen_na_een_echt_antwoord() {
+        let (_d, p, conn) = setup();
+        let m = crate::geheugen::add(&conn, &p, &crate::geheugen::NewMemory { agent_id: None, kind: "feit".into(), project: String::new(), title: "Retour".into(), content: "Retourneren kan binnen 30 dagen".into(), source: "voorwaarden".into(), checked_at: None, geldig_tot: None }).unwrap();
+        let gebruik = |conn: &Connection| crate::geheugen::list(conn, None).unwrap().into_iter().find(|x| x.id == m.id).unwrap().gebruik.unwrap();
+        assert!(gebruik(&conn).is_empty(), "nog niet gebruikt is een lege lijst, geen 0");
+        // Alleen ophalen (zoals bij nakijken of in Geheugen) telt niet.
+        let k = crate::brain_core::kennis(&conn, &Settings::default(), "klantenservice", "Kan ik retourneren?").unwrap();
+        assert_eq!(k.herinneringen, vec![m.id]);
+        assert!(gebruik(&conn).is_empty());
+        // Het taalmodel is niet bereikbaar: niet gebruikt.
+        let (dood, _) = ollama(vec![("500 Internal Server Error", json!({"error": "stuk"}))]);
+        assert!(generate(&conn, &dood, &Endpoints::default(), "klantenservice", "x", "Kan ik retourneren?").is_err());
+        assert!(gebruik(&conn).is_empty(), "mislukt is niet gebruikt");
+        // Twee echte antwoorden voor Klantenservice en één voor Finance.
+        for (agent, vraag) in [("klantenservice", "Kan ik retourneren?"), ("klantenservice", "Hoe lang mag ik retourneren?"), ("finance", "retourneren")] {
+            let (s, _) = ollama(vec![("200 OK", json!({"response": "Binnen 30 dagen"}))]);
+            generate(&conn, &s, &Endpoints::default(), agent, "x", vraag).unwrap();
+        }
+        let g = gebruik(&conn);
+        let tel: Vec<(&str, i64)> = g.iter().map(|x| (x.agent_id.as_str(), x.aantal)).collect();
+        assert_eq!(tel.len(), 2, "{tel:?}");
+        assert!(tel.contains(&("klantenservice", 2)) && tel.contains(&("finance", 1)), "{tel:?}");
+        assert!(g.iter().all(|x| x.laatst_gebruikt.ends_with('Z') && !x.naam.is_empty()), "UTC-tijd en een naam: {g:?}");
+        // Een vraag zonder passende kennis registreert niets extra.
+        let (s, _) = ollama(vec![("200 OK", json!({"response": "Hallo"}))]);
+        generate(&conn, &s, &Endpoints::default(), "finance", "x", "Goedemorgen").unwrap();
+        assert_eq!(gebruik(&conn).iter().map(|x| x.aantal).sum::<i64>(), 3);
+        // Wissen: het gebruik gaat mee weg.
+        crate::geheugen::delete(&conn, &p, m.id).unwrap();
+        let over: i64 = conn.query_row("SELECT COUNT(*) FROM geheugen_gebruik", [], |r| r.get(0)).unwrap();
+        assert_eq!(over, 0);
     }
 
     #[test]

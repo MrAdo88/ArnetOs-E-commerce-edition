@@ -3,6 +3,7 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import { localDay, ruleStale, RULE_STALE_DAYS } from "../lib/rules";
+import { useT } from "../i18n";
 import type { Agent, AgentConfig, EvalMethod, EvalMode, EvalOverview, EvalResult, ImproveOverview, ImprovePolicy, Improvement, Memory, MemoryKind, ModelCompareReport, NewMemory } from "../lib/types";
 
 const KINDS: [MemoryKind, string][] = [
@@ -42,7 +43,10 @@ function Status({ message }: { message: Message }) {
   );
 }
 
-const emptyMemory = (agentId: string): NewMemory => ({ agent_id: agentId, kind: "feit", project: "", title: "", content: "", source: "", checked_at: null });
+const emptyMemory = (agentId: string): NewMemory => ({ agent_id: agentId, kind: "feit", project: "", title: "", content: "", source: "", checked_at: null, geldig_tot: null });
+
+/** De velden van een bestaande herinnering, om te wijzigen of te verlengen. */
+const asNew = (m: Memory): NewMemory => ({ agent_id: m.agent_id, kind: m.kind, project: m.project, title: m.title, content: m.content, source: m.source, checked_at: m.checked_at ?? null, geldig_tot: m.geldig_tot ?? null });
 
 /** B153 (AUIC fase 4): van welke andere agents deze agent de goedgekeurde kennis mag gebruiken. Standaard niemand;
  * het is per agent en niet wederzijds, en wordt als nieuwe versie van de instellingen bewaard (terug te zetten). */
@@ -105,8 +109,11 @@ function ShareKnowledge({ agent, onSaved }: { agent: Agent; onSaved: () => Promi
 /** Geheugen (B62): wat de agent weet. Voorstellen van de agent tellen pas na jouw goedkeuring. */
 export function MemoryTab({ agent }: { agent: Agent }) {
   const { backend } = useApp();
+  const { t } = useT();
   const [items, setItems] = useState<Memory[]>([]);
   const [form, setForm] = useState<NewMemory>(emptyMemory(agent.id));
+  // Fase C: de nieuwe einddatum per verlopen herinnering (verlengen).
+  const [extendTo, setExtendTo] = useState<Record<number, string>>({});
   const [editing, setEditing] = useState<number | null>(null);
   const [onlyStale, setOnlyStale] = useState(false);
   const load = useCallback(async () => setItems(await backend.memoryList(agent.id)), [backend, agent.id]);
@@ -124,14 +131,61 @@ export function MemoryTab({ agent }: { agent: Agent }) {
   const row = (m: Memory) => (
     <li key={m.id}>
       <span className="badge off">{m.checked_at ? "Regel die verandert" : (KINDS.find(([k]) => k === m.kind)?.[1] ?? m.kind)}</span>{" "}
-      {ruleStale(m.checked_at) && <span className="badge danger">Verlopen: kijk de bron na</span>} <strong>{m.title}</strong>
+      {ruleStale(m.checked_at) && <span className="badge danger">Verlopen: kijk de bron na</span>}
+      {m.verlopen && <span className="badge danger">{t("memory.expired")}</span>} <strong>{m.title}</strong>
       {m.project && <span className="muted"> · project {m.project}</span>}
       {m.agent_id === null && <span className="muted"> · gedeeld met alle agents</span>}
       <div className="pre-line">{m.content}</div>
       <div className="card-note">
         bron: {m.source} · {m.checked_at ? `bron nagekeken op ${m.checked_at}` : formatDateTime(m.updated_at)}
         {ruleStale(m.checked_at) && ` · langer dan ${RULE_STALE_DAYS} dagen geleden: agents gebruiken deze regel niet meer als feit`}
+        {m.geldig_tot && !m.verlopen && ` · ${t("memory.validUntilShort", { date: m.geldig_tot })}`}
       </div>
+      {m.approved && m.gebruik && (
+        <div className="card-note" title={t("memory.usedHint")}>
+          {m.gebruik.length === 0
+            ? m.gebruik_sinds
+              ? t("memory.usedNeverSince", { date: formatDateTime(m.gebruik_sinds) })
+              : t("memory.usedNever")
+            : t("memory.usedBy", {
+                list: m.gebruik.map((g) => t("memory.usedItem", { name: g.naam, count: String(g.aantal), when: formatDateTime(g.laatst_gebruikt) })).join(", "),
+              })}
+        </div>
+      )}
+      {m.verlopen && m.geldig_tot && (
+        <div className="stack">
+          <p className="card-note">{t("memory.expiredNote", { date: m.geldig_tot })}</p>
+          <div className="row">
+            <label className="field">
+              <span>{t("memory.extendLabel")}</span>
+              <input
+                type="date"
+                aria-label={`${t("memory.extendLabel")}: ${m.title}`}
+                min={localDay()}
+                value={extendTo[m.id] ?? ""}
+                onChange={(e) => setExtendTo({ ...extendTo, [m.id]: e.target.value })}
+              />
+            </label>
+            <button
+              className="btn primary"
+              disabled={busy || !extendTo[m.id]}
+              onClick={() =>
+                run(async () => {
+                  const date = extendTo[m.id];
+                  const r = await backend.memoryUpdate(m.id, { ...asNew(m), geldig_tot: date });
+                  setExtendTo(({ [m.id]: _, ...rest }) => rest);
+                  return t("memory.extended", { title: r.title, date });
+                })
+              }
+            >
+              {t("memory.extend")}
+            </button>
+            <button className="btn ghost" disabled={busy} onClick={() => run(async () => t("memory.extendedNoEnd", { title: (await backend.memoryUpdate(m.id, { ...asNew(m), geldig_tot: null })).title }))}>
+              {t("memory.extendNoEnd")}
+            </button>
+          </div>
+        </div>
+      )}
       {!m.approved && m.created_by === "startset" && (
         <div className="card-note">
           Voorstel uit de startset van ARNET: een samenvatting van de bron, niet nagekeken door een jurist of belastingadviseur. Open de bron en keur dit pas goed als het klopt.
@@ -148,7 +202,7 @@ export function MemoryTab({ agent }: { agent: Agent }) {
           disabled={busy}
           onClick={() => {
             setEditing(m.id);
-            setForm({ agent_id: m.agent_id, kind: m.kind, project: m.project, title: m.title, content: m.content, source: m.source, checked_at: m.checked_at ?? null });
+            setForm(asNew(m));
           }}
         >
           Wijzigen
@@ -276,6 +330,11 @@ export function MemoryTab({ agent }: { agent: Agent }) {
       <label className="field">
         <span>Inhoud</span>
         <textarea aria-label="Inhoud kennis" rows={3} value={form.content} onChange={(e) => setForm({ ...form, content: e.target.value })} />
+      </label>
+      <label className="field">
+        <span>{t("memory.validUntil")}</span>
+        <input aria-label={t("memory.validUntil")} type="date" value={form.geldig_tot ?? ""} onChange={(e) => setForm({ ...form, geldig_tot: e.target.value || null })} />
+        <small className="muted">{t("memory.validUntilHint")}</small>
       </label>
       {!editing && (
         <label className="row">

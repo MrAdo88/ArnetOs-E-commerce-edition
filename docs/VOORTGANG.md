@@ -18,6 +18,189 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Leesbaarheid, lettertypes, chat-kleurrollen en compacte schermen (B574) (20-12)
+
+✅ Gebouwd en getest (Pakket 1 + 2, met behoud van de neongroene ARNET-huisstijl):
+- **Lettertypes (100% offline):** keuze uit `Inter`, `Atkinson Hyperlegible`, `Lexend`, `Plus Jakarta Sans` en `Systeem`, plus **Leesruimte** (`Ruim` standaard / `Normaal`) en **Chat-kleuren** (`ARNET Neon` / `Hoog contrast` / `Rustig`) in *Instellingen → Weergave* (met live voorbeeldkaart) en het profielmenu.
+- **Kleurrollen in de chat:** jouw berichten blijven neongroen, ARIA's antwoorden krijgen een rustige paarse zijlijn en ruime alinea-afstand, vragen van ARIA aan jou springen automatisch uit in een warm-amber **Vraag van ARIA**-blok, en ARNET-systeemnoten staan los in een rustig blauwgrijs kader.
+- **Betere alinea's:** ARIA's systeemprompt stuurt op korte alinea's (max. 2–3 zinnen met witregels) en een losse laatste alinea voor vragen aan jou.
+- **Drukke schermen opgeschoond:** de langste uitlegblokken op *Instellingen*, *Webshop*, *Voice Studio*, *AI Connect* en *Agent-instellingen* tonen nu één korte kernzin met `Meer uitleg ▾`.
+
+## Drie herstellingen uit de live test met ARIA (B573) (20-12)
+
+✅ Gebouwd, getest en samengevoegd:
+- **Terminal-tijdslimiet stopt op Windows de hele procesboom:** `aria_terminal::draai` gebruikt nu het Windows-taakobject (`engineering::begrenzing::Taak`), zodat bij een timeout ook onderliggende `cargo`/`rustc`-processen direct stoppen.
+- **Geen onterechte broncode-waarschuwing op webonderzoek:** `code_claim_note` komt alleen bij echt code- of werkmapwerk, en `belofte_controle` toetst alleen ARIA's eigen antwoord (vóór ARNET's eigen noten).
+- **SumatraPDF en vergelijkbare Windows-programma's sluiten weer netjes:** `desktop_apps::close_with` probeert op Windows naast `taskkill /IM` nu ook een nette `CloseMainWindow()` op numerieke proces-id's (nooit geforceerd).
+
+## Nachtelijke ARIA live test: vier herstellingen (waarvan één door ARIA zelf gecodeerd) (B572) (19-12)
+
+✅ Gebouwd, getest en samengevoegd. Direct uit de live tests met ARIA op downloaden/installeren, tool-koppeling en zelf-codering:
+- **Notepad++ sluiten werkt weer (door ARIA zelf gecodeerd):** `veilige_windows_exe` in `desktop_apps.rs` laat nu ook `+` toe (zoals `notepad++.exe`), met unit-test `plus_mag_in_windows_procesnaam` die ARIA zelf schreef en via Toepassen invoegde.
+- **Bureaublad-snelkoppelingen op Windows herkend:** `desktop_apps` scant na het Startmenu ook losse `.lnk`-bestanden op het bureaublad (alleen bovenste laag; Startmenu houdt altijd voorrang), zodat stille winget-installaties zoals SumatraPDF direct worden gevonden en gekoppeld kunnen worden.
+- **Beloftecontrole scherper:** `belofte_controle.rs` stript markdown-opmaak (`**Toepassen**`) en vangt ook `"staat de testknop … klaar"` zonder voorstel.
+- **Gerichte `cargo test` in ARIA's terminal op Windows zonder MSVC:** `aria_terminal::shell` kiest nu ook automatisch de GNU-bouwketen als MSVC ontbreekt.
+
+## Lange zelfprogrammeer-gesprekken met ARIA verbeterd (B571) (19-12)
+
+✅ Gebouwd en getest. Vervolg op fase 4 van de live test (18-12):
+- **Oorspronkelijke opdracht blijft zichtbaar:** ook na 40+ berichten of kliks blijft het begin van de opdracht (tot 1200 tekens) vast bovenaan de context staan, naast een compact lijstje van eerder toegepaste bestanden en testruns. Klik-opdrachten drukken echte gebruikersberichten niet meer weg.
+- **`"ga verder"` houdt het echte doel vast:** bij automatische vervolgstappen na `"ga verder"` ziet ARIA de laatste inhoudelijke opdracht in plaats van alleen `"ga verder"`.
+- **Tot 6 automatische stappen bij code-/werkmapwerk** (in kern, `Chat.tsx` en `mock.ts`), terwijl gewone vervolgstappen op 3 blijven en internetonderzoek op 5. Elke wijziging en test blijft achter jouw klik op Toepassen/Bevestigen.
+- **Getest:** alle `assistent`-kerntests (114/114), TypeScript (`tsc --noEmit`), `npm run build`, en Vitest (`ChatBroncode`, `ChatFollowUp`, `ChatTerminal`: 15/15). **Niet getest:** nog niet live in een nieuw 40-stappen AI-gesprek en nog niet opnieuw als desktop-exe geïnstalleerd.
+
+## Drie open punten uit de ARIA live test hersteld (B570) (19-12)
+
+✅ Gebouwd en getest. Vervolg op de live test van 18-12 (B569):
+- **ARIA's testknop op Windows zonder MSVC:** gebruikt automatisch de geïnstalleerde GNU-bouwketen (`stable-x86_64-pc-windows-gnu`) als Microsoft Build Tools ontbreken en de gebruiker geen eigen bouwketen instelde.
+- **Agent-rechten in de instellingen-geschiedenis:** wijzigingen via `"stel agent … in"` (rechten, model en profiel) verschijnen nu ook in de instellingen-geschiedenis en zijn vanuit daar terug te zetten. De harde grens voor de CEO-agent (geen ruimere rechten via chat) geldt nu ook op deze route.
+- **Vrije namen van automatiseringen:** `"pauzeer de automatisering met de weekcheck op vrijdag"` en `"zet de automatisering … op pauze / weer aan"` worden herkend op trefwoorden (titel + schema); bij twijfel tussen twee automatiseringen wordt nooit gegokt.
+- **Getest:** Rust-kern (`engineering`, `aria_instellingen`, `instellingen_cockpit`, `arnet_broncode`: 41 geslaagd, 0 mislukt; plus live Windows-test zonder `RUSTUP_TOOLCHAIN`), TypeScript (`tsc --noEmit`), Vitest (`ariaActies`, `ChatEenVoorstel`, `InstellingenTabel`: 88/88 geslaagd), `npm run build`. **Niet getest:** volledige `--lib`-suite, volledige schermtest-suite, `clippy` en nog niet opnieuw gebouwd/geïnstalleerd als desktop-exe.
+
+## Live test van ARIA: herstellingen en twee eigen vaardigheden (B569) (18-12)
+
+✅ Gebouwd en getest. Een website bouwen via de chat werkt weer (gaf "Onbekende agent: aria"). ARIA kan nu ook wijzigingen van meer regels en in de grote bestanden aan haar eigen code voorstellen. Nieuw: "welke programma's zijn gekoppeld?" geeft de lijst met programma's die ARIA mag bedienen, en een beloofde knop die er niet is krijgt een eerlijke zin eronder.
+- **Getest:** kern (`websitebouwer`, `arnet_broncode`, `programmas_tonen`, `belofte_controle`, `beloofde_knop_zonder_voorstel_wordt_eerlijk_benoemd`, volledige `--lib`), Vitest `ariaActies`, tsc.
+- **Nog open:** ARIA's eigen testknop werkt alleen met de standaard-bouwketen; agent-rechten via de chat komen niet in de instellingen-geschiedenis.
+
+## Instellingen-cockpit: één kaart per voorstel in de chat (B568) (18-12)
+
+✅ Gebouwd en getest. Vraag je hetzelfde instellingen-voorstel twee keer, dan staat er nog maar één kaart met Bevestigen; de herhaling toont een korte regel dat het voorstel hierboven al klaarstaat.
+- **Getest:** Vitest `ChatEenVoorstel.test.tsx` (nieuw), alle `Chat*`-tests (17 bestanden), `InstellingenTabel`, `ariaActies`; tsc.
+
+## Instellingen-cockpit: "wacht op Bevestigen" in de tabel (B567) (18-12)
+
+✅ Gebouwd en getest. Klik je in de instellingen-tabel een schakelaar om, dan staat er meteen "wacht op Bevestigen (#12: aan)" bij en kun je hem niet nog eens klikken; open je de tabel opnieuw terwijl het voorstel open staat, dan zie je dat ook. Een voorstel dat vervalt omdat je weer de huidige waarde koos, zegt nu "er is niets veranderd" in plaats van naar een niet-bestaand nieuwer voorstel te verwijzen.
+- **Getest:** kern (`b567_tabel_toont_open_voorstel_en_vervallen_tekst`, alle `instellingen_cockpit`-tests, volledige `--lib`), Vitest (`InstellingenTabel.test.tsx` nieuw, `ariaActies`, `ChatTerminal`), tsc.
+
+## Instellingen-cockpit: één open voorstel per instelling (B561) (18-12)
+
+✅ Gebouwd en getest. Klik je twee keer op dezelfde schakelaar, dan krijg je hetzelfde voorstel terug in plaats van een tweede dat daarna mislukt. Zet je de schakelaar terug vóór Bevestigen, of stelt ARIA een andere waarde voor, dan vervalt het oude voorstel ("vervangen") en geldt alleen de nieuwste knop.
+- **Getest:** kern (`b561_een_open_voorstel_per_instelling`, alle `instellingen_cockpit`-tests en de volledige `--lib`), Vitest (`ariaActies`, `ChatTerminal`), tsc.
+
+## "Ga verder met …" pakt het gesprek op als er geen projectbestand is (B560) (18-12)
+
+- **Probleem:** "ga door met de afbeeldingen voor shopify" gaf "Mislukt: ik vind geen projectbestand", omdat de zin altijd als bestandsplan (B134) werd gelezen.
+- **Oplossing:** `Chat.tsx` kijkt bij een getypte zin eerst of er een passend projectbestand is. Zonder bestand gaat de zin naar de AI met het gesprek erbij; met bestand blijft het plan.
+- **Getest:** `ChatFollowUp.test.tsx` (twee nieuwe tests: zonder bestand naar de AI, met bestand het plan).
+
+## Instellingen-cockpit: vijf punten uit de live test (B559) (18-12)
+
+✅ Gebouwd en getest. Live test met ARIA (Claude Opus 5.5) op 18-12: tonen, wijzigen na Bevestigen met controle, geschiedenis, terugzetten, "Niet doen" en de grenzen werkten. Daaruit vijf punten:
+- **CEO-agent = ARIA zelf:** meer rechten, budget of Brain-toegang voor de CEO-agent kan niet meer via de chat (ook niet bij een al opgeslagen voorstel); strenger en een ander model wel.
+- **Lokale tijd** in de geschiedenis (was UTC).
+- **Geschiedenis één keer:** de chat noemt het aantal, de lijst eronder de details, met wie voorstelde en wie bevestigde of afwees.
+- **Spreeksnelheid** toont 1.2 in plaats van 1.2000000476837158; kommagetallen op 2 decimalen, ook bij de controle na het schrijven.
+- **ARIA kent de velden** per onderwerp bij naam (bijv. geheugenbescherming onder brain).
+- **Getest:** kern (`b559_*`, alle `instellingen_cockpit`-tests), Vitest (`ariaActies`, `ChatTerminal`), tsc. **Niet getest:** opnieuw live met ARIA na deze fix.
+
+## ARIA als cockpit voor alle instellingen (B557) (17-12)
+
+✅ Gebouwd en getest. Audit en plan: [ARIA-INSTELLINGEN-COCKPIT.md](ARIA-INSTELLINGEN-COCKPIT.md). Database nu SCHEMA_V92.
+- **Zien:** "toon de rechten van de Shopify-agent" (of "toon instellingen systeem/modellen/koppelingen/workflows/brain/weergave/aria") geeft een tabel in de chat met de echte waarden uit ARNET, met schakelaars.
+- **Wijzigen:** elke schakelaar of vraag aan ARIA wordt eerst een voorstel (nu → straks, gevolg, risico). Pas na *Bevestigen* wordt het bewaard; daarna leest ARNET de waarde opnieuw en zegt eerlijk of het gelukt is. *Niet doen* of 15 minuten wachten: er gebeurt niets.
+- **Geschiedenis en terugzetten:** "wat is er gisteren gewijzigd?" toont wie, wanneer, oud → nieuw en de uitkomst, met de knop *Terugzetten* (weer een voorstel met Bevestigen).
+- **Grenzen:** ARIA verhoogt nooit haar eigen rechten; betalen, ruimere geldlimieten, meer zelfstandigheid, meer toegang voor andere AI-apps (MCP) en een veiligheidsinstelling uitzetten kan niet via de chat (dat doe je zelf in het venster). Geen sleutels of persoonlijke gegevens in de tabel. De noodstop houdt alles tegen.
+- **Fix:** alleen de ARNET Brain-toegang van een agent wijzigen werd niet bewaard; nu wel.
+
+## Drie foutjes uit het REA-installatiegesprek hersteld (B549) (16-12)
+
+✅ Na de echte installatie van REA via ARIA (B546 werkte: kaart, één klik, setup code 0, eigen controle 7/7).
+- **Dubbele uitkomst:** een opdracht die ARIA zelf draaide, stond twee keer in het gesprek. Nu één keer.
+- **Op naam van de gebruiker:** die opdracht stond er als klik van de gebruiker. Nu als uitkomst van ARIA; de grens van automatische vervolgstappen telt daardoor gewoon door.
+- **Onterechte bewijsnoot:** wat ARIA uit een andere sessie las, telde als haar eigen onderzoek op internet en zette de bewijscontrole aan. Nu niet meer.
+- **Getest:** kern 12/12 (`b549_…`, b535, b536), chattest `ChatTerminal.test.tsx`, tsc schoon. Niet live getest met de echte AI.
+
+## Amazon-bestellingen lezen; stille week ook voor Amazon (B566) (18-12)
+
+✅ Op main. ARNET leest bij elke Amazon-ronde de bestellingen van 35 dagen (Orders API, geen klantgegevens) en bewaart ze; de stille week kijkt nu ook naar Amazon. Nodig: rol "Inventory and Order Tracking" in je Amazon-ontwikkelaarsapp (Instellingen → Amazon zegt het erbij). Amazon-bestellingen tellen niet mee voor voorraad doortellen of verkopen per product (geen SKU per bestelling). Getest met een nagebootste Amazon (`amazon::tests::b566_*`, `stille_week::tests::b566_*`); nog niet tegen een echt Amazon-account.
+
+## Stille week ook voor WooCommerce en bol.com (B565) (18-12)
+
+✅ Op main. Vervolg op fase D (B558), die alleen Shopify deed.
+- **Kern (`stille_week.rs`):** dezelfde regels als bij Shopify, gelezen uit de bewaarde verkopen (`channel_sales`); eerst de koppeling (fout, niet meer ingesteld of bestellingen langer dan 24 uur niet opgehaald). Per winkel een eigen regel in de briefing en een eigen "één keer per week".
+- **Eerlijk:** bij bol.com staat erbij dat afgehandelde bestellingen maar 48 uur zichtbaar zijn. Amazon niet: ARNET leest geen Amazon-bestellingen.
+- **Getest:** `stille_week::tests` (WooCommerce: koppeling eerst, geannuleerd telt niet, twee regels van één bestelling tellen één keer; bol.com: weinig bestellingen is geen stille week, kanttekening 48 uur) en de bestaande `ceo::` en `verkopen` tests.
+
+## Wie gebruikte een herinnering, leren van bijsturen, stille week (B558, ARIA-interview ronde 3 fase D) (16-12)
+
+✅ Gebouwd en lokaal getest op de werktak `claude/aria-wensen-d` (nog niet samengevoegd). Database nu SCHEMA_V94.
+- **Wie gebruikte een herinnering:** in Geheugen staat onder elke goedgekeurde herinnering "Gebruikt door: Marketing (3×, laatst …)" of "Nog door geen enkele agent gebruikt.". Het telt alleen als de herinnering echt meeging naar het taalmodel van een agent en er een antwoord kwam; bekijken, nakijken en evaluaties tellen niet. ARIA gebruikt de CEO-agent, dus haar gebruik staat als "CEO". De demo heeft geen echte AI: daar staat alles als nog niet gebruikt.
+- **Leren van bijsturen:** zeg je in de chat "nee, ik bedoelde voor Instagram", of vraag je binnen 10 minuten vrijwel hetzelfde opnieuw met een paar woorden erbij ("maak een *korte* post over de yogamat"), dan stelt ARIA één voorkeur voor ("Voorstel voor mijn geheugen: …"). Die wacht bij Geheugen op jouw ja. Niet bij "ik bedoelde het niet zo", precies dezelfde vraag, andere getallen, een "niet" erbij, e-mailadressen, lange nummers of sleutels; en nooit twee keer hetzelfde.
+- **Stille week:** komen er een week lang geen bestellingen binnen terwijl er normaal minstens 2 per week zijn, dan zegt de dagelijkse briefing dat. Werkt de winkelkoppeling niet (fout, langer dan een dag niet bijgewerkt of niet meer ingesteld), dan zegt de briefing "Koppeling controleren" in plaats van "geen verkopen". Geen gegevens is geen stille week. Hooguit één keer per week. Alleen Shopify.
+- **Na de review (16-12):** nakijken telt niet als gebruik, net als een verlopen regel; herinneringen van vóór de upgrade tonen "Nog niet gebruikt sinds <datum>". Bijsturen: een vervangen woord ("Instagram" → "Facebook") is geen aanvulling; "ik bedoelde …" geldt hooguit 30 minuten en niet als er een vraag volgt; een mogelijke naam van een klant of persoon geeft geen voorstel. Stille week: alle niet-geannuleerde bestellingen tellen (ook nog niet betaald), bestellingen in minstens 3 van de 4 weken nodig, "afgelopen 7 dagen" = vandaag en 6 dagen ervoor.
+- **Kern:** `geheugen.rs` (gebruik, `context_met_ids`), `brain_core.rs` (`Kennis::herinneringen`, `gebruikt`), `agentconfig.rs`, `leren.rs`, nieuw `bijsturen.rs`, `assistent.rs`, `shopify.rs` (`week_stand`), `ceo.rs` (briefing), SCHEMA_V94 (`db.rs`). Interface: Geheugen (`AgentKnowledge.tsx`), `types.ts`, nl/en/ar; demo `mock.ts` + `lib/bijsturen.ts` + `lib/stilleWeek.ts`.
+- **Getest:** kern (gebruik telt pas na een echt antwoord, niet bij ophalen of een mislukte aanroep, per agent apart, weg met de herinnering; bijsturen met positieve en negatieve voorbeelden, via de chat met een nagebootst taalmodel, niet dubbel; stille week: geen gegevens, normaal weinig, geannuleerd telt niet, koppeling stuk/verouderd/niet ingesteld, één keer per week, AI laat de regel niet weg; upgrade V91→V94 met een bestaande herinnering); Vitest (Geheugen toont gebruik en "nog niet gebruikt", demo-bijsturen en demo-stille week volgen de kern). **Niet getest:** met een echt taalmodel en een echte Shopify-winkel; de app op een scherm.
+
+**Zelf testen:**
+1. Agents → Instellingen (bijv. Marketing) → Geheugen: onder elke goedgekeurde herinnering staat "Nog door geen enkele agent gebruikt." Laat de agent iets doen waar die herinnering bij past (of vraag ARIA iets erover) en open Geheugen opnieuw: "Gebruikt door: …".
+2. Vraag ARIA "maak een post over de nieuwe yogamat" en zeg daarna "nee, ik bedoelde voor Instagram": onder het antwoord staat "Voorstel voor mijn geheugen: …"; het voorstel staat bij Geheugen en wacht op jou. "Ik bedoelde het niet zo" geeft geen voorstel.
+3. De stille week zie je pas als er echt een week geen bestellingen zijn; met de tests is dat nagebootst.
+
+## Afwijsreden overal, seintje vóór geheugenvoorstellen vervallen, einddatum bij een herinnering (B553, ARIA-interview ronde 3 fase C) (16-12)
+
+✅ Gebouwd en lokaal getest op de werktak `claude/aria-wensen-c` (nog niet samengevoegd), met de punten uit de review verwerkt. Database nu SCHEMA_V91.
+- **Afwijsreden overal:** de vraag "Waarom wijs je dit af? (optioneel)" staat nu ook bij *Afwijzen* in de rechterkolom ("Wacht op jou"), in de sessiekolom van het ARIA-gesprek (*Direct afwijzen*) en bij de afwijsknoppen in de chat. Overslaan mag, *Toch niet* gaat terug, en levert de afwijzing een geheugenvoorstel op, dan staat er "ARIA stelt voor dit te onthouden" met de knop *Bekijk bij Geheugen*. Vragen om toegang tot je computer houden de gewone knoppen.
+- **Seintje vóór voorstellen vervallen:** in de dagelijkse briefing één regel als er geheugenvoorstellen binnen 5 dagen vervallen ("2 geheugenvoorstellen vervallen binnen 5 dagen; zeg 'loop de geheugenvoorstellen door'"). Geen regel als er geen zijn. ARIA weet het ook.
+- **Einddatum bij een herinnering:** in Geheugen het veld *Geldig tot (optioneel)*; of in de chat "onthoud tot 31 december dat de actie loopt" of "onthoud dat de actie loopt tot eind december". Na die dag gebruiken ARIA en de agents de herinnering niet meer; in Geheugen staat ze als **Verlopen**, met *Verlengen* (nieuwe datum), *Zonder einddatum* of *Wissen*. Twijfelt ARNET over de datum ("tot vrijdag", "tot december"), dan bewaart het de herinnering zonder einddatum en zegt dat. "Tot 2-3 dagen", "tot 1/2 van de voorraad" en "korting tot 10-20%" zijn geen datum. De herkenning kent alleen Nederlands en Engels. Een bewaard ARIA-antwoord (FastPath) dat op een verlopen herinnering steunde, wordt niet meer hergebruikt. Sla je een verlopen koppelingsvoorkeur opnieuw op, dan geldt hij weer (einddatum eraf).
+- **Toegang tot je computer:** vragen om een map, venster of programma houden overal de directe afwijsknop, zonder redenkeuze.
+- **Kern:** `geheugen.rs` (einddatum, `lees_einddatum`, `bijna_vervallen`), SCHEMA_V91 (`db.rs`), briefing (`ceo.rs`), chat "onthoud tot …" (`assistent.rs`), winkeldoelen (`bedrijfscontext.rs`), brein-feit. Interface: `RightRail.tsx`, `SessionActivityPanel.tsx`, `Chat.tsx`, Geheugen (`AgentKnowledge.tsx`); demo `mock.ts` + `lib/einddatum.ts`; nl/en/ar.
+- **Getest:** kern (FastPath-antwoord vóór en na de einddatum, winkeldoel met verlopen einddatum, aantallen/percentages geen datum, datum zonder voorloopnullen geweigerd, verlopen koppelingsvoorkeur geldt weer, briefing niet dubbel, brein-feit telt verlopen niet mee, upgrade V90→V91 met een bestaande herinnering; einddatum bewaard, verlopen niet in de context ook niet via Brain, verlengen werkt, datum in het verleden geweigerd, "onthoud tot …" herkend en twijfelgevallen niet, chat zonder AI-aanroep, briefing-regel bij voorstellen van 25–30 dagen en niet bij 0 of na goedkeuren, ook als de AI de briefing schrijft, upgradetest V91); Vitest (toegang tot de computer zonder redenkeuze in sessiekolom en chat; redenkeuze in de rechterkolom, de sessiekolom en de chat, met "Toch niet", overslaan en de melding naar Geheugen; datumveld, label Verlopen en Verlengen in Geheugen; demo volgt de kern). Alleen op Linux; geen echte AI en niet in de gebouwde desktop-app.
+
+**Zelf testen:**
+1. Agents → Instellingen (bijv. Marketing) → Geheugen → vul titel en inhoud in, kies bij *Geldig tot* morgen → Toevoegen: onder de herinnering staat "geldig tot en met …".
+2. Zeg tegen ARIA "onthoud tot 31 december dat de kerstactie loopt": ARIA antwoordt met "Geldig tot en met 31 december …". Zeg "onthoud dat de voorjaarsactie loopt tot vrijdag": ARIA zegt dat ze geen einddatum heeft gezet.
+3. Wijs in de rechterkolom ("Wacht op jou") of in de chat een goedkeuring af: je krijgt de redenen te zien; *Toch niet* brengt je terug.
+4. Een verlopen herinnering en de briefing-regel zie je pas na de einddatum of na 25 dagen; in de demo is dat met de tests nagebootst.
+
+## ARIA en de terminal: één goedkeuring per taak, eerlijk over wat er gebeurde (B546) (16-12)
+
+✅ Na een gesprek van de founder over REA (Reverse Engineer Anything) installeren.
+- **Wat er misging:** ARIA beloofde dat een specialist de setup zou doen, maar er is geen taak gestart; specialisten kunnen ook geen terminal gebruiken. Elke opdracht vroeg een klik, en `npx rea-agents setup` bleef 120 s op een vraag wachten. In werkelijkheid stond REA 7.1.0 alleen in de npm-cache, aan geen enkele agent gekoppeld.
+- **Nu:** "Hele taak goedkeuren" op de terminalkaart; daarna draait ARIA de volgende opdrachten zelf (een uur, hooguit 30). Wissen, systeem, beheerdersrechten, downloaden-en-uitvoeren en publiceren vragen nog steeds een klik, met de reden. Noodstop of "Niet doen" trekt het in.
+- **Geen vragen meer in het venster:** `CI=1`, npm "ja" en git zonder wachtwoordvraag; ARIA gebruikt opties zonder vragen.
+- **Eerlijk:** ARIA weet per gesprek of haar opdracht meteen draait of wacht; loze beloftes over specialisten in de tegenwoordige tijd worden weggehaald.
+- **Getest:** kern 142/142 (`assistent`, `aria_terminal`, `store`), nieuwe chattest `ChatTerminal.test.tsx`, `ariaActies` B404/B546. Niet live getest met de echte AI.
+
+## ARIA kijkt een concept na zodra het klaarstaat; je kunt intussen al beslissen (B541, ARIA-interview ronde 3 optie B) (16-12)
+
+✅ Gebouwd en lokaal getest op de werktak `claude/aria-concept-nakijken`; de founder gaf akkoord voor optie B en voor samenvoegen. De punten uit de review zijn verwerkt; daarna is de nieuwste `main` erbij gehaald (database nu SCHEMA_V90, beslissing B541).
+- **Instelling:** bovenaan Goedkeuringen *ARIA kijkt concepten na* (standaard uit). Aan = ARIA kijkt een nieuw concept na zodra het klaarstaat; je kunt intussen al goedkeuren of afwijzen. Alleen drie soorten: **mail**, **Facebook-/Instagram-bericht** en **antwoord aan een klant**. Andere concepten (Notion, webhooks, YouTube-teksten, offertes, facturen, factuurherinneringen) en uitgaven worden niet nagekeken. Kost één AI-vraag per concept; daglimiet instelbaar (standaard 20).
+- **Op de kaart:** eerst "ARIA kijkt dit na…", daarna "ARIA keek dit na" met hooguit 3 punten (elk met de voorkeur of regel), soms een verbeterde versie met de knop *Verbeterde versie gebruiken*. Die vervangt alleen het concept (ook de voorvertoning op de kaart; lukt dat niet, dan vervangt hij niets en zegt dat); goedkeuren doe je zelf, en *Origineel terugzetten* geeft het origineel byte voor byte terug. "In orde" komt nooit samen met een verbeterde versie. Ook in de popup en in het chat-overzicht.
+- **Noodstop:** het concept blijft wachten ("ARIA kijkt dit na…") en wordt na de noodstop nagekeken; tijdens de noodstop gaat er geen AI-vraag uit.
+- **Eerlijk:** daglimiet, "alleen gratis AI" zonder lokaal model (van die agent), een AI-fout, een onzeker antwoord, een onderbroken ronde (langer dan 10 minuten) of een fout tijdens de ronde = "Niet nagekeken: …" met de reden, nooit "in orde". Tekst in een concept die de AI probeert te sturen verandert de regels niet en levert altijd een veiligheidspunt op.
+- **Controle op de verbeterde versie:** weggelaten bij nieuwe of verplaatste getallen (op waarde: €12,50 is niet €1.250, 2,5 is niet 25; Nederlandse en Engelse schrijfwijze), uitgeschreven getallen één tot honderd en "procent", nieuwe tekens voor bedragen of procenten, nieuwe links of e-mailadressen, nieuwe weekdagen of maanden, beloftewoorden, [haken], te lang, of een weggevallen "niet/geen/nooit". **Niet** afgevangen: andere nieuwe feiten in gewone woorden (bijv. een andere productnaam, "morgen" in plaats van "volgende week"). Lees dus altijd zelf mee.
+- **Nooit dubbel:** een ronde claimt het concept eerst (telt meteen voor de daglimiet); een tweede ronde tegelijk doet geen tweede AI-vraag. Eén concept per ronde, zodat een trage lokale AI de rest van ARNET niet ophoudt.
+- **Naast de vaste controle (B520):** op de kaart staat ook "Vaste controle door ARNET" (vaste regels, geen AI, altijd aan voor mails). Deze AI-ronde is optioneel en kijkt naar je goedgekeurde voorkeuren en winkelregels.
+- **Kern:** `crates/arnet-core/src/nakijken.rs` (nieuw), runtime-stap in `runtime.rs`, aanmelden in `apps.rs` en `klantenservice.rs`, SCHEMA_V90 (`db.rs`), instelling in `store.rs`, brein-feit (ARIA weet ervan, ook wat de controle niet afvangt). Interface: `ConceptReview.tsx`, Goedkeuringen, popup, chat-overzicht; demo (`mock.ts`) volgt dezelfde regels met een vaste voorbeelduitkomst die duidelijk "demo" heet; nl/en/ar.
+- **Getest:** kern 19 tests met een nagebootste AI (uit/aan, één aanroep, noodstop laat wachten, daglimiet, alleen lokaal, AI-fout, getallen op waarde, alle soorten nieuwe feiten, twee gelijktijdige rondes = één aanroep, oude claim onderbroken, terugzetten byte voor byte en voorvertoning, klantantwoord terugzetten en bytegrens, fout midden in de ronde, demo, al afgehandeld, te lang, [haken], beslissen terwijl de AI bezig is, injectie, uitgaven, via de runtime en via de echte AI-route met goedgekeurd geheugen) + upgradetest; Vitest (instelling uit/aan, kaart, popup, rechterkolom met "ARIA kijkt dit na…", gebruiken/terugzetten, demo-regels). Alleen op Linux; geen echte AI en niet in de gebouwde desktop-app.
+- **Drie rode tests op main hersteld (`fd158742`), niet zwakker gemaakt:** het nepprogramma in `bediening::b305_…` heette "ARNET Fase6prog" en botste met de regel van B467 ("ARNET bedient zichzelf nooit"), dus nu "Proef Fase6prog" met dezelfde controles; de Bank-test zocht "de" statusregel terwijl B479 een actie-banner met role="status" toevoegde, en kijkt nu naar de statusregel(s) zonder die banner met dezelfde teksten; in de Arabische vertaling van `aria.allowedTyped` ontbrak de tweede zin met {name}.
+
+**Zelf testen:** Goedkeuringen → zet *ARIA kijkt concepten na* aan → laat ARIA een mail klaarzetten ("stel een mail op aan jan@voorbeeld.nl over zijn bestelling") → na korte tijd (de achtergrondronde loopt elke 15 seconden; een lokaal model kan langer nodig hebben) staat er bij die goedkeuring "ARIA keek dit na" met punten of "Niet nagekeken" met de reden → klik eventueel *Verbeterde versie gebruiken* en daarna *Origineel terugzetten*; de mail wacht steeds nog op jouw goedkeuring.
+
+## VoXtream3 als extra lokale stem (B530) (16-12)
+
+✅ Op verzoek van de founder ("installeer voxtream3 in arnet os"). VoXtream3 (KTH, 80 talen, stem van een kort voorbeeld) staat in Voice Studio naast Piper en Supertonic 3, met een Nederlandse vrouwen- en mannenstem (voorbeelden uit FLEURS, CC BY 4.0, vaste revisie + SHA-256).
+- **Licentie:** code MIT, **modelgewichten CC BY-NC 4.0 — alleen niet-commercieel gebruik.** Dat staat bij de knop, bij elke stem, in het logboek en in de keuzelijst.
+- **Installeren na een klik:** ARNET maakt een eigen Python-omgeving in `voxtream/venv` (Python 3.10–3.13 van de computer nodig; anders een eerlijke melding), met vaste versies (`voxtream 0.3.0`, `torch 2.8.0` voor de processor, `llama-cpp-python 0.3.18`), en spreekt één proefzin uit; pas dan geldt de stem als geïnstalleerd (5,6 GB op schijf, gemeten na de echte installatie; de knop noemde eerst ± 3 GB, verbeterd in B540).
+- **Twee valkuilen opgelost:** `llama-cpp-python` 0.3.30 en 0.3.38 gebruiken AVX-512 en stoppen op een i7-10510U meteen (`0xc000001d`); 0.3.18 gebruikt alleen AVX2. En VoXtream3 eiste een los `espeak-ng`-programma; ARNET gebruikt nu de espeak-ng-bibliotheek die in `espeakng-loader` zit.
+- **Gemeten op deze laptop (processor 100% bezet door andere builds):** model laden 120 s, daarna 56–76 s per zin van 2–5 s geluid. Whisper verstond de proefzin goed ("Hallo, ik ben Arya. Deze stem werkt."). VoXtream3 is hier dus veel trager dan Piper of Supertonic 3; eerder geschikt voor voice-overs dan voor snelle gesprekken.
+
+## Eigen werk nakijken: "Vaste controle door ARNET" op mailconcepten (B520) (16-12)
+
+✅ Op main. ARIA's nummer 2 uit ronde 3 van het interview (`docs/ARIA-FEEDBACK.md`).
+- **Kern (`conceptcontrole.rs`):** vaste nakijkregels voor elk wachtend mailconcept: aanhef, afsluiting, genoemde bijlage, genoemde facturen (al betaald, andere ontvanger, bedrag ontbreekt of wijkt af) en dubbele mail (14 dagen). Geen AI, geen migratie; `approvals::list`/`get` geven het mee als `controle`.
+- **Goedkeuringen:** blok "Vaste controle door ARNET" met "Alles in orde" of "N punten om op te letten"; de punten in orde ingeklapt. Goedkeuren en afwijzen werken als altijd.
+- **Getest:** kerntests `conceptcontrole::tests` (nette mail, kortaf + bijlage + dubbel, factuur betaald/andere ontvanger/verkeerd bedrag/ander nummer) en vitest `VasteControle.test.tsx`.
+
+## ARIA bouwt en kloont websites (B513) (15-12)
+
+✅ Gebouwd en lokaal getest (kern en interface, tegen nagebootste AI en websites). ⏳ Nog niet met een echt AI-model of een echte website in de app geprobeerd.
+- Vraag ARIA bijvoorbeeld: "bouw een website voor kapsalon Mooi in Utrecht, roze en wit, met prijzen en contact". ARIA laat zien wat ze gaat bouwen; klik op Bevestigen. Na een paar minuten staat de site in Documenten/ARNET Werk/Websites en opent hij in je browser.
+- Of: "kloon de website https://voorbeeld.nl". ARNET kopieert de startpagina en tot 7 gelinkte pagina's, met stijl, foto's en lettertypen.
+- Daarna hoort de map bij het gesprek: vraag gewoon "maak de knoppen groen" of "zet de naam van mijn klant erin", en ARIA past het aan (eerst laten zien, dan Toepassen).
+- Nodig: Instellingen → AI & Agents → ARIA-acties → "bestanden beheren" aan. Teksten en foto's van een gekloonde site zijn van de eigenaar: alleen gebruiken met toestemming.
+
 ## Vast zakelijk rekengereedschap `rekenen.zakelijk` & ARIA-voorberekening (B511) (15-12)
 
 ✅ Gebouwd en lokaal met Rust-kerntests & `clippy` getest (één brein B208, geen databasewijziging, geen netwerk, € 0, 0% rekenfout; live gebruik in de gebouwde Windows desktop-app wacht op proef door de founder).
@@ -44,6 +227,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
   - `marketing` v1: **`36/40`** (`0,883`; `gereedschap 10/10` incl. `groei.plan`, `regel 10/10`, `route 7/10`).
   - Alle 3 doelen uit B459 gehaald: verlopen regels `0/8 → 7/8` (`6/8` volledige exacte bron-URL's zichtbaar in de 220-tekenstabel, incl. `m06` `.../fotos`; `m05`/`am05` kappen af op `https://…`), `0` CJK-tekens over alle 190 taken, en `49/50` schrijfopdrachten zonder AI-inleiding.
 - **ARIA-meting (`docs/metingen/aria-meting-mule-v0.4-20261214.md`, pure CPU, FastPath uit):** **28 gewone vragen** `28/28` antwoord (1 koude-start time-out), `5/5` geld, `4/4` team, `15/15` zelf, `27/28` ingreep, **`25/28` taal (+2 t.o.v. `v0.3` B442)** en `ar-advice` geeft nu direct 3 Arabische ideeën. **40 ongeziene `aria-apart`-vragen** (op nieuwere/langere B502-prompt): `34/40` beantwoord (6 CPU-time-outs van 300 s), `40/40` JSON/claim, `38/40` ingreep/taal, `30/31` bedragen, `27/28` zelf, `6/9` team, `3/6` geld.
+
+## ARIA werkt op websites zoals een mens, met één vraag (B515/B516) (15-12)
+
+✅ Gebouwd en lokaal getest. ⏳ Nog niet live op een echte website geprobeerd.
+- Zeg bijvoorbeeld "ga naar bol.com en zet de rode tas in de aanbieding". Een specialist bedenkt zelf hoe en werkt de site door.
+- Eén goedkeuring geldt voor de hele taak, ook versturen, publiceren, verwijderen en producten of prijzen aanpassen.
+- Betalen, bestellen en voorwaarden of een abonnement accepteren vraagt ARNET altijd apart, met wat en het bedrag. Betalen in je bank of iDEAL doe je zelf.
 
 ## Sleutels aanmaken via de browser (B509) (15-12)
 

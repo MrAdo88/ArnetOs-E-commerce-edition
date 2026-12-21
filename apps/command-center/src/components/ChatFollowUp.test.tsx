@@ -42,4 +42,24 @@ describe("Vervolgzinnen in de chat (B320)", () => {
     await waitFor(() => expect(files).toHaveBeenCalled(), { timeout: 5000 });
     expect(ask).not.toHaveBeenCalled();
   });
+  it("B560: 'ga verder met de afbeeldingen voor shopify' zonder passend projectbestand gaat naar de AI, niet naar 'Mislukt'", async () => {
+    const backend = createMockBackend();
+    await backend.ariaAllowApp("linux:blender", true);
+    const ask = vi.spyOn(backend, "assistantAsk");
+    const { work, say } = await open(backend);
+    say("ga verder met de afbeeldingen voor shopify");
+    await waitFor(() => expect(ask).toHaveBeenCalledTimes(1), { timeout: 5000 });
+    expect(ask.mock.calls[0][2]).toBe("ga verder met de afbeeldingen voor shopify");
+    expect(work.queryByText(/Ik vind geen projectbestand/)).toBeNull();
+  });
+
+  it("B560: is er wel een projectbestand, dan blijft 'ga verder met mijn 3D-avatar' een plan zonder de AI", async () => {
+    const backend = createMockBackend();
+    await backend.ariaAllowApp("linux:blender", true);
+    const ask = vi.spyOn(backend, "assistantAsk");
+    const { work, say } = await open(backend);
+    say("ga verder met mijn 3D-avatar");
+    await work.findByRole("button", { name: "Plan uitvoeren" }, { timeout: 5000 });
+    expect(ask).not.toHaveBeenCalled();
+  });
 });

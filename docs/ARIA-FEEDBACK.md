@@ -111,4 +111,39 @@ automatisering gemaakt": een bijvoeglijk "dagelijks/wekelijks/maandelijks" werd 
 dezelfde vaste reden af bij hetzelfde soort werk van één agent, dan stelt ARIA één herinnering voor die agent voor, met de dagen en
 nummers van die afwijzingen als bron (geen titels of klantgegevens). Je krijgt er meteen een melding van; onthouden, aanpassen of
 wissen doe je zelf bij Geheugen, en het wordt pas gebruikt als jij het goedkeurt. Demo-voorbeelden tellen niet mee. Nog niet:
-leren van opnieuw vragen of inkorten, en "eigen werk nakijken" (ARIA's nummer 2).
+leren van opnieuw vragen of inkorten.
+
+**Status "eigen werk nakijken" (B520, 16 december 2026): gebouwd.** ARIA's nummer 2: elk mailconcept dat op goedkeuring
+wacht, kijkt ARNET eerst zelf na met vaste regels (aanhef, afsluiting, genoemde bijlage, genoemde facturen: al betaald, andere
+ontvanger, bedrag; dubbele mail). Op de kaart staat "Vaste controle door ARNET" met wat opvalt. Geen AI en het blokkeert niets.
+
+**Status optie B, AI-nakijkronde (B541, 13–16 december 2026): gebouwd en samengevoegd** (akkoord founder voor B en samenvoegen), met de punten uit de review verwerkt. "Eigen werk
+nakijken voordat het bij jou komt" (ARIA's nummer 2): met de instelling *ARIA kijkt concepten na* (standaard uit, één AI-vraag
+per concept, daglimiet standaard 20) kijkt ARNET een nieuw concept na zodra het klaarstaat; je kunt intussen al beslissen. Alleen
+mail, Facebook-/Instagram-bericht en antwoord aan een klant; andere concepten niet. ARIA gebruikt de goedgekeurde herinneringen en
+winkelregels van die agent. Op de kaart: hooguit 3 punten met de voorkeur of regel, soms een verbeterde versie die je met één klik
+in het concept zet (en weer terug); goedkeuren blijft bij jou. Bij de noodstop wacht het concept en volgt het nakijken daarna. Lukt
+het niet of is ARIA niet zeker, dan staat er "niet nagekeken" met de reden. Een verbeterde versie met nieuwe of verplaatste
+getallen, bedragen, links, data, beloftes of een weggevallen "niet" laat ARNET weg; andere nieuwe feiten in gewone woorden
+herkent die controle niet, dus lees altijd zelf mee. Nog niet: concepten van vóór het aanzetten alsnog nakijken, en
+factuurherinneringen (die tekst maakt ARNET pas bij versturen). Dit komt naast de vaste controle van B520 (geen AI, altijd aan voor mails); de AI-ronde is optioneel.
+
+**Status fase C (B553, 16 december 2026): gebouwd op de werktak `claude/aria-wensen-c`, nog niet samengevoegd.** (1) De
+redenkeuze bij afwijzen staat nu overal: ook in de rechterkolom ("Wacht op jou"), in de sessiekolom en bij de afwijsknoppen in de
+chat, met dezelfde melding als ARIA iets voorstelt te onthouden. (2) Seintje vóór geheugenvoorstellen vervallen: één regel in de
+dagelijkse briefing als er voorstellen binnen 5 dagen vervallen ("zeg 'loop de geheugenvoorstellen door'"); ARIA weet het ook.
+(3) Einddatum bij een herinnering: in Geheugen (*Geldig tot*) of in de chat ("onthoud tot 31 december dat …"); daarna gebruiken
+ARIA en de agents haar niet meer en staat ze in Geheugen als verlopen, met verlengen of wissen. Bij twijfel over de datum geen
+einddatum, en ARIA zegt dat. Nog niet: zien welke specialisten een herinnering gebruikten, leren van opnieuw vragen of inkorten,
+automatisering voorstellen bij een patroon en een stille week opmerken.
+
+**Status fase D (B558, 16 december 2026): gebouwd op de werktak `claude/aria-wensen-d`, nog niet samengevoegd.** (1) In Geheugen
+staat per herinnering welke agents haar gebruikten (hoe vaak, wanneer laatst), of "nog door geen enkele agent gebruikt"; het telt
+alleen als de herinnering echt naar het taalmodel ging. (2) Zeg je "ik bedoelde …" of vraag je kort daarna vrijwel hetzelfde
+opnieuw met een paar woorden erbij, dan stelt ARIA één voorkeur voor (wacht op jouw ja, nooit dubbel). (3) De briefing merkt
+een stille week op (geen bestellingen terwijl er normaal wel zijn), maar meldt eerst "koppeling controleren" als de
+winkelkoppeling stuk of verouderd is; één keer per week; sinds B565 ook WooCommerce en bol.com (Amazon sinds B566). Nog niet: leren van inkorten en automatisering
+voorstellen bij een patroon.
+Na de review (16-12) aangescherpt: nakijken telt niet als gebruik, oude herinneringen tonen "nog niet gebruikt sinds <datum>",
+een vervangen woord of een vraag na "ik bedoel" is geen bijsturing, correcties gelden 30 minuten, namen komen niet in een
+voorstel, en bij de stille week tellen alle niet-geannuleerde bestellingen (in minstens 3 van de 4 weken).

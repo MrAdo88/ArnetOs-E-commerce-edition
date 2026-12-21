@@ -1,3 +1,4 @@
+import { ConceptReviewNote } from "./ConceptReview";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -33,6 +34,7 @@ import type {
   AssistantView,
   BoardEntry,
   Memory,
+  RejectReason,
   RestockSuggestion,
   ScheduleKind,
   ShopContext,
@@ -44,6 +46,9 @@ import { extractReportTitle, ReportReaderModal, reportPreview } from "./ReportCa
 import { WorkProgress } from "./WorkProgress";
 import { BrowserDownloads } from "./BrowserDownloads";
 import { ChatLink } from "./ChatLink";
+import { MemoryProposalNotice, RejectReasonPicker } from "./RejectReasonPicker";
+import { isComputerRequest } from "../lib/computerVraag";
+import { useT } from "../i18n";
 
 type PanelTab = "live" | "resultaten" | "context";
 
@@ -90,6 +95,10 @@ export function SessionActivityPanel({ view, agentId, agentLabel, onRefreshSessi
   const [tab, setTab] = useState<PanelTab>("live");
   const [busyApproval, setBusyApproval] = useState<number | null>(null);
   const [approvalFeedback, setApprovalFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  // ARIA leert van afwijzen (B444, fase C): redenkeuze per goedkeuring en de melding bij een geheugenvoorstel.
+  const [rejecting, setRejecting] = useState<number | null>(null);
+  const [memoryProposal, setMemoryProposal] = useState(false);
+  const { t } = useT();
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const [reader, setReader] = useState<{ title: string; subtitle: string; content: string } | null>(null);
 
@@ -244,15 +253,24 @@ export function SessionActivityPanel({ view, agentId, agentLabel, onRefreshSessi
     return { measured, input, output, knownMc, unknownCount };
   }, [sessionWorkItems]);
 
-  const decide = async (a: Approval, approve: boolean) => {
+  const decide = async (a: Approval, approve: boolean, reason: RejectReason | null = null, note: string | null = null) => {
     setBusyApproval(a.id);
     setApprovalFeedback(null);
     try {
-      const res = await backend.decideApproval(a.id, approve);
+      const res = approve ? await backend.decideApproval(a.id, true) : await backend.decideApproval(a.id, false, reason, note);
+      setRejecting(null);
+      if (res.memory_proposal) setMemoryProposal(true);
       setApprovalFeedback(
         res.status === "geblokkeerd"
           ? { ok: false, text: `Geblokkeerd: ${res.reason ?? "harde limiet"}` }
-          : { ok: true, text: `${approve ? "Goedgekeurd" : "Afgewezen"}: ${a.title}` },
+          : {
+              ok: true,
+              text: approve
+                ? `Goedgekeurd: ${a.title}`
+                : reason
+                  ? t("reject.doneReason", { reason: t(`reject.reason.${reason}`), title: a.title })
+                  : t("reject.done", { title: a.title }),
+            },
       );
       await work.reload();
       onChange();
@@ -359,6 +377,16 @@ export function SessionActivityPanel({ view, agentId, agentLabel, onRefreshSessi
 
       {tab === "live" && (
         <div className="ses-panel-body" role="tabpanel" aria-label="Live activiteit">
+          {/* Na de afwijzing die een patroon afmaakte: ARIA stelt een herinnering voor (blijft staan als de lijst leeg is). */}
+          {memoryProposal && (
+            <MemoryProposalNotice
+              onOpen={() => {
+                setMemoryProposal(false);
+                navigate("settings", "geheugen");
+              }}
+              onClose={() => setMemoryProposal(false)}
+            />
+          )}
           {/* 1. Direct goedkeuren of afwijzen (1-klik) */}
           {waitingApprovals.length > 0 && (
             <section className="ses-section" aria-label="Direct goedkeuren">
@@ -395,6 +423,10 @@ export function SessionActivityPanel({ view, agentId, agentLabel, onRefreshSessi
                     </div>
                     <div className="ses-approval-title">{a.title}</div>
                     {a.detail && <p className="muted small-text ses-approval-detail">{a.detail}</p>}
+                    <ConceptReviewNote approval={a} />
+                    {rejecting === a.id ? (
+                      <RejectReasonPicker busy={busyApproval === a.id} onReject={(reason, note) => void decide(a, false, reason, note)} onCancel={() => setRejecting(null)} />
+                    ) : (
                     <div className="ses-approval-actions">
                       <button
                         type="button"
@@ -410,7 +442,8 @@ export function SessionActivityPanel({ view, agentId, agentLabel, onRefreshSessi
                         className="btn ghost small"
                         disabled={busyApproval === a.id}
                         aria-label={`Direct afwijzen: ${a.title}`}
-                        onClick={() => void decide(a, false)}
+                        // Toegang tot de computer: geen redenkeuze (toon of lengte passen daar niet), direct afwijzen.
+                        onClick={() => (isComputerRequest(a) ? void decide(a, false) : setRejecting(a.id))}
                       >
                         <X size={13} aria-hidden /> Afwijzen
                       </button>
@@ -424,6 +457,7 @@ export function SessionActivityPanel({ view, agentId, agentLabel, onRefreshSessi
                         <Maximize2 size={12} aria-hidden />
                       </button>
                     </div>
+                    )}
                   </li>
                 ))}
               </ul>

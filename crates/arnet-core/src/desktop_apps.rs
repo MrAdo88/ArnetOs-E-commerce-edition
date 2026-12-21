@@ -246,16 +246,30 @@ fn windows_dirs() -> Vec<PathBuf> {
     v
 }
 
-pub fn scan_windows(dirs: &[PathBuf]) -> Vec<InstalledApp> {
-    fn walk(dir: &Path, depth: usize, out: &mut Vec<InstalledApp>) {
-        if depth > 3 || out.len() >= MAX_APPS {
+/// B572: ook losse snelkoppelingen op het bureaublad (alleen bovenste laag, nooit in submappen).
+/// Veel stille winget-installaties (zoals SumatraPDF) zetten daar hun snelkoppeling in plaats van in het Startmenu.
+fn windows_desktop_dirs() -> Vec<PathBuf> {
+    let mut v = Vec::new();
+    for var in ["PUBLIC", "USERPROFILE"] {
+        if let Some(base) = std::env::var_os(var) {
+            v.push(PathBuf::from(base).join("Desktop"));
+        }
+    }
+    v
+}
+
+fn scan_windows_depth(dirs: &[PathBuf], max_depth: usize, out: &mut Vec<InstalledApp>) {
+    fn walk(dir: &Path, depth: usize, max_depth: usize, out: &mut Vec<InstalledApp>) {
+        if depth > max_depth || out.len() >= MAX_APPS {
             return;
         }
         let Ok(rd) = std::fs::read_dir(dir) else { return };
         for e in rd.flatten() {
             let p = e.path();
             if p.is_dir() {
-                walk(&p, depth + 1, out);
+                if depth < max_depth {
+                    walk(&p, depth + 1, max_depth, out);
+                }
             } else if p.extension().and_then(|x| x.to_str()).is_some_and(|x| x.eq_ignore_ascii_case("lnk")) {
                 let Some(name) = p.file_stem().and_then(|s| s.to_str()).map(clean_name) else { continue };
                 let lower = name.to_lowercase();
@@ -267,10 +281,23 @@ pub fn scan_windows(dirs: &[PathBuf]) -> Vec<InstalledApp> {
             }
         }
     }
-    let mut out = Vec::new();
     for d in dirs {
-        walk(d, 0, &mut out);
+        walk(d, 0, max_depth, out);
     }
+}
+
+pub fn scan_windows(dirs: &[PathBuf]) -> Vec<InstalledApp> {
+    let mut out = Vec::new();
+    scan_windows_depth(dirs, 3, &mut out);
+    out
+}
+
+/// B572: Startmenu eerst (tot 3 diep), daarna losse snelkoppelingen op het bureaublad (alleen diepte 0).
+/// Door stabiel sorteren + `dedup_by` wint het Startmenu altijd bij dubbele namen.
+pub fn scan_windows_with_desktop(start_menu: &[PathBuf], desktop: &[PathBuf]) -> Vec<InstalledApp> {
+    let mut out = Vec::new();
+    scan_windows_depth(start_menu, 3, &mut out);
+    scan_windows_depth(desktop, 0, &mut out);
     out
 }
 
@@ -279,7 +306,7 @@ pub fn scan_windows(dirs: &[PathBuf]) -> Vec<InstalledApp> {
 /// Alle geïnstalleerde programma's op deze computer (gesorteerd op naam, zonder dubbele namen).
 pub fn installed() -> Vec<InstalledApp> {
     let mut list = if cfg!(target_os = "windows") {
-        scan_windows(&windows_dirs())
+        scan_windows_with_desktop(&windows_dirs(), &windows_desktop_dirs())
     } else if cfg!(target_os = "macos") {
         scan_mac(&mac_dirs())
     } else {
@@ -456,20 +483,88 @@ pub fn open_file(app: &InstalledApp, allowed: &[String], file: &Path, timeout: D
 }
 
 pub fn launch_file_with(app: &InstalledApp, allowed: &[String], timeout: Duration, dirs: &[PathBuf], file: Option<&Path>) -> Result<LaunchResult, String> {
+    launch_met(app, allowed, timeout, dirs, file, None)
+}
+
+/// B550: een webadres rechtstreeks in deze browser openen (Windows: het programma achter de snelkoppeling,
+/// `exe`, krijgt het adres mee). Zo opent het adres in de browser die op de lijst staat, en niet in de
+/// standaardbrowser van Windows (die er misschien niet op staat). Geen shell: het adres is één argument.
+pub fn launch_url_with(app: &InstalledApp, allowed: &[String], timeout: Duration, dirs: &[PathBuf], exe: &Path, url: &str) -> Result<LaunchResult, String> {
+    if !browser_exe(exe) {
+        return Err(format!("{} wijst niet naar een browserprogramma", app.name));
+    }
+    launch_met(app, allowed, timeout, dirs, None, Some((exe.to_string_lossy().to_string(), vec![url.to_string()])))
+}
+
+/// B550: kan dit programma een browser zijn die een adres als argument krijgt? Alleen een bestaand .exe, en
+/// nooit een programma dat opdrachten of scripts uitvoert.
+pub fn browser_exe(exe: &Path) -> bool {
+    let naam = exe.file_name().and_then(|n| n.to_str()).unwrap_or("").to_lowercase();
+    const NOOIT: [&str; 10] = ["explorer.exe", "cmd.exe", "powershell.exe", "pwsh.exe", "wscript.exe", "cscript.exe", "rundll32.exe", "mshta.exe", "conhost.exe", "wt.exe"];
+    exe.is_absolute() && naam.ends_with(".exe") && !NOOIT.contains(&naam.as_str()) && exe.is_file()
+}
+
+/// B550: het programma achter een Windows-snelkoppeling (`win:` id), als dat een bestaand .exe is.
+pub fn snelkoppeling_doel(app: &InstalledApp) -> Option<PathBuf> {
+    let lnk = app.id.strip_prefix("win:")?;
+    if !cfg!(windows) || !lnk.to_lowercase().ends_with(".lnk") {
+        return None;
+    }
+    // Het pad gaat via een omgevingsvariabele mee: geen aanhalingstekens of tekens die PowerShell zou lezen.
+    let mut child = Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", "(New-Object -ComObject WScript.Shell).CreateShortcut($env:ARNET_SNELKOPPELING).TargetPath"])
+        .env("ARNET_SNELKOPPELING", lnk)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut out = child.stdout.take()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        use std::io::Read;
+        let mut s = String::new();
+        let _ = out.read_to_string(&mut s);
+        let _ = tx.send(s);
+    });
+    let tekst = match rx.recv_timeout(Duration::from_secs(8)) {
+        Ok(t) => {
+            let _ = child.wait();
+            t
+        }
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+    };
+    let doel = PathBuf::from(tekst.trim());
+    browser_exe(&doel).then_some(doel)
+}
+
+fn launch_met(app: &InstalledApp, allowed: &[String], timeout: Duration, dirs: &[PathBuf], file: Option<&Path>, eigen: Option<(String, Vec<String>)>) -> Result<LaunchResult, String> {
     if !crate::volledige_toegang::app_mag(allowed, &app.id) || (crate::volledige_toegang::aan() && !allowed.iter().any(|a| a == &app.id) && nooit_bedienen(&app.name).is_some()) {
         return Ok(LaunchResult { status: "toestemming".into(), name: app.name.clone(), message: format!("{} staat nog niet op de lijst van programma's die ARIA mag starten. Klik op Toestaan als je dat wilt.", app.name) });
     }
-    let hints = process_hint(app, dirs);
+    let mut hints = process_hint(app, dirs);
+    if let Some(n) = eigen.as_ref().and_then(|(p, _)| Path::new(p).file_name().and_then(|n| n.to_str()).map(str::to_lowercase)) {
+        hints.push(n);
+    }
     let before = running_processes();
     let was_running = matches(&hints, &before);
-    let (prog, args) = launch_command(app, dirs, file)?;
+    let rechtstreeks = eigen.is_some();
+    let (prog, args) = match eigen {
+        Some(c) => c,
+        None => launch_command(app, dirs, file)?,
+    };
     let mut child = Command::new(&prog).args(&args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| format!("{} starten lukte niet: {e}", app.name))?;
     // Opruimen als het programma later stopt (anders blijft het als "zombie" in de proceslijst staan).
     std::thread::spawn(move || {
         let _ = child.wait();
     });
     let what = file.and_then(|f| f.file_name()).map(|n| format!(" met {}", n.to_string_lossy())).unwrap_or_default();
-    let win_note = if file.is_some() && app.id.starts_with("win:") { " (op Windows met het standaardprogramma voor dit soort bestand)" } else { "" };
+    let what = if rechtstreeks { " met het adres".to_string() } else { what };
+    let win_note = if file.is_some() && app.id.starts_with("win:") && !rechtstreeks { " (op Windows met het standaardprogramma voor dit soort bestand)" } else { "" };
     if was_running {
         return Ok(LaunchResult { status: "draaide_al".into(), name: app.name.clone(), message: format!("{} draaide al; ik heb hem{what} opnieuw aangeroepen{win_note}.", app.name) });
     }
@@ -540,6 +635,23 @@ fn matching_pids(hints: &[String]) -> Vec<u32> {
     out
 }
 
+/// Mag deze Windows-procesnaam als los argument naar taskkill (/IM)? taskkill draait zonder shell,
+/// dus alleen letters, cijfers, spatie, punt, underscore, streepje en '+' (bijv. notepad++.exe).
+/// Aanhalingstekens, schuine strepen, jokertekens en shell-tekens blijven geweigerd.
+fn veilige_windows_exe(exe: &str) -> bool {
+    exe.chars().all(|c| c.is_alphanumeric() || " ._-+".contains(c))
+}
+
+/// B573: nette sluitopdracht voor Windows via het hoofdvenster (`CloseMainWindow`, nooit geforceerd).
+/// Alleen numerieke proces-id's (geen vrije tekst).
+fn windows_close_main_window_cmd(pids: &[u32]) -> Option<String> {
+    if pids.is_empty() {
+        return None;
+    }
+    let lijst = pids.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
+    Some(format!("Get-Process -Id {lijst} -ErrorAction SilentlyContinue | ForEach-Object {{ [void]$_.CloseMainWindow() }}"))
+}
+
 /// Een programma netjes laten afsluiten (fase A, v4) en controleren dat het echt weg is. Alleen
 /// programma's die de gebruiker voor ARIA heeft toegestaan; de app vraagt vooraf om bevestiging
 /// (niet-opgeslagen werk). Nooit geforceerd: Windows krijgt een gewone sluitopdracht (`taskkill`
@@ -565,7 +677,7 @@ pub fn close_with(app: &InstalledApp, allowed: &[String], timeout: Duration, dir
     } else if app.id.starts_with("win:") {
         for h in &hints {
             let exe = if h.ends_with(".exe") { h.clone() } else { format!("{h}.exe") };
-            if exe.chars().all(|c| c.is_alphanumeric() || " ._-".contains(c)) {
+            if veilige_windows_exe(&exe) {
                 let _ = Command::new("taskkill").args(["/IM", &exe]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
             }
         }
@@ -575,10 +687,25 @@ pub fn close_with(app: &InstalledApp, allowed: &[String], timeout: Duration, dir
         }
     }
     let start = Instant::now();
+    let mut win_venster_geprobeerd = false;
     while start.elapsed() < timeout {
         std::thread::sleep(Duration::from_millis(300));
         if !matches(&hints, &running_processes()) {
             return Ok(CloseResult { status: "gesloten".into(), name: app.name.clone(), message: format!("{} is gesloten (gecontroleerd: het programma draait niet meer).", app.name) });
+        }
+        // B573: sommige Windows-programma's (zoals SumatraPDF) reageren niet op `taskkill /IM` zonder /F,
+        // maar sluiten wel direct en netjes op `CloseMainWindow()` (nog steeds zonder forceren).
+        if cfg!(windows) && app.id.starts_with("win:") && !win_venster_geprobeerd && start.elapsed() >= Duration::from_millis(600) {
+            win_venster_geprobeerd = true;
+            let pids = matching_pids(&hints);
+            if let Some(cmd) = windows_close_main_window_cmd(&pids) {
+                let _ = crate::proces::stil("powershell")
+                    .args(["-NoProfile", "-NonInteractive", "-Command", &cmd])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+            }
         }
     }
     Ok(CloseResult { status: "draait_nog".into(), name: app.name.clone(), message: format!("{} draait nog. Misschien vraagt het of je wilt opslaan: kijk even in het programma.", app.name) })
@@ -793,6 +920,24 @@ mod tests {
     }
 
     #[test]
+    fn plus_mag_in_windows_procesnaam() {
+        for ok in ["notepad++.exe", "Notepad++.exe", "7zFM.exe", "My App.exe", "code-insiders.exe", "mijn_app.exe"] {
+            assert!(veilige_windows_exe(ok), "{ok}");
+        }
+        for bad in ["a\"b.exe", "..\\x.exe", "a/b.exe", "*.exe", "a?.exe", "a;b.exe", "a&b.exe", "a|b.exe", "%x%.exe", "a>b.exe", "$(id).exe", "`id`.exe", "a^b.exe"] {
+            assert!(!veilige_windows_exe(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn b573_windows_close_main_window_cmd_alleen_getallen() {
+        assert_eq!(windows_close_main_window_cmd(&[]), None);
+        let cmd = windows_close_main_window_cmd(&[42, 1337]).unwrap();
+        assert!(cmd.contains("Get-Process -Id 42,1337") && cmd.contains("CloseMainWindow()"), "{cmd}");
+        assert!(!cmd.contains("/F") && !cmd.contains("Stop-Process"), "nooit forceren: {cmd}");
+    }
+
+    #[test]
     fn desktopbestand_wordt_streng_gelezen() {
         let e = parse_desktop_entry("[Desktop Entry]\nType=Application\nName=Blender 4.2\nExec=blender %f\n[Desktop Action new]\nName=Nieuw\nExec=evil\n").unwrap();
         assert_eq!((e.name.as_str(), e.exec.as_str(), e.hidden), ("Blender 4.2", "blender %f", false));
@@ -855,6 +1000,28 @@ mod tests {
         let w = scan_windows(&[win]);
         assert_eq!(w.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), vec!["Blender 4.2"]);
         assert!(w[0].aliases.contains(&"blender".to_string()));
+    }
+
+    #[test]
+    fn b572_windows_vindt_bureaublad_snelkoppeling_zonder_startmenu_te_overschrijven() {
+        let d = tempfile::tempdir().unwrap();
+        let start = d.path().join("StartMenu");
+        let desk = d.path().join("Desktop");
+        std::fs::create_dir_all(&start).unwrap();
+        std::fs::create_dir_all(desk.join("ProjectSubmap")).unwrap();
+        std::fs::write(start.join("Blender 5.3.lnk"), "").unwrap();
+        std::fs::write(desk.join("Blender 5.3.lnk"), "").unwrap();
+        std::fs::write(desk.join("SumatraPDF.lnk"), "").unwrap();
+        std::fs::write(desk.join("ProjectSubmap/Verstopt.lnk"), "").unwrap();
+        let mut list = scan_windows_with_desktop(std::slice::from_ref(&start), std::slice::from_ref(&desk));
+        list.sort_by_key(|a| a.name.to_lowercase());
+        list.dedup_by(|a, b| a.name.eq_ignore_ascii_case(&b.name));
+        let namen: Vec<&str> = list.iter().map(|a| a.name.as_str()).collect();
+        assert_eq!(namen, vec!["Blender 5.3", "SumatraPDF"]);
+        let blender = list.iter().find(|a| a.name == "Blender 5.3").unwrap();
+        assert!(blender.id.contains("StartMenu"), "Startmenu moet voorrang houden: {}", blender.id);
+        let sumatra = list.iter().find(|a| a.name == "SumatraPDF").unwrap();
+        assert!(sumatra.id.contains("Desktop"), "Bureaublad-snelkoppeling gevonden: {}", sumatra.id);
     }
 
     #[cfg(target_os = "linux")]
@@ -972,5 +1139,40 @@ mod tests {
         assert!(valid_allowed(&["linux:blender".into(), "win:C:\\x.lnk".into()]));
         assert!(!valid_allowed(&["/usr/bin/rm".into()]));
         assert!(!valid_allowed(&["linux:a\nb".into()]));
+    }
+
+    #[test]
+    fn b550_website_gaat_naar_het_programma_achter_de_snelkoppeling() {
+        let d = tempfile::tempdir().unwrap();
+        let exe = d.path().join("msedge.exe");
+        std::fs::write(&exe, b"").unwrap();
+        assert!(browser_exe(&exe));
+        assert!(!browser_exe(Path::new("msedge.exe")), "alleen een volledig pad");
+        assert!(!browser_exe(&d.path().join("bestaat-niet.exe")));
+        let cmd = d.path().join("cmd.exe");
+        std::fs::write(&cmd, b"").unwrap();
+        assert!(!browser_exe(&cmd), "nooit een programma dat opdrachten uitvoert");
+        let lnk_tekst = d.path().join("Edge.txt");
+        std::fs::write(&lnk_tekst, b"").unwrap();
+        assert!(!browser_exe(&lnk_tekst));
+        // Geen snelkoppeling: niets rechtstreeks.
+        let app = |id: String| InstalledApp { id, name: "Microsoft Edge".into(), aliases: vec![], project: vec![] };
+        assert!(snelkoppeling_doel(&app("linux:microsoft-edge".into())).is_none());
+        assert!(launch_url_with(&app("win:x.lnk".into()), &[], Duration::from_millis(10), &[], &cmd, "https://nu.nl").is_err());
+        if cfg!(windows) {
+            // Een echte snelkoppeling naar het nep-programma: ARNET vindt het programma erachter.
+            let lnk = d.path().join("Microsoft Edge.lnk");
+            let ok = Command::new("powershell")
+                .args(["-NoProfile", "-NonInteractive", "-Command", "$s=(New-Object -ComObject WScript.Shell).CreateShortcut($env:L); $s.TargetPath=$env:T; $s.Save()"])
+                .env("L", &lnk)
+                .env("T", &exe)
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false);
+            if ok && lnk.exists() {
+                let doel = snelkoppeling_doel(&app(format!("win:{}", lnk.display()))).expect("programma achter de snelkoppeling");
+                assert_eq!(doel.file_name().unwrap().to_ascii_lowercase(), "msedge.exe");
+            }
+        }
     }
 }

@@ -148,7 +148,7 @@ pub fn download_progress() -> Vec<DownloadProgress> {
     PROGRESS.lock().map(|m| m.iter().map(|(f, (d, t))| DownloadProgress { file: f.clone(), done: *d, total: *t }).collect()).unwrap_or_default()
 }
 
-fn set_progress(file: &str, value: Option<(u64, u64)>) {
+pub(crate) fn set_progress(file: &str, value: Option<(u64, u64)>) {
     if let Ok(mut m) = PROGRESS.lock() {
         match value {
             Some(v) => {

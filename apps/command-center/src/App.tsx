@@ -97,6 +97,8 @@ interface AppState {
   /** Welke editie er draait (null: nog niet geladen of onbekend). */
   edition: Edition | null;
   reloadSettings: () => Promise<void>;
+  /** B557: de weergave opnieuw inlezen (na een wijziging via de chat met ARIA). */
+  reloadWeergave?: () => Promise<void>;
   /** Na het kiezen van een andere editie: menu, agents en kleuren meteen aanpassen. */
   setEdition: (edition: Edition) => void;
   stop: EmergencyStop | null;
@@ -303,9 +305,12 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     apply();
     root.dataset.dichtheid = weergave.density;
     root.dataset.beweging = weergave.motion ? "aan" : "uit";
+    root.dataset.font = weergave.font_family ?? "inter";
+    root.dataset.leesruimte = weergave.reading_space ?? "ruim";
+    root.dataset.chatKleur = weergave.chat_colors ?? "neon";
     mq?.addEventListener?.("change", apply);
     return () => mq?.removeEventListener?.("change", apply);
-  }, [weergave.theme, weergave.density, weergave.motion]);
+  }, [weergave.theme, weergave.density, weergave.motion, weergave.font_family, weergave.reading_space, weergave.chat_colors]);
 
   // Tekstgrootte (B211): de hele app schaalt mee (tekst, knoppen, ruimte), zodat niets wordt afgekapt.
   // In de app via de zoom van het venster (zoals Ctrl + in een browser; muis en schermbreedte kloppen dan),
@@ -390,6 +395,12 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     [backend],
   );
 
+  const reloadWeergave = useCallback(async () => {
+    const w = await backend.weergaveGet();
+    current.current = w;
+    setW(w);
+  }, [backend]);
+
   const setSimple = useCallback(
     async (simple: boolean) => {
       if (!settings || settings.simple_view === simple) return;
@@ -423,6 +434,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     settings,
     edition,
     reloadSettings,
+    reloadWeergave,
     setEdition,
     stop,
     setStop,

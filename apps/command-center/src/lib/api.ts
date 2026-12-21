@@ -299,6 +299,7 @@ import type {
   AriaDocRead,
   AriaPageState,
   AriaFoundFile,
+  WebsiteResultaat,
   AriaHardwareReport,
   ArnetSourceStatus,
   ArnetCodeEditReport,
@@ -341,6 +342,13 @@ import type {
   BusinessProposed,
   BusinessRule,
   ShopVariant,
+  AgentWijziging,
+  AgentWijzigingUitkomst,
+  InstellingenOverzicht,
+  InstellingWijziging,
+  ShopifyRechtOpdracht,
+  Inlog,
+  NieuweInlog,
 } from "./types";
 
 export * from "./rules";
@@ -579,8 +587,12 @@ export interface Backend {
   ariaSearchConversations(query: string, excludeConversationId?: number | null, limit?: number): Promise<PastConversationHit[]>;
   /** B245: hardware-detectie voor ARIA. */
   ariaHardware(): Promise<AriaHardwareReport>;
+  /** Programma's die ARIA mag bedienen (toegestaan en niet uitgesloten), als leesbare tekst. */
+  ariaPrograms(): Promise<string>;
   /** B245: nieuw bestand aanmaken in een bekende map (nooit stilzwijgend overschrijven). */
   ariaCreateFile(folder: string, name: string, content: string, overwrite: boolean, confirmed: boolean): Promise<AriaActionReport>;
+  /** B513: een website bouwen of klonen in een nieuwe map (na de klik op Bevestigen); de map hoort daarna bij het gesprek. */
+  ariaWebsite(conversation: number | null, soort: "bouwen" | "klonen", naam: string, opdracht: string, url: string | null, paginas: number | null): Promise<WebsiteResultaat>;
   /** B245: vrij openbaar webadres controleren voor ARIA. */
   ariaOpenUrl(input: string): Promise<[string, string]>;
   /** B245: ArnetOS eigen broncode inspecteren, zoeken, lezen, direct aanpassen (met back-up) en terugzetten. */
@@ -599,6 +611,12 @@ export interface Backend {
   ariaArnetSourceTest(target: "core" | "ui" | "tauri"): Promise<string>;
   /** B404: een terminalopdracht uitvoeren, alleen na de klik van de gebruiker op "Uitvoeren". */
   ariaTerminalRun(command: string, folder: string | null): Promise<string>;
+  /** B546: de hele taak goedkeuren (`on`) of intrekken, voor één gesprek: daarna draait ARIA terminalopdrachten zelf. */
+  ariaTerminalTask(conversation: number, on: boolean): Promise<void>;
+  /** B546: mag ARIA deze opdracht nu zelf draaien? null = ja, anders de reden waarom hij op de knop wacht. */
+  ariaTerminalSelfAllowed(conversation: number, command: string): Promise<string | null>;
+  /** B546: ARIA draait de opdracht zelf onder de taakgoedkeuring (de kern controleert opnieuw). */
+  ariaTerminalSelfRun(conversation: number, command: string, folder: string | null): Promise<string>;
   ariaLog(kind: "scherm" | "map" | "website" | "weergave" | "lezen" | "zoeken" | "bestand" | "app", target: string, outcome: "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen", detail: string): Promise<void>;
   /** B100: welke aanmeldmethoden het ARNET-account (Supabase) echt aanbiedt. */
   accountOptions(): Promise<AuthOptions>;
@@ -667,6 +685,8 @@ export interface Backend {
   aiProefStarten(): Promise<WorkItem>;
   /** Een vaardigheid uitzetten (B166); staat in het logboek. */
   skillDeactivate(naam: string): Promise<string>;
+  /** B536: een geleerde onderzoeksaanpak van ARIA aanzetten (klik = goedkeuring). */
+  skillActivate(naam: string): Promise<string>;
   /** Live Shell (B159): de laatste regels van wat ARNET doet, oudste eerst. */
   liveShell(limit: number): Promise<ShellLine[]>;
   /** Softwareregister (B161): alles wat ARNET kent, met de echte stand. Alleen lezen. */
@@ -846,6 +866,21 @@ export interface Backend {
   agentPresets(agentId: string): Promise<AgentPresets>;
   /** Rechtenvoorkeuze voor één agent, of (agentId null) voor het hele team. Het geldrecht blijft zoals het was. */
   agentApplyPreset(agentId: string | null, preset: "aanbevolen" | "beperkt" | "ontwikkelaar"): Promise<AgentBulkResult>;
+  /** B517: agent instellen vanuit de chat. Zonder `confirmed` alleen laten zien wat er verandert. */
+  ariaAgentWijzigen(agent: string, change: AgentWijziging, confirmed: boolean): Promise<AgentWijzigingUitkomst>;
+  /** B557: ARIA als cockpit voor alle instellingen. Voorstellen verandert niets; alleen bevestigen (de knop) schrijft. */
+  ariaInstellingenTonen(onderwerp: string): Promise<InstellingenOverzicht>;
+  ariaInstellingVoorstellen(sleutel: string, waarde: string, door: "ARIA" | "gebruiker"): Promise<InstellingWijziging>;
+  ariaInstellingBevestigen(id: number): Promise<InstellingWijziging>;
+  ariaInstellingAfwijzen(id: number): Promise<InstellingWijziging>;
+  ariaInstellingenGeschiedenis(periode: string, filter: string | null): Promise<InstellingWijziging[]>;
+  ariaInstellingTerugzetten(id: number, door: "ARIA" | "gebruiker"): Promise<InstellingWijziging>;
+  /** B517 stap 3: opdracht om ontbrekende Shopify-rechten aan te zetten (maakt nog geen werk). */
+  ariaShopifyRechtOpdracht(rechten: string[]): Promise<ShopifyRechtOpdracht>;
+  /** B545: logins waarmee ARIA zelf inlogt. Geheimen gaan alleen de sleutelkluis in en komen nooit terug. */
+  inlogLijst(): Promise<Inlog[]>;
+  inlogOpslaan(inlog: NieuweInlog): Promise<Inlog>;
+  inlogVerwijderen(id: string): Promise<void>;
   /** Eén model voor alle agents: iedereen volgt de AI uit Instellingen. Eigen keuzes blijven, tenzij replaceOverrides. */
   agentsUseDefaultModel(replaceOverrides: boolean): Promise<AgentBulkResult>;
   /** Agents met een AI die niet gekoppeld is, met het voorstel waar ze naartoe kunnen. Verandert niets. */
@@ -871,6 +906,10 @@ export interface Backend {
   /** Bij afwijzen optioneel een reden (ARIA leert van afwijzen); `note` alleen bij "anders" (max. 120 tekens). */
   /** `onlyStep`: bij werk op de computer alleen deze ene stap goedkeuren; anders geldt "ja" voor de hele opdracht. */
   decideApproval(id: number, approve: boolean, reason?: RejectReason | null, note?: string | null, onlyStep?: boolean): Promise<Approval>;
+  /** ARIA kijkt concepten na: de verbeterde versie in het concept zetten (keurt niet goed, verstuurt niets). */
+  conceptUseImproved(id: number): Promise<Approval>;
+  /** ARIA kijkt concepten na: terug naar het oorspronkelijke concept. */
+  conceptRestoreOriginal(id: number): Promise<Approval>;
   runtimeStatus(): Promise<RuntimeInfo>;
   latestBriefing(): Promise<Briefing | null>;
   briefingRefreshNow(): Promise<Briefing>;
@@ -1441,7 +1480,9 @@ export const tauriBackend: Backend = {
   ariaSearchConversations: (query, excludeConversationId, limit) =>
     invoke("aria_search_conversations", { query, excludeConversationId: excludeConversationId ?? null, limit: limit ?? null }),
   ariaHardware: () => invoke("aria_hardware"),
+  ariaPrograms: () => invoke("aria_programs"),
   ariaCreateFile: (folder, name, content, overwrite, confirmed) => invoke("aria_create_file", { folder, name, content, overwrite, confirmed }),
+  ariaWebsite: (conversation, soort, naam, opdracht, url, paginas) => invoke("aria_website", { conversation, soort, naam, opdracht, url, paginas }),
   ariaOpenUrl: (input) => invoke("aria_open_url", { input }),
   ariaArnetSourceStatus: () => invoke("aria_arnet_source_status"),
   ariaArnetSourcePick: () => invoke("aria_arnet_source_pick"),
@@ -1455,6 +1496,9 @@ export const tauriBackend: Backend = {
   ariaArnetSourceBackups: () => invoke("aria_arnet_source_backups"),
   ariaArnetSourceTest: (target) => invoke("aria_arnet_source_test", { target }),
   ariaTerminalRun: (opdracht, map) => invoke("aria_terminal_run", { opdracht, map }),
+  ariaTerminalTask: (gesprek, aan) => invoke("aria_terminal_taak", { gesprek, aan }),
+  ariaTerminalSelfAllowed: (gesprek, opdracht) => invoke("aria_terminal_zelf_mag", { gesprek, opdracht }),
+  ariaTerminalSelfRun: (gesprek, opdracht, map) => invoke("aria_terminal_zelf", { gesprek, opdracht, map }),
   ariaLog: (kind, target, outcome, detail) => invoke("aria_log", { kind, target, outcome, detail }),
   accountSignUp: (email, password) => invoke("account_sign_up", { email, password }),
   accountResend: (email) => invoke("account_resend", { email }),
@@ -1501,6 +1545,7 @@ export const tauriBackend: Backend = {
   codeerhulpInstalleren: (id) => invoke("codeerhulp_installeren", { id }),
   aiProefStarten: () => invoke("ai_proef_starten"),
   skillDeactivate: (naam) => invoke("skill_deactivate", { naam }),
+  skillActivate: (naam) => invoke("skill_activate", { naam }),
   liveShell: (limit) => invoke("live_shell", { limit }),
   softwareRegistry: () => invoke("software_registry"),
   connectorsList: () => invoke("connectors_list"),
@@ -1655,6 +1700,17 @@ export const tauriBackend: Backend = {
   agentsOverview: () => invoke("agents_overview"),
   agentPresets: (agentId) => invoke("agent_presets", { agentId }),
   agentApplyPreset: (agentId, preset) => invoke("agent_apply_preset", { agentId, preset }),
+  ariaAgentWijzigen: (agent, change, confirmed) => invoke("aria_agent_wijzigen", { agent, change, confirmed }),
+  ariaInstellingenTonen: (onderwerp) => invoke("aria_instellingen_tonen", { onderwerp }),
+  ariaInstellingVoorstellen: (sleutel, waarde, door) => invoke("aria_instelling_voorstellen", { sleutel, waarde, door }),
+  ariaInstellingBevestigen: (id) => invoke("aria_instelling_bevestigen", { id }),
+  ariaInstellingAfwijzen: (id) => invoke("aria_instelling_afwijzen", { id }),
+  ariaInstellingenGeschiedenis: (periode, filter) => invoke("aria_instellingen_geschiedenis", { periode, filter }),
+  ariaInstellingTerugzetten: (id, door) => invoke("aria_instelling_terugzetten", { id, door }),
+  ariaShopifyRechtOpdracht: (rechten) => invoke("aria_shopify_recht_opdracht", { rechten }),
+  inlogLijst: () => invoke("inlog_lijst"),
+  inlogOpslaan: (inlog) => invoke("inlog_opslaan", { inlog }),
+  inlogVerwijderen: (id) => invoke("inlog_verwijderen", { id }),
   agentsUseDefaultModel: (replaceOverrides) => invoke("agents_use_default_model", { replaceOverrides }),
   agentsInvalidModels: () => invoke("agents_invalid_models"),
   agentsRepairModels: () => invoke("agents_repair_models"),
@@ -1667,6 +1723,8 @@ export const tauriBackend: Backend = {
   localReasoning: (taskId, consent) => invoke("local_reasoning_analyze", { taskId, consent }),
   listApprovals: (status, limit) => invoke("list_approvals", { status, limit }),
   decideApproval: (id, approve, reason, note, onlyStep) => invoke("decide_approval", { id, approve, reason: reason ?? null, note: note ?? null, onlyStep: onlyStep ?? false }),
+  conceptUseImproved: (id) => invoke("concept_use_improved", { id }),
+  conceptRestoreOriginal: (id) => invoke("concept_restore_original", { id }),
   runtimeStatus: () => invoke("runtime_status"),
   latestBriefing: () => invoke("latest_briefing"),
   briefingRefreshNow: () => invoke("briefing_refresh_now"),

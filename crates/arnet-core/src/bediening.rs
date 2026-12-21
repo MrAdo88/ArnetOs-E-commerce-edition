@@ -132,6 +132,16 @@ pub fn lees_stappen(invoer: &Value) -> Result<Vec<Stap>, String> {
                 "klik" => Ok(Stap::Klik { x: coord("x")?, y: coord("y")?, rechts: s["rechts"].as_bool().unwrap_or(false) }),
                 "typ" => {
                     let t = s["tekst"].as_str().unwrap_or("");
+                    // B545: een plaatshouder voor een opgeslagen login; ARNET typt de echte waarde zelf.
+                    if crate::inloggegevens::PLAATSHOUDERS.contains(&t.trim()) {
+                        if tekst(invoer, "inlog").is_empty() {
+                            return Err(format!("\"{}\" kan alleen met \"inlog\": de naam van een opgeslagen login", t.trim()));
+                        }
+                        return Ok(Stap::Typ { tekst: t.trim().to_string() });
+                    }
+                    if crate::inloggegevens::PLAATSHOUDERS.iter().any(|p| t.contains(p)) {
+                        return Err(format!("Een plaatshouder zoals {} staat alleen in een eigen typstap, zonder andere tekst", crate::inloggegevens::WACHTWOORD));
+                    }
                     if t.is_empty() || t.chars().count() > MAX_TEKST || t.chars().any(|c| c.is_control() && c != '\n') {
                         return Err(format!("Typen: 1 tot {MAX_TEKST} tekens, zonder stuurtekens. Langere tekst of tekst met witregels: gebruik soort \"plak\""));
                     }
@@ -182,6 +192,9 @@ fn omschrijving_vanaf(stappen: &[Stap], eerste: usize) -> String {
         .map(|(i, s)| {
             let wat = match s {
                 Stap::Klik { x, y, rechts } => format!("{} op punt ({x}, {y})", if *rechts { "rechts klikken" } else { "klikken" }),
+                Stap::Typ { tekst } if tekst == crate::inloggegevens::GEBRUIKERSNAAM => "de gebruikersnaam van de login typen".to_string(),
+                Stap::Typ { tekst } if tekst == crate::inloggegevens::WACHTWOORD => "het wachtwoord typen (dat doet ARNET zelf; niemand ziet het)".to_string(),
+                Stap::Typ { tekst } if tekst == crate::inloggegevens::CODE => "de code van de authenticator typen (ARNET maakt hem zelf)".to_string(),
                 Stap::Typ { tekst } => format!("typen: \"{}\"", tekst.replace('\n', " ⏎ ")),
                 // Kort, voor verslag en logboek; de goedkeuring toont de hele tekst eronder (`aanvraag_tekst`).
                 Stap::Plak { tekst } => {
@@ -233,15 +246,46 @@ pub fn aanvraag_tekst(wie: &str, app: &str, stappen: &[Stap]) -> (String, String
     )
 }
 
+/// B516: de afrekenpagina van een webwinkel. Bekijken mag; klikken alleen in een reeks met een apart goedgekeurd akkoord
+/// (bestellen). Het betalen zelf (bank, iDEAL, PayPal, kaart) blijft altijd bij de gebruiker.
+const AFREKENEN: [&str; 4] = ["afrekenen", "checkout", "check-out", "kassa"];
+
+/// B554: een titel zoals hij te lezen is. Edge zet een onzichtbare spatie in zijn naam ("Microsoft\u{200b} Edge");
+/// daardoor herkende ARNET het Edge-venster niet en kwam het nooit naar voren. Onzichtbare tekens gaan eruit, een
+/// harde spatie wordt een gewone. Zo glipt er ook geen "sign\u{200b}in" of "check\u{200b}out" langs de controles.
+pub fn leesbaar(tekst: &str) -> String {
+    tekst
+        .chars()
+        .filter(|c| !matches!(c, '\u{00AD}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{FEFF}'))
+        .map(|c| if matches!(c, '\u{00A0}' | '\u{202F}' | '\u{2007}') { ' ' } else { c })
+        .collect()
+}
+
+fn afrekenvenster(v: &Venster) -> bool {
+    let titel = leesbaar(&v.titel).to_lowercase();
+    AFREKENEN.iter().any(|w| titel.contains(w))
+}
+
+const AFREKENEN_ZONDER_AKKOORD: &str = "Dit is een afrekenpagina: hier klikt een agent alleen met een apart goedgekeurd akkoord (bestellen)";
+
 /// B508: begin van de melding bij een inlogvenster. De opdracht wacht dan op de gebruiker (`werk::inlog_blokkade`).
 pub const INLOGGEN: &str = "Inloggen nodig";
 
 /// Vensters die een agent nooit bedient: ARNET zelf (anders keurt hij zichzelf goed) en vragen om een
 /// wachtwoord of beheerdersrechten.
 fn verboden_venster(v: &Venster) -> Option<&'static str> {
-    let (app, titel) = (v.app.to_lowercase(), v.titel.to_lowercase());
-    if app.contains("arnet") || titel.contains("arnet") {
+    let (app, titel) = (leesbaar(&v.app).to_lowercase(), leesbaar(&v.titel).to_lowercase());
+    // B555: ARNET zelf herken je aan het programma of aan de naam van zijn eigen venster, niet aan elk woord "arnet" in
+    // een titel: een winkel die "arnet-test" heet, maakte elke Shopify-pagina in de browser onbedienbaar.
+    if app.contains("arnet") || ["arnet command center", "arnet desktop"].iter().any(|w| titel.contains(w)) {
         return Some("ARNET zelf wordt nooit door een agent bediend");
+    }
+    // B545: een inlogvenster van een site of programma waarvoor de gebruiker een login heeft opgeslagen, mag een agent
+    // bekijken en bedienen (ARNET typt het wachtwoord zelf). Nooit een inlog- of wachtwoordvraag van het systeem zelf.
+    let systeem = SYSTEEMVENSTERS.iter().any(|w| app.contains(w) || titel.contains(w));
+    let login_past = !systeem && LOGINS.with(|l| l.borrow().iter().any(|h| crate::inloggegevens::past_bij(h, &app, &titel)));
+    if login_past {
+        return geld_venster(&titel);
     }
     // B508: een inlogvenster: de gebruiker logt zelf in, daarna gaat de opdracht verder.
     if ["aanmelden", "sign in", "sign-in", "log in", "login", "inloggen"].iter().any(|w| app.contains(w) || titel.contains(w)) {
@@ -251,12 +295,33 @@ fn verboden_venster(v: &Venster) -> Option<&'static str> {
     if gevoelig.iter().any(|w| app.contains(w) || titel.contains(w)) {
         return Some("Een venster dat om een wachtwoord, inlog of beheerdersrechten vraagt wordt nooit door een agent bediend");
     }
+    geld_venster(&titel)
+}
+
+/// B545: vensters van het systeem zelf (beheerdersrechten, sleutelkluis): daar logt een agent nooit in.
+const SYSTEEMVENSTERS: [&str; 15] = [
+    "polkit", "sudo", "beheerder", "administrator", "gebruikersaccountbeheer", "user account control", "windows-beveiliging", "windows security", "credential", "securityagent", "coreautha",
+    "coreservicesuiagent", "sleutelhanger", "keychain", "keyring",
+];
+
+std::thread_local! {
+    /// B545: de herkenningswoorden van de opgeslagen logins, gezet bij het begin van kijken of bedienen (`met_logins`).
+    static LOGINS: std::cell::RefCell<Vec<Vec<String>>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// B545: de opgeslagen logins gelden voor de vensterregels van deze aanroep.
+pub fn met_logins(paths: &Paths) {
+    let h = crate::inloggegevens::herkenningen(paths);
+    LOGINS.with(|l| *l.borrow_mut() = h);
+}
+
+fn geld_venster(titel: &str) -> Option<&'static str> {
     // Fase 6 (B305): geld. Een agent bedient nooit een betaal- of bankvenster; bij twijfel niet.
     let geld = [
         "betalen", "betaling", "betaal", "afrekenen", "checkout", "check-out", "payment", "ideal", "creditcard", "credit card", "bankieren", "paypal", "klarna", "bancontact", "pay with", "kassa",
         "rabobank", "abn amro", "mijn ing", "ing bankieren", "ing.nl", "bunq", "sns bank", "asn bank", "triodos", "knab", "regiobank", "revolut", "stripe", "mollie", "adyen", "afterpay", "riverty", "apple pay", "google pay", "wero",
     ];
-    if geld.iter().any(|w| titel.contains(w)) {
+    if geld.iter().any(|w| titel.contains(w) && !AFREKENEN.contains(w)) {
         return Some("Een venster om te betalen of te bankieren wordt nooit door een agent bediend; betalingen lopen altijd via de goedkeuringen van ARNET");
     }
     None
@@ -268,7 +333,7 @@ fn verboden_venster(v: &Venster) -> Option<&'static str> {
 /// woord kloppen: Kladblok (notepad) is geen Notepad++ en WordPad is geen Word.
 fn hoort_bij(v: &Venster, app: &str) -> bool {
     let naam = app.trim().to_lowercase();
-    let (prog, titel) = (v.app.trim().to_lowercase(), v.titel.trim().to_lowercase());
+    let (prog, titel) = (leesbaar(&v.app).trim().to_lowercase(), leesbaar(&v.titel).trim().to_lowercase());
     !naam.is_empty() && (prog.chars().count() >= 3 && (woord_in(&prog, &naam, false) || woord_in(&naam, &prog, true)) || titel.ends_with(&naam))
 }
 
@@ -403,6 +468,7 @@ pub fn klembord_nemen() -> Result<String, String> {
 /// B508: het (inlog)venster van een programma naar voren halen zodat de gebruiker kan inloggen. Alleen tonen: er wordt
 /// niets geklikt of getypt. Nooit ARNET zelf of een betaal- of bankvenster.
 pub fn inlogvenster_tonen(app_naam: &str) -> Result<bool, String> {
+    LOGINS.with(|l| l.borrow_mut().clear());
     let slot = BUREAUBLAD.get_or_init(|| Mutex::new(None)).lock().unwrap_or_else(|e| e.into_inner());
     let desk = slot.as_ref().ok_or("Dit kan alleen terwijl ARNET open staat op een computer met een scherm")?;
     let past = |v: &Venster| hoort_bij(v, app_naam) && verboden_venster(v).is_none_or(|w| w.starts_with(INLOGGEN));
@@ -413,6 +479,7 @@ pub fn inlogvenster_tonen(app_naam: &str) -> Result<bool, String> {
 /// niets: kijken en bedienen gebeurt pas in de goedgekeurde stap, met alle controles opnieuw.
 pub fn naar_voren_bij_goedkeuring(paths: &Paths, app_id: &str) -> Result<bool, String> {
     let app = crate::desktop_apps::find(app_id).ok_or("Dit programma staat niet (meer) op deze computer")?;
+    met_logins(paths);
     naar_voren_met(paths, &crate::store::load_settings(paths)?, app_id, &app.name)
 }
 
@@ -442,6 +509,7 @@ pub fn kijk_aanvraag_tekst(wie: &str, app: &str, vraag: &str, waarheen: &[(Strin
 /// bedienen; het venster wordt vóór en ná het maken gecontroleerd, zodat er nooit een beeld van een
 /// ander venster wordt gebruikt.
 pub fn kijk(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app_naam: &str) -> Result<Beeld, String> {
+    met_logins(paths);
     if emergency_active(paths) {
         return Err("Noodstop actief: er wordt niet gekeken".into());
     }
@@ -484,6 +552,18 @@ pub fn kijk(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app_naa
 /// programma's die de gebruiker voor ARIA heeft toegestaan; `app_naam` is de naam waaraan het venster
 /// wordt herkend. Stopt bij de eerste stap die niet kan of niet mag, en zegt hoe ver het kwam.
 pub fn voer_uit(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app_naam: &str, stappen: &[Stap]) -> Result<String, String> {
+    voer_uit_met(paths, settings, wie, app_id, app_naam, stappen, false, None)
+}
+
+/// Zoals `voer_uit`; `akkoord` = de gebruiker heeft deze reeks apart goedgekeurd om te bestellen of akkoord te gaan (B516).
+/// `inlog` (B545): de opgeslagen login voor typstappen met een plaatshouder.
+#[allow(clippy::too_many_arguments)]
+pub fn voer_uit_met(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app_naam: &str, stappen: &[Stap], akkoord: bool, inlog: Option<&crate::inloggegevens::Inlog>) -> Result<String, String> {
+    met_logins(paths);
+    let plaatshouder = |s: &Stap| matches!(s, Stap::Typ { tekst } if crate::inloggegevens::PLAATSHOUDERS.contains(&tekst.as_str()));
+    if inlog.is_none() && stappen.iter().any(plaatshouder) {
+        return Err("Niet gedaan: een plaatshouder voor een login kan alleen met \"inlog\" (de naam van een opgeslagen login). Er is niets bediend".into());
+    }
     if emergency_active(paths) {
         return Err("Noodstop actief: er wordt niets bediend".into());
     }
@@ -517,7 +597,7 @@ pub fn voer_uit(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app
     let desk = slot.as_ref().ok_or("Bedienen kan alleen terwijl ARNET zelf open staat op een computer met een scherm (niet in de achtergronddienst)")?;
     // B310: een klik moet binnen het venster van het programma vallen, anders raakt hij wat erachter of ernaast staat.
     // Alleen als het juiste, toegestane venster voor staat: nooit een beeld van een ander of verboden venster.
-    let venster_ok = desk.venster_voor().is_ok_and(|v| verboden_venster(&v).is_none() && hoort_bij(&v, app_naam));
+    let venster_ok = desk.venster_voor().is_ok_and(|v| verboden_venster(&v).is_none() && (akkoord || !afrekenvenster(&v)) && hoort_bij(&v, app_naam));
     let vlak = if venster_ok && stappen.iter().any(|s| matches!(s, Stap::Klik { .. })) { desk.vlak() } else { None };
     if let Some((vx, vy, vb, vh)) = vlak {
         for s in stappen {
@@ -537,7 +617,7 @@ pub fn voer_uit(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app
                 return Err("gestopt door de noodstop".to_string());
             }
             let v = desk.venster_voor()?;
-            if let Some(waarom) = verboden_venster(&v) {
+            if let Some(waarom) = verboden_venster(&v).or((!akkoord && afrekenvenster(&v)).then_some(AFREKENEN_ZONDER_AKKOORD)) {
                 return Err(format!("{waarom} (voor stond: {})", v.titel));
             }
             if !hoort_bij(&v, app_naam) {
@@ -545,6 +625,16 @@ pub fn voer_uit(paths: &Paths, settings: &Settings, wie: &str, app_id: &str, app
             }
             match stap {
                 Stap::Wacht { ms } => std::thread::sleep(std::time::Duration::from_millis(*ms)),
+                // B545: ARNET typt de echte waarde zelf, alleen in een venster dat bij deze login hoort. De waarde komt
+                // in geen foutmelding, logboek of antwoord.
+                Stap::Typ { tekst } if plaatshouder(stap) => {
+                    let i = inlog.ok_or("geen login opgegeven")?;
+                    if !i.past(&v.app, &v.titel) {
+                        return Err(format!("dit venster hoort niet bij de login \"{}\" (herkend aan {}); daar typt ARNET geen inloggegevens (voor stond: {})", i.naam, i.herkenning.join(", "), v.titel));
+                    }
+                    let w = crate::inloggegevens::waarde(i, tekst)?;
+                    desk.doe(&Stap::Typ { tekst: w }).map_err(|_| format!("typen van {tekst} is niet gelukt"))?;
+                }
                 s => desk.doe(s)?,
             }
             gedaan += 1;
@@ -581,14 +671,22 @@ pub fn open_aanvraag_tekst(wie: &str, app: &str) -> (String, String) {
 
 /// Titel en uitleg van de goedkeuring om een website te openen in een browser (fase 6).
 /// `standaard`: op Windows opent het adres in de standaardbrowser, wat ook de gekozen browser is.
+/// B550: `standaard` is alleen nog waar als ARNET de gekozen browser niet rechtstreeks kan starten
+/// (zie `website_in_standaardbrowser`).
 pub fn website_aanvraag_tekst(wie: &str, app: &str, adres: &str, standaard: bool) -> (String, String) {
     let waar = if standaard { format!("je standaardbrowser (Windows kiest die zelf; staat die niet als {app} op de lijst, dan kan de agent de pagina daarna niet bekijken of bedienen)") } else { app.to_string() };
     (
         if standaard { "Website openen in je standaardbrowser".to_string() } else { format!("Website openen in {app}") },
         format!(
-            "{wie} wil dit adres openen in {waar}: {adres} Is je browser ergens ingelogd, dan opent de pagina ook ingelogd. ARNET vult zelf geen wachtwoord in en bedient nooit een inlog- of betaalvenster."
+            "{wie} wil dit adres openen in {waar}: {adres} Is je browser ergens ingelogd, dan opent de pagina ook ingelogd. Een wachtwoord vult ARNET alleen in met een login die je zelf hebt opgeslagen (Instellingen → Inloggegevens), en alleen in het venster dat bij die login hoort. Een bank- of betaalvenster bedient ARNET nooit."
         ),
     )
+}
+
+/// B550: gaat een adres voor dit programma naar de standaardbrowser van Windows (in plaats van naar het
+/// programma zelf)? Alleen een Windows-snelkoppeling waarvan het programma niet te vinden is.
+pub fn website_in_standaardbrowser(app: &crate::desktop_apps::InstalledApp) -> bool {
+    app.id.starts_with("win:") && crate::desktop_apps::snelkoppeling_doel(app).is_none()
 }
 
 /// Namen waaraan een browser te herkennen is: een website gaat alleen naar een browser.
@@ -686,8 +784,16 @@ pub fn website_met(paths: &Paths, settings: &Settings, wie: &str, app: &crate::d
     let (url, host) = check_website(app, adres)?;
     poort(paths, settings, &app.id, &app.name, "geopend")?;
     crate::gevoelig::check("computer.website", &url, &crate::gevoelig::sleutels())?;
-    let l = crate::desktop_apps::launch_file_with(app, &settings.aria_apps_allowed, wacht, dirs, Some(std::path::Path::new(&url)))?;
-    let waar = if app.id.starts_with("win:") { "in je standaardbrowser (Windows kiest die zelf)".to_string() } else { format!("in {}", app.name) };
+    // B550: op Windows krijgt de gekozen browser het adres zelf mee. Alleen als het programma achter de
+    // snelkoppeling niet te vinden is, gaat het adres naar de standaardbrowser van Windows (en dat zeggen we).
+    let doel = crate::desktop_apps::snelkoppeling_doel(app);
+    let (l, waar) = match &doel {
+        Some(exe) => (crate::desktop_apps::launch_url_with(app, &settings.aria_apps_allowed, wacht, dirs, exe, &url)?, format!("in {}", app.name)),
+        None => (
+            crate::desktop_apps::launch_file_with(app, &settings.aria_apps_allowed, wacht, dirs, Some(std::path::Path::new(&url)))?,
+            if app.id.starts_with("win:") { format!("in je standaardbrowser (Windows kiest die zelf; ARNET kon {} niet rechtstreeks starten)", app.name) } else { format!("in {}", app.name) },
+        ),
+    };
     append_log(paths, wie, "Website geopend", &format!("{host} {waar}: {}", l.status))?;
     let hoe = match l.status.as_str() {
         "gestart" => "De browser is gestart.",
@@ -715,6 +821,22 @@ pub fn check_website(app: &crate::desktop_apps::InstalledApp, adres: &str) -> Re
         return Err("Een agent opent websites alleen op naam (zoals nu.nl), niet op een IP-adres".into());
     }
     Ok((url, host))
+}
+
+#[cfg(test)]
+mod b516 {
+    use super::*;
+
+    #[test]
+    fn afrekenen_bekijken_mag_bedienen_alleen_met_akkoord_betalen_nooit() {
+        let v = |t: &str| Venster { app: "Microsoft Edge".into(), titel: t.into() };
+        assert!(verboden_venster(&v("Afrekenen - Mijn Winkel")).is_none() && afrekenvenster(&v("Afrekenen - Mijn Winkel")));
+        assert!(verboden_venster(&v("Checkout - Shopify")).is_none() && afrekenvenster(&v("Checkout - Shopify")));
+        for t in ["iDEAL - Kies je bank", "Betalen met PayPal", "Rabobank Internetbankieren", "Payment - Stripe"] {
+            assert!(verboden_venster(&v(t)).is_some(), "{t}");
+        }
+        assert!(!afrekenvenster(&v("Producten - bol.com")));
+    }
 }
 
 #[cfg(test)]
@@ -873,6 +995,34 @@ pub(crate) mod tests {
         assert_eq!(*nep.venster.lock().unwrap(), Venster::default());
         assert!(nep.gedaan.lock().unwrap().is_empty() && *nep.beelden.lock().unwrap() == 0, "alleen naar voren, verder niets");
         sluit_aan(None);
+    }
+
+    /// B554: de echte titel van Edge, met de onzichtbare spatie die Edge zelf in zijn naam zet.
+    #[test]
+    fn b554_edge_met_onzichtbare_spatie_wordt_herkend() {
+        let edge = |titel: &str| Venster { app: "msedge".into(), titel: titel.into() };
+        assert!(hoort_bij(&edge("Nieuw tabblad - Persoonlijk - Microsoft\u{200b} Edge"), "Microsoft Edge"));
+        assert!(hoort_bij(&edge("Shopify\u{a0}Dev Docs - Microsoft\u{feff} Edge "), "Microsoft Edge"));
+        assert!(!hoort_bij(&edge("Nieuw tabblad - Opera"), "Microsoft Edge"));
+        // Onzichtbare tekens verbergen geen inlog-, ARNET- of afrekenvenster.
+        assert!(verboden_venster(&edge("Sign\u{200b} in - Microsoft\u{200b} Edge")).is_some());
+        assert!(verboden_venster(&edge("Log\u{200b}in - Microsoft\u{200b} Edge")).is_some());
+        assert!(verboden_venster(&edge("AR\u{200b}NET Command Center - Microsoft\u{200b} Edge")).is_some());
+        assert!(afrekenvenster(&edge("Check\u{200d}out - Microsoft\u{200b} Edge")));
+        assert_eq!(leesbaar("a\u{200b}b\u{a0}c\u{ad}"), "ab c");
+    }
+
+    /// B555: een winkel of app met "arnet" in de naam is niet ARNET zelf; ARNET zelf blijft altijd verboden.
+    #[test]
+    fn b555_arnet_in_een_paginatitel_is_niet_arnet_zelf() {
+        let v = |app: &str, titel: &str| Venster { app: app.into(), titel: titel.into() };
+        assert!(verboden_venster(&v("msedge", "Overzicht · arnet-test · Dev Dashboard - Persoonlijk - Microsoft\u{200b} Edge")).is_none());
+        assert!(verboden_venster(&v("msedge", "ARNET OS · Versies · Dev Dashboard - Microsoft Edge")).is_none());
+        assert!(verboden_venster(&v("arnet-command-center", "")).is_some());
+        assert!(verboden_venster(&v("arnet-command-center", "Instellingen")).is_some());
+        assert!(verboden_venster(&v("Tauri", "ARNET Command Center")).is_some());
+        assert!(verboden_venster(&v("msedge", "ARNET Command Center - Microsoft Edge")).is_some(), "ARNET in een browser blijft verboden");
+        assert!(verboden_venster(&v("explorer", "ARNET Desktop")).is_some());
     }
 
     #[test]
@@ -1097,7 +1247,7 @@ pub(crate) mod tests {
         std::fs::create_dir_all(&apps).unwrap();
         let bin = d.join("arnetfase6prog");
         std::fs::copy("/bin/sleep", &bin).unwrap();
-        std::fs::write(apps.join("arnetfase6prog.desktop"), format!("[Desktop Entry]\nType=Application\nName=ARNET Fase6prog\nExec={} 20\n", bin.display())).unwrap();
+        std::fs::write(apps.join("arnetfase6prog.desktop"), format!("[Desktop Entry]\nType=Application\nName=Proef Fase6prog\nExec={} 20\n", bin.display())).unwrap();
         // De "browser" schrijft zijn argument (het adres) naar een bestand, zonder shell.
         let uit = d.join("geopend.txt");
         let browser = d.join("nepbrowser");
@@ -1108,7 +1258,7 @@ pub(crate) mod tests {
         let dirs = vec![apps];
         let lijst = crate::desktop_apps::scan_linux(&dirs);
         let vind = |naam: &str| lijst.iter().find(|(a, _)| a.name == naam).unwrap().0.clone();
-        (dirs.clone(), vind("ARNET Fase6prog"), vind("Nep Browser"), uit)
+        (dirs.clone(), vind("Proef Fase6prog"), vind("Nep Browser"), uit)
     }
 
     #[cfg(unix)]
@@ -1175,10 +1325,69 @@ pub(crate) mod tests {
         let (titel, uitleg) = website_aanvraag_tekst("Marketing", "Firefox", "https://nu.nl", false);
         assert_eq!(titel, "Website openen in Firefox");
         assert!(uitleg.contains("https://nu.nl") && uitleg.contains("ingelogd") && uitleg.contains("betaalvenster"), "{uitleg}");
+        // B545/B550: geen oude belofte meer dat ARNET nooit een wachtwoord invult.
+        assert!(uitleg.contains("Inloggegevens") && !uitleg.contains("vult zelf geen wachtwoord"), "{uitleg}");
         // Windows: de goedkeuring zegt eerlijk dat de standaardbrowser opent.
         let (titel, uitleg) = website_aanvraag_tekst("Marketing", "Firefox", "https://nu.nl", true);
         assert_eq!(titel, "Website openen in je standaardbrowser");
         assert!(uitleg.contains("Windows kiest die zelf"), "{uitleg}");
+    }
+
+    #[test]
+    fn b545_inloggen_met_een_opgeslagen_login() {
+        let _g = SLOT.lock().unwrap_or_else(|e| e.into_inner());
+        let (_d, p) = paden();
+        let s = Settings { computer_control: true, aria_apps_allowed: vec!["linux:firefox".into()], ..Settings::default() };
+        let invoer = json!({"inlog": "Shopify", "stappen": [{"soort": "klik", "x": 100, "y": 80}, {"soort": "typ", "tekst": "{gebruikersnaam}"}, {"soort": "typ", "tekst": "{wachtwoord}"}, {"soort": "typ", "tekst": "{code}"}, {"soort": "toets", "combinatie": "enter"}]});
+        let st = lees_stappen(&invoer).unwrap();
+        // Zonder "inlog" of met een plaatshouder midden in tekst: geen geldige reeks.
+        assert!(lees_stappen(&json!({"stappen": [{"soort": "typ", "tekst": "{wachtwoord}"}]})).unwrap_err().contains("inlog"));
+        assert!(lees_stappen(&json!({"inlog": "Shopify", "stappen": [{"soort": "typ", "tekst": "mijn {wachtwoord}"}]})).unwrap_err().contains("eigen typstap"));
+        assert!(omschrijving(&st).contains("wachtwoord typen (dat doet ARNET zelf"), "{}", omschrijving(&st));
+        let inlogscherm = || Venster { app: "Firefox".into(), titel: "Log in - Shopify — Mozilla Firefox".into() };
+        // Zonder opgeslagen login blijft een inlogvenster van de gebruiker (B508).
+        let nep = Arc::new(Nep { scherm_verandert: true, beeld: Mutex::new(Some(proefbeeld())), venster: Mutex::new(inlogscherm()), ..Nep::default() });
+        sluit_aan(Some(Box::new(Deel(nep.clone()))));
+        assert!(kijk(&p, &s, "t", "linux:firefox", "Firefox").unwrap_err().contains(INLOGGEN));
+        assert!(voer_uit(&p, &s, "t", "linux:firefox", "Firefox", &stappen()).unwrap_err().contains(INLOGGEN));
+        // Met een opgeslagen login: kijken en inloggen mag; ARNET typt de echte waarden.
+        let geheim = "Zomer 2026 geheim!";
+        let i = crate::inloggegevens::opslaan(&p, &crate::inloggegevens::NieuweInlog {
+            naam: "Shopify".into(),
+            herkenning: "shopify".into(),
+            gebruikersnaam: "founder@voorbeeld.nl".into(),
+            wachtwoord: Some(geheim.into()),
+            code: Some("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ".into()),
+            ..Default::default()
+        })
+        .unwrap();
+        assert!(kijk(&p, &s, "t", "linux:firefox", "Firefox").is_ok());
+        assert!(voer_uit_met(&p, &s, "t", "linux:firefox", "Firefox", &st, false, None).unwrap_err().contains("inlog"), "zonder login geen plaatshouder");
+        let uit = voer_uit_met(&p, &s, "t", "linux:firefox", "Firefox", &st, false, Some(&i)).unwrap();
+        assert!(uit.starts_with("5 van 5") && !uit.contains(geheim) && !uit.contains("founder@"), "{uit}");
+        let gedaan = nep.gedaan.lock().unwrap().clone();
+        assert_eq!(gedaan[1], Stap::Typ { tekst: "founder@voorbeeld.nl".into() });
+        assert_eq!(gedaan[2], Stap::Typ { tekst: geheim.into() });
+        assert!(matches!(&gedaan[3], Stap::Typ { tekst } if tekst.len() == 6 && tekst.chars().all(|c| c.is_ascii_digit())));
+        let logboek: String = ["c", "d"].iter().flat_map(|m| std::fs::read_dir(p.config_dir.parent().unwrap().join(m)).into_iter().flatten()).flatten().filter_map(|f| std::fs::read_to_string(f.path()).ok()).collect();
+        assert!(!logboek.contains(geheim), "het wachtwoord staat nergens in een bestand");
+        // Een ander venster (andere site) krijgt de inloggegevens nooit; de gewone pagina's van de site wel bedienen.
+        let nep = Arc::new(Nep { scherm_verandert: true, venster: Mutex::new(Venster { app: "Firefox".into(), titel: "Log in - Phishing — Mozilla Firefox".into() }), ..Nep::default() });
+        sluit_aan(Some(Box::new(Deel(nep.clone()))));
+        assert!(voer_uit_met(&p, &s, "t", "linux:firefox", "Firefox", &st, false, Some(&i)).is_err());
+        assert!(nep.gedaan.lock().unwrap().is_empty());
+        let nep = Arc::new(Nep { scherm_verandert: true, venster: Mutex::new(Venster { app: "Firefox".into(), titel: "Producten - Shopify — Mozilla Firefox".into() }), ..Nep::default() });
+        sluit_aan(Some(Box::new(Deel(nep.clone()))));
+        let e = voer_uit_met(&p, &s, "t", "linux:firefox", "Firefox", &st, false, Some(&crate::inloggegevens::Inlog { herkenning: vec!["bol.com".into()], ..i.clone() })).unwrap_err();
+        assert!(e.contains("hoort niet bij de login") && !e.contains(geheim), "{e}");
+        // Systeemvensters en bankvensters blijven verboden, ook als het herkenningswoord erin staat.
+        for (app, titel) in [("Firefox", "Windows-beveiliging - Shopify"), ("Firefox", "Rabobank inloggen Shopify — Mozilla Firefox")] {
+            let nep = Arc::new(Nep { venster: Mutex::new(Venster { app: app.into(), titel: titel.into() }), ..Nep::default() });
+            sluit_aan(Some(Box::new(Deel(nep.clone()))));
+            assert!(voer_uit_met(&p, &s, "t", "linux:firefox", "Firefox", &st, false, Some(&i)).is_err(), "{titel}");
+            assert!(nep.gedaan.lock().unwrap().is_empty(), "{titel}");
+        }
+        sluit_aan(None);
     }
 
     #[test]
@@ -1187,7 +1396,7 @@ pub(crate) mod tests {
         let (_d, p) = paden();
         let s = Settings { computer_control: true, aria_apps_allowed: vec!["linux:firefox".into()], ..Settings::default() };
         for titel in [
-            "Afrekenen - Webwinkel — Mozilla Firefox", "Checkout | Shop — Mozilla Firefox", "iDEAL - Kies je bank — Mozilla Firefox", "PayPal — Mozilla Firefox", "Internetbankieren — Mozilla Firefox",
+            "iDEAL - Kies je bank — Mozilla Firefox", "PayPal — Mozilla Firefox", "Internetbankieren — Mozilla Firefox",
             "Mijn ING - Overzicht — Mozilla Firefox", "Betaalpagina - Mollie — Mozilla Firefox", "Rabobank Online Bankieren — Mozilla Firefox", "Stripe Checkout — Mozilla Firefox",
         ] {
             let nep = Arc::new(Nep { beeld: Mutex::new(Some(proefbeeld())), venster: Mutex::new(Venster { app: "Firefox".into(), titel: titel.into() }), ..Nep::default() });
@@ -1196,6 +1405,15 @@ pub(crate) mod tests {
             assert!(e.contains("betalen of te bankieren") && e.starts_with("Gestopt na 0 van 3"), "{titel}: {e}");
             assert!(kijk(&p, &s, "t", "linux:firefox", "Firefox").unwrap_err().contains("geen beeld gebruikt"), "{titel}");
             assert!(nep.gedaan.lock().unwrap().is_empty() && *nep.beelden.lock().unwrap() == 0, "{titel}");
+        }
+        // B516: de afrekenpagina van een webwinkel: bekijken mag, klikken alleen met een apart goedgekeurd akkoord.
+        for titel in ["Afrekenen - Webwinkel — Mozilla Firefox", "Checkout | Shop — Mozilla Firefox"] {
+            let nep = Arc::new(Nep { beeld: Mutex::new(Some(proefbeeld())), scherm_verandert: true, venster: Mutex::new(Venster { app: "Firefox".into(), titel: titel.into() }), ..Nep::default() });
+            sluit_aan(Some(Box::new(Deel(nep.clone()))));
+            let e = voer_uit(&p, &s, "t", "linux:firefox", "Firefox", &stappen()).unwrap_err();
+            assert!(e.contains("afrekenpagina") && nep.gedaan.lock().unwrap().is_empty(), "{titel}: {e}");
+            assert!(kijk(&p, &s, "t", "linux:firefox", "Firefox").is_ok(), "{titel}");
+            assert!(voer_uit_met(&p, &s, "t", "linux:firefox", "Firefox", &stappen(), true, None).unwrap().starts_with("3 van 3"), "{titel}");
         }
         // Een gewone pagina in dezelfde browser mag wel.
         let nep = Arc::new(Nep { scherm_verandert: true, venster: Mutex::new(Venster { app: "Firefox".into(), titel: "Nieuws — Mozilla Firefox".into() }), ..Nep::default() });

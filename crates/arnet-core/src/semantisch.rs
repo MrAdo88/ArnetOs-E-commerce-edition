@@ -308,6 +308,10 @@ pub fn ensure_indexed(conn: &Connection) -> Result<usize, String> {
                 created_at: r.get(9)?,
                 updated_at: r.get(10)?,
                 checked_at: r.get(11)?,
+                geldig_tot: None,
+                verlopen: false,
+                gebruik: None,
+                gebruik_sinds: None,
             })
         })
         .map_err(err)?
@@ -518,6 +522,7 @@ mod tests {
             content: content.into(),
             source: "test".into(),
             checked_at: None,
+            geldig_tot: None,
         };
         add(&conn, &p, &mk("Verzendkosten NL", "Verzenden binnen Nederland is gratis vanaf 50 euro")).unwrap();
         add(&conn, &p, &mk("Factuurregels", "Elke factuur krijgt een betaaltermijn van 14 dagen")).unwrap();
@@ -646,6 +651,7 @@ mod tests {
             content: content.into(),
             source: "test".into(),
             checked_at: None,
+            geldig_tot: None,
         };
         let m1 = add(&conn, &p, &mk("Terugstuurregels", "Klanten krijgen binnen 30 dagen hun geld terug")).unwrap();
         let m2 = add(&conn, &p, &mk("BTW kwartaal", "Aangifte indienen voor de laatste dag van de maand")).unwrap();
@@ -691,6 +697,7 @@ mod tests {
             content: content.into(),
             source: "live-test".into(),
             checked_at: None,
+            geldig_tot: None,
         };
         let m1 = add(&conn, &p, &mk("Terugstuurregels", "Klanten krijgen binnen 30 dagen hun geld terug bij retourneren")).unwrap();
         let m2 = add(&conn, &p, &mk("Kantooradres", "Het magazijn staat op de Industrielaan 12 in Utrecht")).unwrap();

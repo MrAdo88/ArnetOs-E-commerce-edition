@@ -1177,6 +1177,7 @@ mod tests {
                 content: "Klanten mogen binnen 30 dagen retourneren".into(),
                 source: "test".into(),
                 checked_at: None,
+                geldig_tot: None,
             },
         )
         .unwrap();
@@ -1254,6 +1255,7 @@ mod tests {
                 content: "Gebruik altijd een warme en duidelijke toon.".into(),
                 source: "Test".into(),
                 checked_at: None,
+                geldig_tot: None,
             },
         )
         .unwrap();

@@ -10,6 +10,8 @@ import type { Agent, SpeechStatus, Weergave } from "../lib/types";
 import { fromBase64, listMicrophones, MicError, micChoice, micHelp, playWav, QUIET_PEAK, setMicChoice, SILENT, startRecording, type Levels, type Microphone, type Playback } from "../lib/voice";
 import { VoiceVisualizer } from "../components/VoiceVisualizer";
 import { VoiceSetup } from "../components/VoicePanel";
+import { MoreInfo } from "../components/MoreInfo";
+import { hasOwnEngine, localEngineName } from "../lib/localVoices";
 
 const MB = (b: number) => `${Math.round(b / 1_000_000)} MB`;
 const MAX_VOICEOVER = 5000;
@@ -234,15 +236,17 @@ export function VoiceStudio() {
             <span>Onderbreken met je stem: praat door ARIA heen en ze stopt meteen</span>
           </label>
         </div>
-        <p className="muted small-text">
-          De microfoon staat aan zolang je de knop ingedrukt houdt, of als je "Hey ARIA" aanzet. Zet je onderbreken met je stem aan, dan luistert de microfoon ook mee terwijl ARIA
-          antwoordt (je ziet dan "Microfoon luistert mee"). De echo-onderdrukking van de webweergave staat dan aan, en ARIA leert hoeveel van haar eigen stem de microfoon terug
-          hoort; pas als jij duidelijk harder praat dan die echo, stopt ze. Meldt de webweergave dat haar echo-onderdrukking aan staat (gemeld, niet gemeten) en is de spraakdetectie
-          gedownload, dan luistert ook de spraakdetectie mee; dan kan ARIA ook stoppen als je niet harder praat dan haar echo. Op Linux staat dat nog uit. Wat er bij jou gebeurt, staat bij Stemprestaties onder "Onderbreken". Echo-onderdrukking per
-          systeem: Windows (WebView2) heeft die van Chromium; op de Mac (WebKit) staat ze volgens Apple standaard aan; bij Linux (WebKitGTK) is het onzeker. Met een koptelefoon
-          werkt dit het best. Er wordt niets bewaard. Voor Nederlands en Engels werken zowel
-          Parakeet TDT v3 als Whisper; voor Arabisch verstaan kiest ARNET Whisper, en met Supertonic 3 kun je ook Arabisch lokaal laten voorlezen.
-        </p>
+        <MoreInfo summary="De microfoon luistert alleen als jij hem gebruikt; er wordt niets bewaard.">
+          <p className="muted small-text">
+            De microfoon staat aan zolang je de knop ingedrukt houdt, of als je "Hey ARIA" aanzet. Zet je onderbreken met je stem aan, dan luistert de microfoon ook mee terwijl ARIA
+            antwoordt (je ziet dan "Microfoon luistert mee"). De echo-onderdrukking van de webweergave staat dan aan, en ARIA leert hoeveel van haar eigen stem de microfoon terug
+            hoort; pas als jij duidelijk harder praat dan die echo, stopt ze. Meldt de webweergave dat haar echo-onderdrukking aan staat (gemeld, niet gemeten) en is de spraakdetectie
+            gedownload, dan luistert ook de spraakdetectie mee; dan kan ARIA ook stoppen als je niet harder praat dan haar echo. Op Linux staat dat nog uit. Wat er bij jou gebeurt, staat bij Stemprestaties onder "Onderbreken". Echo-onderdrukking per
+            systeem: Windows (WebView2) heeft die van Chromium; op de Mac (WebKit) staat ze volgens Apple standaard aan; bij Linux (WebKitGTK) is het onzeker. Met een koptelefoon
+            werkt dit het best. Er wordt niets bewaard. Voor Nederlands en Engels werken zowel
+            Parakeet TDT v3 als Whisper; voor Arabisch verstaan kiest ARNET Whisper, en met Supertonic 3 kun je ook Arabisch lokaal laten voorlezen.
+          </p>
+        </MoreInfo>
         <button className="btn small" onClick={() => setWeergave({ rail_collapsed: false })}>
           Rechterbalk openen
         </button>
@@ -305,9 +309,9 @@ export function VoiceStudio() {
                   );
                 })}
                 {status.voices.map((v) => {
-                  const isSupertonic = v.id.startsWith("supertonic-");
-                  const canManage = isSupertonic || status.tts_engine === "piper";
-                  const canDownload = isSupertonic || status.tts_engine_installed;
+                  const ownEngine = hasOwnEngine(v.id);
+                  const canManage = ownEngine || status.tts_engine === "piper";
+                  const canDownload = ownEngine || status.tts_engine_installed;
                   return (
                     <tr key={v.id}>
                       <td>
@@ -315,7 +319,7 @@ export function VoiceStudio() {
                         <br />
                         <small className="muted">Licentie: {v.license}</small>
                       </td>
-                      <td>{isSupertonic ? "Lokaal (Supertonic 3)" : `Lokaal (${status.tts_engine === "macos" ? "macOS" : "Piper"})`}</td>
+                      <td>{`Lokaal (${localEngineName(v.id, status.tts_engine)})`}</td>
                       <td>gratis</td>
                       <td>{v.size ? MB(v.size) : "ingebouwd"}</td>
                       <td>{v.installed ? "geïnstalleerd" : "niet gedownload"}</td>
@@ -407,10 +411,12 @@ export function VoiceStudio() {
                 </div>
               </details>
             )}
-            <p className="muted small-text">
-              Online stemdiensten (betaald) zijn niet ingebouwd. ARNET gebruikt nooit vanzelf een betaalde dienst. Snelheid: een kort antwoord inspreken duurt op een gewone
-              computer meestal 1 tot 3 seconden; spraakherkenning met het basismodel een paar seconden per zin.
-            </p>
+            <MoreInfo summary="Alle stemmen draaien gratis en lokaal op deze computer (meestal 1–3 sec. per antwoord).">
+              <p className="muted small-text">
+                Online stemdiensten (betaald) zijn niet ingebouwd. ARNET gebruikt nooit vanzelf een betaalde dienst. Snelheid: een kort antwoord inspreken duurt op een gewone
+                computer meestal 1 tot 3 seconden; spraakherkenning met het basismodel een paar seconden per zin.
+              </p>
+            </MoreInfo>
           </>
         )}
         </details>

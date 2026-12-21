@@ -16,6 +16,7 @@ import { agentState, DONE_WINDOW_MS } from "./components/AgentAvatar";
 import type { AppAction, Approval, EventMailStatus, WorkItem } from "./lib/types";
 import { ffmpegHint } from "./pages/Video";
 import { createMockBackend, EMPTY_GROWTH_INPUT } from "./lib/api";
+import { localDay } from "./lib/rules";
 import { budgetPercent, centsToInput, formatEuro, formatMoney, parseEuroInput, plainMissing, quarterLabel } from "./lib/format";
 
 afterEach(() => {
@@ -1124,6 +1125,8 @@ describe("Command Center", () => {
     // Kiezen kan in de melding zelf; afwijzen verandert niets en de goedkeuring is daarna niet meer open.
     for (const a of open) {
       fireEvent.click(await melding.findByRole("button", { name: `Afwijzen: ${a.title}` }));
+      // Fase C: eerst de vraag naar de reden; overslaan mag.
+      fireEvent.click(melding.getByRole("button", { name: "Afwijzen zonder reden" }));
       await waitFor(async () => expect((await backend.listApprovals("wacht", 100)).some((x) => x.id === a.id)).toBe(false));
     }
     expect((await backend.listApprovals(null, 100)).find((x) => x.id === open[0].id)!.status).toBe("afgewezen");
@@ -1808,6 +1811,94 @@ describe("Command Center", () => {
     });
     return card!;
   };
+
+  it("ARIA kijkt concepten na: standaard uit, aan = kaart toont de uitkomst en de knop; verbeterde versie vervangt alleen het concept", async () => {
+    const backend = createMockBackend();
+    await backend.saveSettings({ ...(await backend.getSettings()), youtube_client_id: "demo-client" });
+    await backend.appsConnect("google");
+    const tekst = "Beste klant, je pakket komt morgen.";
+    await backend.appsProposeMail("google", "uit@voorbeeld.nl", "Bestelling", tekst, null);
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Goedkeuringen");
+    // Standaard uit: geen nakijkronde, en dat staat er eerlijk bij.
+    const toggle = (await screen.findByRole("checkbox", { name: /ARIA kijkt concepten na/ })) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    expect(screen.getByText(/kost één AI-vraag per concept/)).toBeTruthy();
+    expect(screen.getByText("ARIA kijkt geen concepten na.")).toBeTruthy();
+    const uit = within(await approvalCard("Mail versturen aan uit@voorbeeld.nl"));
+    expect(uit.queryByRole("group", { name: "ARIA keek dit na" })).toBeNull();
+    // Aanzetten: daglimiet standaard 20 en instelbaar.
+    fireEvent.click(toggle);
+    expect(await screen.findByText("ARIA kijkt nieuwe concepten na (hoogstens 20 per dag).")).toBeTruthy();
+    expect((await backend.getSettings()).aria_nakijken).toBe(true);
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Hoogstens zoveel concepten per dag" }), { target: { value: "5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Bewaren" }));
+    expect(await screen.findByText("ARIA kijkt nieuwe concepten na (hoogstens 5 per dag).")).toBeTruthy();
+    // Een nieuw mailconcept: ARIA kijkt het na (demo: vaste voorbeelduitkomst, duidelijk als demo).
+    await backend.appsProposeMail("google", "aan@voorbeeld.nl", "Bestelling", tekst, null);
+    nav("Actielogboek");
+    nav("Goedkeuringen");
+    const card = within(await approvalCard("Mail versturen aan aan@voorbeeld.nl"));
+    const review = within(card.getByRole("group", { name: "ARIA keek dit na" }));
+    expect(review.getByText("ARIA keek dit na")).toBeTruthy();
+    expect(review.getByText(/demo: voorbeeldvoorkeur, niet echt nagekeken/)).toBeTruthy();
+    expect(review.getByText(/Demo: niet echt nagekeken door een AI/)).toBeTruthy();
+    // Het eerdere concept (van vóór het aanzetten) is niet alsnog nagekeken.
+    expect(within(await approvalCard("Mail versturen aan uit@voorbeeld.nl")).queryByRole("group", { name: "ARIA keek dit na" })).toBeNull();
+    // "Verbeterde versie gebruiken" vervangt alleen het concept: de goedkeuring wacht nog; terugzetten kan.
+    fireEvent.click(review.getByRole("button", { name: "Verbeterde versie gebruiken" }));
+    expect(await card.findByText("De verbeterde versie staat nu in het concept (nog niet goedgekeurd).")).toBeTruthy();
+    let a = (await backend.listApprovals(null, 100)).find((x) => x.title === "Mail versturen aan aan@voorbeeld.nl")!;
+    expect([a.status, a.nakijk?.vervangen]).toEqual(["wacht", true]);
+    let mail = (await backend.appsOverview()).actions.find((x) => x.approval_id === a.id)!;
+    expect(mail.payload.body).toBe(`${tekst}\n\nHartelijke groet`);
+    expect(mail.status).toBe("wacht_op_goedkeuring");
+    fireEvent.click(await card.findByRole("button", { name: "Origineel terugzetten" }));
+    expect(await card.findByRole("button", { name: "Verbeterde versie gebruiken" })).toBeTruthy();
+    a = (await backend.listApprovals(null, 100)).find((x) => x.id === a.id)!;
+    mail = (await backend.appsOverview()).actions.find((x) => x.approval_id === a.id)!;
+    expect([a.status, a.nakijk?.vervangen, mail.payload.body]).toEqual(["wacht", false, tekst]);
+    const log = await backend.readLog(20);
+    expect(log.some((l) => l.action === "Verbeterde versie van ARIA gebruikt")).toBe(true);
+    expect(log.some((l) => l.action === "Oorspronkelijk concept teruggezet")).toBe(true);
+    expect(log.some((l) => l.action === "Concept nagekeken" && !l.detail.includes("pakket"))).toBe(true);
+  });
+
+  it("ARIA kijkt concepten na (demo volgt de kern): noodstop laat wachten, uitgaven nooit, daglimiet, alleen gratis AI, controles", async () => {
+    const backend = createMockBackend();
+    await backend.saveSettings({ ...(await backend.getSettings()), youtube_client_id: "demo-client", aria_nakijken: true, aria_nakijken_daglimiet: 2 });
+    await backend.appsConnect("google");
+    const zoek = async (to: string) => (await backend.listApprovals(null, 100)).find((x) => x.title === `Mail versturen aan ${to}`)!;
+    // Noodstop: het concept blijft wachten en wordt daarna nagekeken.
+    await backend.setEmergencyStop(true, "test");
+    await backend.appsProposeMail("google", "stop@voorbeeld.nl", "Onderwerp", "Tekst", null);
+    expect((await zoek("stop@voorbeeld.nl")).nakijk?.status).toBe("bezig");
+    await backend.setEmergencyStop(false, "");
+    expect((await zoek("stop@voorbeeld.nl")).nakijk?.status).toBe("punten");
+    expect((await backend.listApprovals(null, 100)).filter((x) => x.kind === "uitgave").every((x) => !x.nakijk)).toBe(true);
+    // Daglimiet 2 (één gebruikt): de derde is eerlijk niet nagekeken.
+    await backend.appsProposeMail("google", "twee@voorbeeld.nl", "Onderwerp", "Tekst", null);
+    expect((await zoek("twee@voorbeeld.nl")).nakijk?.status).toBe("punten");
+    await backend.appsProposeMail("google", "drie@voorbeeld.nl", "Onderwerp", "Tekst", null);
+    expect((await zoek("drie@voorbeeld.nl")).nakijk?.reden).toBe("daglimiet van 2 per dag bereikt");
+    // Alleen gratis AI: kijkt naar het model van de agent (standaard = de AI uit Instellingen).
+    await backend.saveSettings({ ...(await backend.getSettings()), aria_nakijken_daglimiet: 20, ai_local_only: true, ai_provider: "openai" });
+    await backend.appsProposeMail("google", "lokaal@voorbeeld.nl", "Onderwerp", "Tekst", null);
+    expect((await zoek("lokaal@voorbeeld.nl")).nakijk?.reden).toMatch(/alleen gratis AI/);
+    await backend.saveSettings({ ...(await backend.getSettings()), ai_provider: "ollama" });
+    await backend.appsProposeMail("google", "ollama@voorbeeld.nl", "Onderwerp", "Tekst", null);
+    const o = await zoek("ollama@voorbeeld.nl");
+    expect(o.nakijk?.status).toBe("punten");
+    // Terugzetten geeft het origineel byte voor byte terug, ook met witruimte aan het begin; de kaart toont de echte tekst.
+    await backend.appsProposeMail("google", "ruimte@voorbeeld.nl", "Onderwerp", "Beste klant,\n\nTot snel.", null);
+    const r = await zoek("ruimte@voorbeeld.nl");
+    const voor = r.detail;
+    const na = await backend.conceptUseImproved(r.id);
+    expect(na.detail.endsWith("Hartelijke groet")).toBe(true);
+    const terug = await backend.conceptRestoreOriginal(r.id);
+    expect(terug.detail).toBe(voor);
+  });
 
   it("ARIA leert van afwijzen: reden kiezen bij Goedkeuringen, overslaan mag, en na 3× dezelfde reden één herinneringsvoorstel", async () => {
     const backend = createMockBackend();
@@ -3084,6 +3175,24 @@ describe("Command Center", () => {
     await waitFor(() => expect(within(voiceSelect).queryByRole("option", { name: /Supertonic 3 · M1/ })).toBeTruthy());
     fireEvent.change(voiceSelect, { target: { value: "supertonic-m1" } });
     await waitFor(async () => expect((await backend.weergaveGet()).voice_id).toBe("supertonic-m1"));
+  });
+
+  it("Voice Studio: VoXtream3 na een klik installeren, met de niet-commerciële licentie zichtbaar, en kiezen (B530)", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Voice Studio");
+    const box = within(await screen.findByRole("group", { name: "Snelheid van gesprekken" }));
+    expect(box.getByText(/alleen voor niet-commercieel gebruik/)).toBeTruthy();
+    expect((await backend.voiceStatus()).voices.find((v) => v.id === "voxtream3-nl-vrouw")?.installed).toBe(false);
+    fireEvent.click(box.getByRole("button", { name: /VoXtream3 installeren/ }));
+    await waitFor(async () => expect((await backend.voiceStatus()).voices.find((v) => v.id === "voxtream3-nl-man")?.installed).toBe(true));
+    expect((await backend.voiceStatus()).tts_ready).toBe(true);
+    const voiceSelect = box.getByLabelText("Lokale stem kiezen") as HTMLSelectElement;
+    await waitFor(() => expect(within(voiceSelect).queryByRole("group", { name: /VoXtream3/ })).toBeTruthy());
+    fireEvent.change(voiceSelect, { target: { value: "voxtream3-nl-man" } });
+    await waitFor(async () => expect((await backend.weergaveGet()).voice_id).toBe("voxtream3-nl-man"));
+    await waitFor(() => expect(box.queryByRole("button", { name: /VoXtream3 installeren/ })).toBeNull());
   });
 
   it("Voice Studio: meeschrijven met Kroko NL na een klik downloaden en aanzetten, met naamsvermelding (B375)", async () => {
@@ -6102,5 +6211,346 @@ describe("Geldopdrachten herkennen (B370)", () => {
       expect(geldOpdracht(z), z).toBe(true);
     for (const z of ["Welke klanten wachten nog op een terugbetaling?", "Maak een overzicht van alle terugbetalingen", "Schrijf een productbeschrijving voor de plaid die we verkopen voor 59 euro", "Bij welke Europese leverancier kan ik het best bestellen?", "Order the list by date"])
       expect(geldOpdracht(z), z).toBe(false);
+  });
+});
+
+describe("ARIA's wensen ronde 3, fase C", () => {
+  /** Twee eerdere afwijzingen "Toon te streng" bij mails; de derde (via het scherm) maakt het patroon af. Andere goedkeuringen zijn al afgehandeld. */
+  async function afwijsPatroon() {
+    const backend = createMockBackend();
+    await backend.saveSettings({ ...(await backend.getSettings()), youtube_client_id: "demo-client" });
+    await backend.appsConnect("google");
+    for (const to of ["a@voorbeeld.nl", "b@voorbeeld.nl", "c@voorbeeld.nl"]) {
+      await backend.appsProposeMail("google", to, "Betaalherinnering", "Beste klant, betaal binnen 3 dagen.", null);
+    }
+    const wacht = await backend.listApprovals("wacht", 100);
+    const derde = wacht.find((a) => a.title.endsWith("c@voorbeeld.nl"))!;
+    for (const a of wacht.filter((x) => x.title.startsWith("Mail versturen aan") && x.id !== derde.id)) await backend.decideApproval(a.id, false, "te_streng", null);
+    for (const a of wacht.filter((x) => !x.title.startsWith("Mail versturen aan"))) await backend.decideApproval(a.id, false);
+    expect((await backend.listApprovals("wacht", 100)).map((a) => a.id)).toEqual([derde.id]);
+    return { backend, derde };
+  }
+  const reden = async (backend: ReturnType<typeof createMockBackend>, id: number) => (await backend.listApprovals(null, 200)).find((a) => a.id === id)!;
+
+  it("afwijsreden in de rechterkolom (Wacht op jou): Toch niet, reden kiezen en melding met knop naar Geheugen", async () => {
+    const { backend, derde } = await afwijsPatroon();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const melding = within(await screen.findByRole("region", { name: "Wacht op jou" }));
+    fireEvent.click(await melding.findByRole("button", { name: `Afwijzen: ${derde.title}` }));
+    expect(melding.getByRole("group", { name: "Waarom wijs je dit af? (optioneel)" })).toBeTruthy();
+    // Toch niet: terug naar de knoppen, niets beslist.
+    fireEvent.click(melding.getByRole("button", { name: "Toch niet" }));
+    expect(melding.queryByRole("group", { name: "Waarom wijs je dit af? (optioneel)" })).toBeNull();
+    expect((await reden(backend, derde.id)).status).toBe("wacht");
+    fireEvent.click(melding.getByRole("button", { name: `Afwijzen: ${derde.title}` }));
+    fireEvent.click(melding.getByRole("button", { name: "Toon te streng" }));
+    expect(await melding.findByText(`Afgewezen (Toon te streng): ${derde.title}. Er is niets veranderd.`)).toBeTruthy();
+    const b = await reden(backend, derde.id);
+    expect([b.status, b.reject_reason]).toEqual(["afgewezen", "te_streng"]);
+    // De derde keer maakte het patroon af: de melding blijft staan met een knop naar Geheugen.
+    expect(melding.getByText("ARIA stelt voor dit te onthouden: bekijk het bij Geheugen.")).toBeTruthy();
+    fireEvent.click(melding.getByRole("button", { name: "Bekijk bij Geheugen" }));
+    await waitFor(() => expect(screen.queryByText("ARIA stelt voor dit te onthouden: bekijk het bij Geheugen.")).toBeNull());
+  }, 20000);
+
+  it("afwijsreden in de sessiekolom (Direct afwijzen), met melding bij een geheugenvoorstel", async () => {
+    sessionStorage.setItem("arnet.hub", "1");
+    try {
+      const { backend, derde } = await afwijsPatroon();
+      render(<App backend={backend} />);
+      await screen.findByText("Systeemstatus");
+      const menu = mainMenu();
+      fireEvent.click(within(menu).getAllByRole("button", { name: /^ARIA/ })[0]);
+      fireEvent.click(within(menu).getAllByRole("button", { name: /^Gesprekken/ }).at(-1)!);
+      const panel = within(await screen.findByRole("complementary", { name: "Activiteit in deze sessie" }));
+      fireEvent.click(await panel.findByRole("button", { name: `Direct afwijzen: ${derde.title}` }));
+      expect(panel.getByRole("group", { name: "Waarom wijs je dit af? (optioneel)" })).toBeTruthy();
+      fireEvent.click(panel.getByRole("button", { name: "Toch niet" }));
+      expect((await reden(backend, derde.id)).status).toBe("wacht");
+      fireEvent.click(panel.getByRole("button", { name: `Direct afwijzen: ${derde.title}` }));
+      fireEvent.click(panel.getByRole("button", { name: "Toon te streng" }));
+      expect(await panel.findByText("ARIA stelt voor dit te onthouden: bekijk het bij Geheugen.")).toBeTruthy();
+      expect(panel.getByRole("button", { name: "Bekijk bij Geheugen" })).toBeTruthy();
+      expect((await reden(backend, derde.id)).reject_reason).toBe("te_streng");
+    } finally {
+      sessionStorage.removeItem("arnet.hub");
+    }
+  }, 20000);
+
+  it("afwijsreden bij de afwijsknop in de chat; overslaan mag", async () => {
+    const { backend, derde } = await afwijsPatroon();
+    // Nog één goedkeuring om zonder reden af te wijzen.
+    await backend.appsProposeMail("google", "d@voorbeeld.nl", "Offerte", "Beste klant, hierbij de offerte.", null);
+    const vierde = (await backend.listApprovals("wacht", 100)).find((a) => a.title.endsWith("d@voorbeeld.nl"))!;
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const rail = within(screen.getByRole("region", { name: "Werkplek met ARIA" }));
+    const input = rail.getByLabelText(/Bericht aan ARIA/);
+    fireEvent.change(input, { target: { value: "toon mijn goedkeuringen" } });
+    fireEvent.submit(input.closest("form")!);
+    fireEvent.click(await rail.findByRole("button", { name: `In chat afwijzen: ${derde.title}` }));
+    expect(rail.getByRole("group", { name: "Waarom wijs je dit af? (optioneel)" })).toBeTruthy();
+    fireEvent.click(rail.getByRole("button", { name: "Toch niet" }));
+    expect((await reden(backend, derde.id)).status).toBe("wacht");
+    fireEvent.click(rail.getByRole("button", { name: `In chat afwijzen: ${derde.title}` }));
+    fireEvent.click(rail.getByRole("button", { name: "Toon te streng" }));
+    expect(await rail.findByText(`Afgewezen (Toon te streng): ${derde.title}`)).toBeTruthy();
+    expect(rail.getByRole("button", { name: "Bekijk bij Geheugen" })).toBeTruthy();
+    expect((await reden(backend, derde.id)).reject_reason).toBe("te_streng");
+    // Overslaan: afgewezen zonder reden.
+    fireEvent.click(rail.getByRole("button", { name: `In chat afwijzen: ${vierde.title}` }));
+    fireEvent.click(rail.getByRole("button", { name: "Afwijzen zonder reden" }));
+    expect(await rail.findByText(`Afgewezen: ${vierde.title}`)).toBeTruthy();
+    const v = await reden(backend, vierde.id);
+    expect([v.status, v.reject_reason ?? null]).toEqual(["afgewezen", null]);
+  }, 20000);
+
+  it("toegang tot de computer: in de sessiekolom en de chat direct afwijzen, zonder redenkeuze (review B553)", async () => {
+    const titel = "Toegang tot map /home/demo/Documenten: alleen lezen";
+    // Sessiekolom.
+    sessionStorage.setItem("arnet.hub", "1");
+    try {
+      const backend = createMockBackend("e-commerce", { accessRequest: { path: "/home/demo/Documenten", schrijven: false } });
+      render(<App backend={backend} />);
+      await screen.findByText("Systeemstatus");
+      const menu = mainMenu();
+      fireEvent.click(within(menu).getAllByRole("button", { name: /^ARIA/ })[0]);
+      fireEvent.click(within(menu).getAllByRole("button", { name: /^Gesprekken/ }).at(-1)!);
+      const panel = within(await screen.findByRole("complementary", { name: "Activiteit in deze sessie" }));
+      fireEvent.click(await panel.findByRole("button", { name: `Direct afwijzen: ${titel}` }));
+      expect(panel.queryByRole("group", { name: "Waarom wijs je dit af? (optioneel)" })).toBeNull();
+      await waitFor(async () => expect((await backend.listApprovals(null, 200)).find((a) => a.title === titel)!.status).toBe("afgewezen"));
+      expect((await backend.listApprovals(null, 200)).find((a) => a.title === titel)!.reject_reason ?? null).toBeNull();
+    } finally {
+      sessionStorage.removeItem("arnet.hub");
+      cleanup();
+    }
+    // Chat.
+    const backend = createMockBackend("e-commerce", { accessRequest: { path: "/home/demo/Documenten", schrijven: false } });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const rail = within(screen.getByRole("region", { name: "Werkplek met ARIA" }));
+    const input = rail.getByLabelText(/Bericht aan ARIA/);
+    fireEvent.change(input, { target: { value: "toon mijn goedkeuringen" } });
+    fireEvent.submit(input.closest("form")!);
+    fireEvent.click(await rail.findByRole("button", { name: `In chat afwijzen: ${titel}` }));
+    expect(rail.queryByRole("group", { name: "Waarom wijs je dit af? (optioneel)" })).toBeNull();
+    expect(await rail.findByText(`Afgewezen: ${titel}`)).toBeTruthy();
+    expect((await backend.listApprovals(null, 200)).find((a) => a.title === titel)!.status).toBe("afgewezen");
+  }, 30000);
+
+  it("demo volgt de kern: aantallen en percentages zijn geen einddatum, datum altijd JJJJ-MM-DD, verlopen voorkeur geldt weer", async () => {
+    const { leesEinddatum, isDag } = await import("./lib/einddatum");
+    const v = "2026-12-16";
+    for (const t of ["onthoud dat levering duurt tot 2-3 dagen", "onthoud dat we verkopen tot 1/2 van de voorraad", "onthoud dat de korting loopt tot 10-20%", "onthoud dat we kortingen geven tot €10"])
+      expect(leesEinddatum(t, v), t).toEqual({ soort: "geen" });
+    expect(leesEinddatum("onthoud dat het magazijn dicht is tot 3/1", v)).toEqual({ soort: "datum", dag: "2027-01-03" });
+    expect([isDag("2099-01-05"), isDag("2099-1-5"), isDag("2099-02-31")]).toEqual([true, false, false]);
+    const backend = createMockBackend();
+    await expect(backend.memoryAdd({ agent_id: null, kind: "feit", project: "", title: "X", content: "Iets", source: "", geldig_tot: "2099-1-5" })).rejects.toMatch(/JJJJ-MM-DD/);
+    // Een verlopen koppelingsvoorkeur opnieuw opslaan: de einddatum gaat eraf en dat staat in het logboek.
+    const m = await backend.connectorPreferenceSave("Shopify", "Verzending", "Gratis vanaf €50");
+    const morgen = localDay(new Date(Date.now() + 86_400_000));
+    await backend.memoryUpdate(m.id, { agent_id: null, kind: "voorkeur", project: m.project, title: m.title, content: m.content, source: m.source, geldig_tot: morgen });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 3 * 86_400_000);
+    try {
+      expect((await backend.memoryList("ceo")).find((x) => x.id === m.id)!.verlopen).toBe(true);
+      const na = await backend.connectorPreferenceSave("Shopify", "Verzending", "Gratis vanaf €60");
+      expect([na.verlopen, na.geldig_tot ?? null]).toEqual([false, null]);
+      expect((await backend.readLog(1))[0].detail).toContain("was verlopen; einddatum verwijderd");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("einddatum bij een herinnering: datumveld in Geheugen, verlopen label en verlengen", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Agents");
+    fireEvent.click(await screen.findByRole("button", { name: "Instellingen Marketing" }));
+    const p = within(await screen.findByRole("region", { name: "Instellingen Marketing" }));
+    fireEvent.click(await p.findByRole("tab", { name: "Geheugen" }));
+    // Toevoegen met een einddatum (datumveld).
+    const morgen = localDay(new Date(Date.now() + 86_400_000));
+    fireEvent.change(await p.findByLabelText("Titel kennis"), { target: { value: "Kerstactie" } });
+    fireEvent.change(p.getByLabelText("Inhoud kennis"), { target: { value: "Gratis verzending tijdens de kerstactie" } });
+    fireEvent.change(p.getByLabelText("Geldig tot (optioneel)"), { target: { value: morgen } });
+    fireEvent.click(p.getByRole("button", { name: "Toevoegen" }));
+    expect(await p.findByText(/"Kerstactie" vastgelegd/)).toBeTruthy();
+    const m = (await backend.memoryList("marketing")).find((x) => x.title === "Kerstactie")!;
+    expect([m.geldig_tot, m.verlopen]).toEqual([morgen, false]);
+    expect(p.getByText(new RegExp(`geldig tot en met ${morgen}`))).toBeTruthy();
+    expect(p.queryByText("Verlopen")).toBeNull();
+    // Een einddatum in het verleden wordt geweigerd (zelfde regel als de kern).
+    const gisteren = localDay(new Date(Date.now() - 86_400_000));
+    await expect(backend.memoryAdd({ agent_id: "marketing", kind: "feit", project: "", title: "Oud", content: "Oude actie", source: "", geldig_tot: gisteren })).rejects.toMatch(/verleden/);
+
+    // Zelfde situatie na de einddatum: verlopen label, uitleg, en verlengen met een nieuwe datum.
+    const verlopen = createMockBackend();
+    const oud = await verlopen.memoryAdd({ agent_id: "marketing", kind: "feit", project: "", title: "Zomeractie", content: "Gratis verzending in de zomer", source: "", geldig_tot: localDay() });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 2 * 86_400_000);
+    try {
+      cleanup();
+      render(<App backend={verlopen} />);
+      await screen.findByText("Systeemstatus");
+      nav("Agents");
+      fireEvent.click(await screen.findByRole("button", { name: "Instellingen Marketing" }));
+      const q = within(await screen.findByRole("region", { name: "Instellingen Marketing" }));
+      fireEvent.click(await q.findByRole("tab", { name: "Geheugen" }));
+      expect(await q.findByText("Verlopen")).toBeTruthy();
+      expect(q.getByText(/De einddatum \(.+\) is voorbij: ARIA en de agents gebruiken dit niet meer/)).toBeTruthy();
+      expect((await verlopen.memoryList("marketing")).find((x) => x.id === oud.id)!.verlopen).toBe(true);
+      const nieuw = localDay(new Date(Date.now() + 30 * 86_400_000));
+      fireEvent.change(q.getByLabelText("Nieuwe einddatum: Zomeractie"), { target: { value: nieuw } });
+      fireEvent.click(q.getByRole("button", { name: "Verlengen" }));
+      expect(await q.findByText(`"Zomeractie" verlengd tot en met ${nieuw}.`)).toBeTruthy();
+      expect(q.queryByText("Verlopen")).toBeNull();
+      const na = (await verlopen.memoryList("marketing")).find((x) => x.id === oud.id)!;
+      expect([na.geldig_tot, na.verlopen]).toEqual([nieuw, false]);
+      expect((await verlopen.readLog(3)).some((l) => l.action === "Herinnering verlengd")).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 30000);
+
+  it("fase D: in Geheugen staat per herinnering welke agents haar gebruikten, of eerlijk dat niemand dat deed", async () => {
+    const basis = createMockBackend();
+    const gebruikt = await basis.memoryAdd({ agent_id: "marketing", kind: "voorkeur", project: "", title: "Toon", content: "Schrijf vriendelijk en kort", source: "" });
+    const oud = await basis.memoryAdd({ agent_id: "marketing", kind: "feit", project: "", title: "Nieuw feit", content: "De winkel heet Zonnig", source: "" });
+    await basis.memoryAdd({ agent_id: "marketing", kind: "feit", project: "", title: "Nog een feit", content: "Verzending duurt twee dagen", source: "" });
+    // De demo heeft geen echte AI: niets is gebruikt (lege lijst, geen verzonnen teller).
+    expect((await basis.memoryList("marketing")).find((m) => m.id === gebruikt.id)!.gebruik).toEqual([]);
+    // Zoals de kern het teruggeeft na echt gebruik door twee agents.
+    const backend = {
+      ...basis,
+      memoryList: async (agentId: string | null) =>
+        (await basis.memoryList(agentId)).map((m) =>
+          m.id === gebruikt.id
+            ? { ...m, gebruik: [{ agent_id: "marketing", naam: "Marketing", aantal: 3, laatst_gebruikt: "2026-12-16T09:30:00Z" }, { agent_id: "ceo", naam: "CEO", aantal: 1, laatst_gebruikt: "2026-12-15T08:00:00Z" }] }
+            : m.id === oud.id
+              ? { ...m, gebruik: [], gebruik_sinds: "2026-12-10T12:00:00Z" }
+              : m,
+        ),
+    };
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Agents");
+    fireEvent.click(await screen.findByRole("button", { name: "Instellingen Marketing" }));
+    const p = within(await screen.findByRole("region", { name: "Instellingen Marketing" }));
+    fireEvent.click(await p.findByRole("tab", { name: "Geheugen" }));
+    expect(await p.findByText(/Gebruikt door: Marketing \(3×, laatst .+\), CEO \(1×, laatst .+\)/)).toBeTruthy();
+    expect(p.getAllByText("Nog door geen enkele agent gebruikt.").length).toBeGreaterThan(0);
+    // Review M2: een herinnering van vóór de telling zegt sinds wanneer er geteld wordt, niet "nooit gebruikt".
+    expect(p.getByText(/^Nog niet gebruikt sinds .+ \(toen begon ARNET het gebruik bij te houden\)\.$/)).toBeTruthy();
+  });
+
+  it("fase D: demo volgt de kern bij bijsturen ('ik bedoelde …', opnieuw gevraagd), met negatieve voorbeelden", async () => {
+    const { correctie, herhaling, herken } = await import("./lib/bijsturen");
+    expect(correctie("Nee, ik bedoel de blauwe yogamat.")).toBe("de blauwe yogamat");
+    expect(correctie("No, I mean shorter sentences")).toBe("shorter sentences");
+    for (const t of ["ik bedoelde het niet zo", "Ik bedoel het goed", "sorry, ik bedoelde niets", "I meant it", "Wat bedoel je?", "Ik bedoelaar"]) expect(correctie(t), t).toBeNull();
+    expect(herhaling("maak een post over de nieuwe yogamat", "maak een korte post over de nieuwe yogamat voor Instagram")).toEqual(["korte", "instagram"]);
+    expect(herhaling("maak een post over de nieuwe yogamat", "Maak een post over de nieuwe yogamat!")).toBeNull();
+    expect(herhaling("wat was mijn omzet in november 2026", "wat was mijn omzet in oktober 2026")).toBeNull();
+    expect(herhaling("stuur de nieuwsbrief naar alle klanten", "stuur de nieuwsbrief niet naar alle klanten")).toBeNull();
+    // Review M3: een vervangen woord is een andere vraag, geen aanvulling.
+    expect(herhaling("maak een korte post over de yogamat voor Instagram", "maak een korte post over de yogamat voor Facebook")).toBeNull();
+    expect(herhaling("maak een post over de blauwe yogamat", "maak een post over de rode yogamat met prijs")).toBeNull();
+    // Review K12: in seconden; 10 minuten en 59 seconden is te laat voor een herhaling.
+    expect(herken("maak een post over de nieuwe yogamat", "maak een korte post over de nieuwe yogamat", 600)).toEqual({ soort: "herhaling", erbij: ["korte"] });
+    expect(herken("maak een post over de nieuwe yogamat", "maak een korte post over de nieuwe yogamat", 659)).toBeNull();
+    expect(herken("maak een post over de nieuwe yogamat", "ik bedoelde jan@voorbeeld.nl", 60)).toBeNull();
+    // Review M4: een vraag na "ik bedoel" is een nieuwe vraag; een correctie geldt hooguit 30 minuten.
+    expect(correctie("I mean, can you also check the stock levels?")).toBeNull();
+    expect(correctie("ik bedoel, hoeveel omzet had ik vandaag?")).toBeNull();
+    expect(correctie("ik bedoelde wat korter")).toBe("wat korter");
+    expect(herken("maak een post over de yogamat", "ik bedoelde voor Instagram", 30 * 60)).toEqual({ soort: "correctie", bedoeld: "voor Instagram" });
+    expect(herken("maak een post over de yogamat", "ik bedoelde voor Instagram", 30 * 60 + 1)).toBeNull();
+    // Review K9: een mogelijke naam van een klant of persoon komt nooit in een voorstel.
+    expect(herken("stuur een bedankje naar Jan de Vries", "ik bedoelde een korte mail", 60)).toBeNull();
+    expect(herken("maak een post over de yogamat", "ik bedoelde voor Petra", 60)).toBeNull();
+    // In de demo-chat: zelfde vraag niets, aanvulling en correctie elk één voorstel, dat wacht; niet dubbel.
+    const backend = createMockBackend();
+    const laatste = (v: { messages: { content: string }[] }) => v.messages.at(-1)!.content;
+    let v = await backend.assistantAsk("aria", null, "Maak een post over de nieuwe yogamat");
+    const id = v.conversation.id;
+    v = await backend.assistantAsk("aria", id, "Maak een post over de nieuwe yogamat");
+    expect(laatste(v)).not.toContain("Voorstel voor mijn geheugen");
+    v = await backend.assistantAsk("aria", id, "Maak een korte post over de nieuwe yogamat met prijs");
+    expect(laatste(v)).toContain('Voorstel voor mijn geheugen: “Bij "Maak een post over de nieuwe yogamat": De gebruiker wil ook: korte, prijs”');
+    v = await backend.assistantAsk("aria", id, "ik bedoelde het niet zo");
+    expect(laatste(v)).not.toContain("Voorstel voor mijn geheugen");
+    v = await backend.assistantAsk("aria", id, "Nee, ik bedoelde voor Instagram");
+    expect(laatste(v)).toContain('“Bij "Maak een korte post over de nieuwe yogamat met prijs": De gebruiker bedoelt: voor Instagram”');
+    const w = await backend.assistantAsk("aria", null, "Maak een korte post over de nieuwe yogamat met prijs");
+    expect(laatste(await backend.assistantAsk("aria", w.conversation.id, "ik bedoelde voor Instagram"))).not.toContain("Voorstel voor mijn geheugen");
+    const voorstellen = (await backend.memoryList("ceo")).filter((m) => !m.approved && m.source.includes("bijgestuurd"));
+    expect(voorstellen.map((m) => m.content)).toEqual(expect.arrayContaining(["De gebruiker wil ook: korte, prijs.", "De gebruiker bedoelt: voor Instagram."]));
+    expect(voorstellen.length).toBe(2);
+  });
+
+  it("fase D: stille week opmerken zoals de kern (eerst de koppeling, geen gegevens is geen stille week, één keer per week)", async () => {
+    const { weekStand, weekRegel, eensPerWeek } = await import("./lib/stilleWeek");
+    const vandaag = localDay();
+    const terug = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+    const order = (n: number, cancelled = false) => ({ created_at: terug(n), financial_status: "PAID", cancelled });
+    const vers = { shop_name: "Testwinkel", last_sync: terug(1 / 24), last_error: null };
+    const normaal = [9, 11, 14, 15, 17, 20, 22, 23, 26, 29, 30, 33].map((n) => order(n));
+    // Geen koppeling / nooit bestellingen / normaal weinig: geen stille week.
+    expect(weekStand([], { shop_name: null, last_sync: null, last_error: null }, false, vandaag).soort).toBe("geen_gegevens");
+    expect(weekStand([], vers, true, vandaag).soort).toBe("geen_gegevens");
+    expect(weekStand([order(9), order(15), order(22), order(30)], vers, true, vandaag).soort).toBe("geen_gegevens");
+    // Een bestelling deze week: gewoon. Een geannuleerde telt niet; een nog niet betaalde (PENDING) wel (review M5).
+    expect(weekStand([...normaal, order(1)], vers, true, vandaag).soort).toBe("gewoon");
+    expect(weekStand([...normaal, { ...order(1), financial_status: "PENDING" }], vers, true, vandaag).soort).toBe("gewoon");
+    // Review K4: dag 6 hoort bij "de afgelopen 7 dagen", dag 7 niet meer.
+    expect(weekStand([...normaal, order(6)], vers, true, vandaag).soort).toBe("gewoon");
+    // Review K5: alle bestellingen in één week is geen vast ritme.
+    expect(weekStand([8, 9, 10, 11, 12, 13, 8, 9].map((n) => order(n)), vers, true, vandaag).soort).toBe("geen_gegevens");
+    // Review K6: zelfde afronding als de kern (13 in 4 weken = 3,3 per week).
+    expect(weekRegel(weekStand([...normaal, order(10)], vers, true, vandaag))!.regel).toContain("gemiddeld 3,3 per week");
+    const stil = weekRegel(weekStand([...normaal, order(2, true)], vers, true, vandaag))!;
+    expect(stil.regel).toMatch(/^Stille week bij Testwinkel: de afgelopen 7 dagen geen bestellingen, terwijl er de 4 weken daarvoor gemiddeld 3 per week waren/);
+    // Koppeling stuk, verouderd of niet ingesteld: eerst de koppeling, niet "geen verkopen".
+    expect(weekRegel(weekStand(normaal, { ...vers, last_error: "Shopify weigert de sleutel" }, true, vandaag))!.regel).toMatch(/^Koppeling controleren: .*gaf een fout.*controleer mijn koppelingen/);
+    expect(weekRegel(weekStand(normaal, { ...vers, last_sync: terug(2) }, true, vandaag))!.regel).toContain("is voor het laatst bijgewerkt op");
+    expect(weekRegel(weekStand(normaal, vers, false, vandaag))!.regel).toContain("staat niet meer ingesteld");
+    // Eén keer per week, dezelfde dag blijft staan.
+    const gemeld = new Map<string, string>();
+    const dag = (n: number) => localDay(new Date(Date.now() + n * 86_400_000));
+    expect(eensPerWeek(stil, gemeld, vandaag)).toBe(stil.regel);
+    expect(eensPerWeek(stil, gemeld, vandaag)).toBe(stil.regel);
+    expect(eensPerWeek(stil, gemeld, dag(3))).toBeNull();
+    expect(eensPerWeek(stil, gemeld, dag(7))).toBe(stil.regel);
+    // De demo-briefing (één bestelling vandaag) meldt geen stille week.
+    const backend = createMockBackend();
+    expect((await backend.briefingRefreshNow()).text).not.toMatch(/Stille week|Koppeling controleren/);
+  });
+
+  it("demo volgt de kern: einddatum uit 'onthoud tot …', twijfel geen datum, en het seintje vóór voorstellen vervallen", async () => {
+    const { leesEinddatum, bijnaVervallen, bijnaVervallenRegel } = await import("./lib/einddatum");
+    const v = "2026-12-16";
+    expect(leesEinddatum("onthoud tot 31 december dat de actie loopt", v)).toEqual({ soort: "datum", dag: "2026-12-31" });
+    expect(leesEinddatum("onthoud dat de actie loopt tot eind december", v)).toEqual({ soort: "datum", dag: "2026-12-31" });
+    expect(leesEinddatum("onthoud dat de actie loopt tot en met 5 januari", v)).toEqual({ soort: "datum", dag: "2027-01-05" });
+    expect(leesEinddatum("onthoud dat de winkel open is van 9 tot 17 uur", v)).toEqual({ soort: "geen" });
+    for (const t of ["onthoud tot vrijdag dat de actie loopt", "onthoud dat de actie loopt tot december", "onthoud dat de actie liep tot 31 december 2025", "onthoud dat de actie loopt tot 31 februari"])
+      expect(leesEinddatum(t, v), t).toEqual({ soort: "twijfel" });
+    const dagen = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+    const lijst = [{ approved: false, created_at: dagen(27) }, { approved: false, created_at: dagen(3) }, { approved: true, created_at: dagen(28) }, { approved: false, created_at: dagen(31) }];
+    expect(bijnaVervallen(lijst, 30)).toBe(1);
+    expect(bijnaVervallenRegel(0)).toBeNull();
+    expect(bijnaVervallenRegel(2)).toBe("2 geheugenvoorstellen vervallen binnen 5 dagen; zeg 'loop de geheugenvoorstellen door'");
+    // In de demo-chat: "onthoud tot …" zet de einddatum en zegt het; twijfel zegt eerlijk dat er geen einddatum is.
+    const backend = createMockBackend();
+    const r = await backend.assistantAsk("aria", null, "onthoud tot 31 december dat de kerstactie loopt");
+    expect(r.messages.at(-1)!.content).toContain("Geldig tot en met 31 december");
+    expect((await backend.memoryList("ceo")).find((m) => m.content.includes("kerstactie"))!.geldig_tot).toMatch(/^\d{4}-12-31$/);
+    const t2 = await backend.assistantAsk("aria", null, "onthoud dat de voorjaarsactie loopt tot vrijdag");
+    expect(t2.messages.at(-1)!.content).toContain("Een einddatum heb ik niet gezet");
   });
 });

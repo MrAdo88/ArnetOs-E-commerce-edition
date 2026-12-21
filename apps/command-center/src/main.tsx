@@ -1,8 +1,12 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
-// Lettertypes zitten in de app zelf (werkt zonder internet; B256): Inter voor tekst, JetBrains Mono voor cijfers.
+// Lettertypes zitten in de app zelf (werkt zonder internet; B256/B574): Inter, Atkinson Hyperlegible, Lexend, Plus Jakarta Sans en JetBrains Mono.
 import "@fontsource-variable/inter/index.css";
+import "@fontsource/atkinson-hyperlegible/400.css";
+import "@fontsource/atkinson-hyperlegible/700.css";
+import "@fontsource-variable/lexend/index.css";
+import "@fontsource-variable/plus-jakarta-sans/index.css";
 import "@fontsource-variable/jetbrains-mono/index.css";
 import "./styles.css";
 import "./studio.css";

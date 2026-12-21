@@ -54,6 +54,10 @@ import STARTSET from "../../../../crates/arnet-core/data/regels-startset.json";
 import { sttLang } from "./sttMotor";
 import { REJECT_NOTE_MAX, REJECT_PATTERN_REASONS, REJECT_REASONS, type RejectReason } from "./types";
 import { magToestaan } from "./nooitToestaan";
+import { bijnaVervallen, bijnaVervallenRegel, isDag, isVerlopen, leesEinddatum } from "./einddatum";
+import { bijsturingVoorstel, correctieKop } from "./bijsturen";
+import { eensPerWeek, weekRegel, weekStand } from "./stilleWeek";
+import { vraagtEigenKlik } from "./terminalKlik";
 import type { EigenModel, SessieStatus } from "./types";
 import type {
   AssistantTurn,
@@ -75,6 +79,14 @@ import type {
   TeamSuggestion,
   NewInvoice,
   AgentBulkResult,
+  AgentWijziging,
+  AgentWijzigingUitkomst,
+  InstellingenOverzicht,
+  InstellingRij,
+  InstellingWijziging,
+  ShopifyRechtOpdracht,
+  Inlog,
+  NieuweInlog,
   AiRegisterEntry,
   ModelReassignment,
   AgentConfig,
@@ -937,6 +949,14 @@ const REVOKE: Record<string, { app?: string; keys: string[] }> = {
 export function onthoudVerzoek(text: string): string | null {
   const voor = ["onthoud goed dat ", "onthoud even dat ", "onthoud dat ", "onthoud: ", "kun je onthouden dat ", "wil je onthouden dat ", "please remember that ", "remember that ", "remember: ", "onthoud:"];
   const t = text.trim();
+  // Fase C: "onthoud tot 31 december dat …" (de einddatum leest `leesEinddatum` uit de hele zin).
+  for (const [v, dat] of [["onthoud tot ", " dat "], ["onthoud t/m ", " dat "], ["remember until ", " that "]] as const) {
+    if (!t.toLowerCase().startsWith(v)) continue;
+    const pos = t.toLowerCase().indexOf(dat, v.length);
+    if (pos < 0) return null;
+    const rest = t.slice(pos + dat.length).trim().replace(/[.!?]+$/, "").trim();
+    return rest.length >= 3 ? rest : null;
+  }
   const p = voor.find((v) => t.toLowerCase().startsWith(v));
   if (!p) return null;
   const rest = t.slice(p.length).trim().replace(/[.!?]+$/, "").trim();
@@ -1955,6 +1975,8 @@ export function createMockBackend(
     fastpath_cache_max: 500,
     fastpath_cache_mb: 10,
     fastpath_cache_dagen: 7,
+    aria_nakijken: false,
+    aria_nakijken_daglimiet: 20,
     ai_rol_klein: "",
     ai_rol_midden: "",
     ai_rol_groot: "",
@@ -2075,6 +2097,8 @@ export function createMockBackend(
     { id: "supertonic-m1", label: "Supertonic 3 · M1 (NL/EN/AR, man)", lang: "multi", size: 128_774_318, license: "OpenRAIL-M" },
     { id: "supertonic-m2", label: "Supertonic 3 · M2 (NL/EN/AR, man)", lang: "multi", size: 128_774_318, license: "OpenRAIL-M" },
     { id: "supertonic-m3", label: "Supertonic 3 · M3 (NL/EN/AR, man)", lang: "multi", size: 128_774_318, license: "OpenRAIL-M" },
+    { id: "voxtream3-nl-vrouw", label: "VoXtream3 · Nederlands, vrouw (80 talen, niet-commercieel)", lang: "multi", size: 6_000_000_000, license: "CC BY-NC 4.0 (alleen niet-commercieel)" },
+    { id: "voxtream3-nl-man", label: "VoXtream3 · Nederlands, man (80 talen, niet-commercieel)", lang: "multi", size: 6_000_000_000, license: "CC BY-NC 4.0 (alleen niet-commercieel)" },
   ];
   const CHECKLIST = [
     "Licht en camera getest",
@@ -2290,6 +2314,8 @@ export function createMockBackend(
     });
     return true;
   };
+  // Fase D: meldingen die hooguit één keer per week in de briefing komen (zelfde als `briefing_meldingen` in de kern).
+  const briefingMeldingen = new Map<string, string>();
   const buildMockBriefing = (): Briefing => {
     const waitingApprovals = approvals.filter((a) => a.status === "wacht").length;
     const blockedToday = approvals.filter((a) => a.status === "geblokkeerd").length;
@@ -2342,6 +2368,14 @@ export function createMockBackend(
       const more = staleRules.length > 3 ? ` (+${staleRules.length - 3} meer)` : "";
       lines.push(`• Verlopen regels (langer dan ${RULE_STALE_DAYS} dagen niet nagekeken, agents gebruiken ze niet): ${staleRules.length} (${titles}${more})`);
     }
+    // Fase C: seintje vóór geheugenvoorstellen vervallen (zelfde regel als `geheugen::bijna_vervallen_regel`).
+    const bijna = bijnaVervallenRegel(bijnaVervallen(memories, VOORSTEL_DAGEN));
+    if (bijna) lines.push(`• ${bijna}`);
+    // Fase D: stille week, of eerst de koppeling (zelfde als `ceo::stille_week_regel`); één keer per week.
+    const sum = shopSynced ? syncedSummary() : emptySummary();
+    const demoOrders = shopSynced ? [{ created_at: now(), financial_status: "PAID", cancelled: false }] : [];
+    const week = eensPerWeek(weekRegel(weekStand(demoOrders, sum, !!settings.shopify_shop.trim(), localDay())), briefingMeldingen, localDay());
+    if (week) lines.push(`• ${week}`);
     const todayDay = localDay();
     const overdueInvoices = invoices
       .filter((i) => i.status === "verstuurd" && Boolean(i.due_date) && (i.due_date ?? "") < todayDay)
@@ -2510,6 +2544,8 @@ export function createMockBackend(
   let stop: EmergencyStop = { active: false, since: null, reason: null };
   /** B483: volledige toegang voor ARIA, alleen in het geheugen (tot de app sluit); de noodstop zet hem uit. */
   let demoFullAccess = false;
+  // B546: per gesprek de goedkeuring om terminalopdrachten zelf te draaien (een uur, hooguit 30).
+  const demoTerminalTaken = new Map<number, { since: number; used: number }>();
   // Assistent (B80): gesprekken in het geheugen van de demo.
   const conversations: { id: number; agent_id: string; title: string; created_at: string; updated_at: string; pinned: boolean; archived: boolean; model_provider: string; model_name: string; werkmap?: string }[] = [];
   // B420: lokale sessies in de demo: per werkmap een paar bestanden in het geheugen (zoals `werkmap.rs`, zonder schijf).
@@ -2710,6 +2746,7 @@ export function createMockBackend(
     return { ...pub };
   }
 
+  const inlogs: Inlog[] = [];
   const agents: Agent[] = ([
     { id: "ceo", name: "CEO", role: "Verdeelt taken en bewaakt prestaties", phase: 3, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "creative", name: "Creative Director", role: "Storyboards, prompts en beelden/video's maken in de Creative Studio (lokaal, gratis)", phase: 12, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
@@ -2939,7 +2976,160 @@ export function createMockBackend(
     const act: AppAction = { id: appActions.length + 1, app, kind, title, payload, status: "wacht_op_goedkeuring", due_at: due, result: null, error: null, approval_id: a.id, task_id: 0, created_at: now(), updated_at: now() };
     appActions.unshift(act);
     append("Voorstel (wacht op goedkeuring)", `${appName[app]}: ${title}`, agent?.name ?? agentId);
+    nakijkAanmelden(a);
     return { ...act };
+  };
+  // ARIA kijkt concepten na (zoals nakijken.rs). Demo: er is geen echte AI. De "nakijkronde" gebeurt bij de volgende keer
+  // dat de lijst wordt opgehaald (zoals de runtime in de echte app) en geeft een vaste voorbeelduitkomst die duidelijk als
+  // demo is gemarkeerd. Dezelfde regels: alleen mail, Facebook-/Instagram-bericht en klantantwoord; uit = niets; noodstop =
+  // blijft wachten; daglimiet (telt elke AI-vraag, ook een mislukte) en "alleen gratis AI" (model van de agent) = niet
+  // nagekeken; uitgaven nooit; "Verbeterde versie gebruiken" vervangt alleen het concept en kan byte voor byte terug.
+  const nakijkOrigineel = new Map<number, { tekst: string; detail: string }>();
+  const nakijkAiVragen = new Map<number, string>(); // goedkeuring → tijdstip van de (gedemonstreerde) AI-vraag
+  type ConceptBron = { soort: string; max: number; inBytes: boolean; get: () => string; set: (t: string) => boolean };
+  const conceptBron = (a: Approval): ConceptBron | null => {
+    if (a.kind !== "actie") return null;
+    const act = appActions.find((x) => x.approval_id === a.id);
+    if (act) {
+      const soort: Record<string, [string, string, number]> = { mail_versturen: ["body", "mail", 50_000], facebook_post: ["text", "Facebook-bericht", 5_000], instagram_post: ["text", "Instagram-bericht", 2_200] };
+      const k = soort[act.kind];
+      if (!k || !String(act.payload[k[0]] ?? "").trim()) return null;
+      const [veld, naam, max] = k;
+      return {
+        soort: naam, max, inBytes: false,
+        get: () => String(act.payload[veld] ?? ""),
+        set: (t) => {
+          if (act.status !== "wacht_op_goedkeuring") return false;
+          act.payload = { ...act.payload, [veld]: t };
+          act.updated_at = now();
+          return true;
+        },
+      };
+    }
+    const sm = support.find((x) => x.id === supportApprovals.get(a.id));
+    if (sm && sm.draft.trim()) return { soort: "antwoord aan een klant", max: 10_000, inBytes: true, get: () => sm.draft, set: (t) => { if (sm.status !== "wacht") return false; sm.draft = t; return true; } };
+    return null;
+  };
+  const teLang = (b: ConceptBron, t: string) => (b.inBytes ? new TextEncoder().encode(t).length : [...t].length) > b.max;
+  const nakijkAanmelden = (a: Approval) => {
+    if (!settings.aria_nakijken || a.status !== "wacht" || a.nakijk || !conceptBron(a)) return;
+    a.nakijk = { status: "bezig", punten: [], verbeterd: null, reden: null, at: null, vervangen: false };
+  };
+  // Zelfde controle als nakijken::nieuw_in_verbeterd.
+  const NAKIJK_BELOFTES = ["korting", "gratis", "garantie", "garanderen", "garandeer", "beloof", "beloven", "terugbetal", "geld terug", "cadeau", "vergoed", "discount", "free", "guarantee", "promise", "refund", "voucher", "tegoedbon"];
+  const NAKIJK_GETALWOORDEN = ["één", "eén", "twee", "drie", "vier", "vijf", "zes", "zeven", "acht", "negen", "tien", "elf", "twaalf", "dertien", "veertien", "vijftien", "zestien", "zeventien", "achttien", "negentien", "twintig", "dertig", "veertig", "vijftig", "zestig", "zeventig", "tachtig", "negentig", "honderd", "procent", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety", "hundred", "percent"];
+  const NAKIJK_TIENTALLEN = ["twintig", "dertig", "veertig", "vijftig", "zestig", "zeventig", "tachtig", "negentig"];
+  const NAKIJK_ONTKENNINGEN = ["niet", "geen", "nooit", "not", "no", "never"];
+  const NAKIJK_DAGEN = ["maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag", "januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "january", "february", "march", "may", "june", "july", "august", "october"];
+  const getalWaarden = (token: string): string => {
+    const vast = (heel: string, deel: string) => {
+      const h = heel.replace(/^0+/, "") || "0";
+      const d = deel.replace(/0+$/, "");
+      return d ? `${h}.${d}` : h;
+    };
+    const als = (dec: string): string | null => {
+      const dui = dec === "," ? "." : ",";
+      const i = token.lastIndexOf(dec);
+      const [heel, deel] = i >= 0 ? [token.slice(0, i), token.slice(i + 1)] : [token, ""];
+      if (heel.includes(dec) || !/^\d*$/.test(deel)) return null;
+      const g = heel.split(dui);
+      if (g.length > 1 && (!g[0] || g[0].length > 3 || g.slice(1).some((x) => x.length !== 3))) return null;
+      return vast(g.join(""), deel);
+    };
+    return [...new Set([als(","), als(".")].filter((x): x is string => x !== null))].sort().join("|");
+  };
+  const woordenVan = (x: string) => x.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const vakerIn = (oud: string[], nieuw: string[], lijst: string[], tientallen = false) => {
+    const tel = (w: string[]) => {
+      const m = new Map<string, number>();
+      for (const x of w) {
+        const k = lijst.includes(x) ? x : tientallen ? NAKIJK_TIENTALLEN.find((t) => x.endsWith(t) && x.length > t.length)?.replace(/^/, "…") : undefined;
+        if (k) m.set(k, (m.get(k) ?? 0) + 1);
+      }
+      return m;
+    };
+    const [o, n] = [tel(oud), tel(nieuw)];
+    return [...n].find(([k, c]) => (o.get(k) ?? 0) < c)?.[0] ?? null;
+  };
+  const nieuwInVerbeterd = (origineel: string, verbeterd: string): string | null => {
+    const reeks = (x: string) => (x.match(/\d+(?:[.,]\d+)*/g) ?? []).map((t) => [t, getalWaarden(t)] as const);
+    const [oud, nieuw] = [reeks(origineel), reeks(verbeterd)];
+    const onbekend = nieuw.filter(([, w]) => !oud.some(([, o]) => o === w)).map(([t]) => t);
+    if (onbekend.length) return `de verbeterde versie bevatte nieuwe getallen of bedragen (${onbekend.slice(0, 3).join(", ")})`;
+    let i = 0;
+    for (const [, w] of nieuw) {
+      while (i < oud.length && oud[i][1] !== w) i++;
+      if (i >= oud.length) return "de verbeterde versie zette getallen op een andere plek";
+      i++;
+    }
+    const [o, v] = [origineel.toLowerCase(), verbeterd.toLowerCase()];
+    for (const teken of ["%", "€", "$", "£"]) if (v.split(teken).length > o.split(teken).length) return `de verbeterde versie bevatte een nieuw bedrag of percentage (${teken})`;
+    const LINK = /(?:https?:\/\/|www\.)[^\s<>()]+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+/gi;
+    const schoon = (l: string) => l.replace(/[.,;:!?]+$/, "").toLowerCase();
+    const links = new Set((origineel.match(LINK) ?? []).map(schoon));
+    const nieuweLink = (verbeterd.match(LINK) ?? []).map(schoon).find((l) => !links.has(l));
+    if (nieuweLink) return `de verbeterde versie bevatte een nieuwe link of nieuw e-mailadres (${nieuweLink})`;
+    const [wo, wv] = [woordenVan(origineel), woordenVan(verbeterd)];
+    const getalwoord = vakerIn(wo, wv, NAKIJK_GETALWOORDEN, true);
+    if (getalwoord) return `de verbeterde versie bevatte een nieuw uitgeschreven getal ("${getalwoord}")`;
+    const dag = vakerIn(wo, wv, NAKIJK_DAGEN);
+    if (dag) return `de verbeterde versie bevatte een nieuwe dag of maand ("${dag}")`;
+    const ontkenningen = (w: string[]) => w.filter((x) => NAKIJK_ONTKENNINGEN.includes(x)).length;
+    if (ontkenningen(wv) < ontkenningen(wo)) return "in de verbeterde versie viel een ontkenning weg (niet, geen, nooit)";
+    const woord = NAKIJK_BELOFTES.find((w) => v.includes(w) && !o.includes(w));
+    if (woord) return `de verbeterde versie bevatte een nieuwe belofte of korting ("${woord}")`;
+    if (/[[\]]/.test(verbeterd) && !/[[\]]/.test(origineel)) return "de verbeterde versie bevatte woorden tussen [haken]";
+    return null;
+  };
+  const heeftLokaalModel = (agentId: string) => {
+    const m = agentStore(agentId).current.config.model;
+    return [m.local_first, m.primary, m.fallback].some((c) => c && ["ollama", "arnet_llm"].includes(c.provider === "standaard" ? settings.ai_provider : c.provider));
+  };
+  const nakijkRonde = () => {
+    // Noodstop: niets doen; aangemelde concepten blijven "ARIA kijkt dit na…" en komen daarna aan de beurt.
+    if (stop.active) return;
+    const dagBegin = new Date();
+    dagBegin.setHours(0, 0, 0, 0);
+    const begin = dagBegin.toISOString();
+    for (const a of [...approvals].reverse()) {
+      if (a.nakijk?.status !== "bezig") continue;
+      const niet = (reden: string) => {
+        a.nakijk = { status: "niet", punten: [], verbeterd: null, reden, at: now(), vervangen: false };
+        append("Concept niet nagekeken", `Goedkeuring #${a.id} (${a.agent_name}): ${reden}`, "ARIA");
+      };
+      const bron = conceptBron(a);
+      const gebruikt = [...nakijkAiVragen.values()].filter((t) => t >= begin).length;
+      const limiet = settings.aria_nakijken_daglimiet ?? 20;
+      if (a.status !== "wacht") niet("de goedkeuring was al afgehandeld");
+      else if (!settings.aria_nakijken) niet("de instelling 'ARIA kijkt concepten na' staat uit");
+      else if (!bron) niet("er hoort geen tekstconcept bij");
+      else if (settings.ai_local_only && !heeftLokaalModel(a.agent_id)) niet("alleen gratis AI op deze computer staat aan en deze agent heeft geen lokaal model; er ging niets naar een online AI");
+      else if (gebruikt >= limiet) niet(`daglimiet van ${limiet} per dag bereikt`);
+      else {
+        nakijkAiVragen.set(a.id, now()); // telt bij de claim, zoals in de kern
+        const tekst = bron.get().trim();
+        let verbeterd: string | null = `${tekst}\n\nHartelijke groet`;
+        let reden = "Demo: niet echt nagekeken door een AI; dit is een vaste voorbeelduitkomst.";
+        const fout = teLang(bron, verbeterd) ? "die was te lang" : nieuwInVerbeterd(tekst, verbeterd);
+        if (fout) {
+          verbeterd = null;
+          reden += ` Verbeterde versie weggelaten: ${fout}.`;
+        }
+        a.nakijk = { status: "punten", punten: [{ punt: "Voorbeeld: sluit vriendelijk af met een groet.", regel: "demo: voorbeeldvoorkeur, niet echt nagekeken" }], verbeterd, reden, at: now(), vervangen: false };
+        append("Concept nagekeken", `Goedkeuring #${a.id} (${a.agent_name}, ${bron.soort}): demo-voorbeeld, 1 punt(en)${verbeterd ? " (met verbeterde versie)" : ""}`, "ARIA");
+      }
+    }
+  };
+  // Voorvertoning in `detail` mee laten lopen (zoals nakijken::nieuw_detail); null = niet te herkennen.
+  const nieuwDetail = (detail: string, ruw: string, nieuw: string): string | null => {
+    if (detail === ruw || detail === ruw.trim()) return nieuw;
+    for (const oud of [ruw, ruw.trim(), ruw.trimStart()]) {
+      for (const n of [300, 400]) {
+        const stuk = [...oud].slice(0, n).join("");
+        if (stuk && detail.endsWith(stuk)) return detail.slice(0, detail.length - stuk.length) + [...nieuw].slice(0, n).join("");
+      }
+    }
+    return null;
   };
   // Business Action Orchestrator (B204): dezelfde regels als bedrijfsacties.rs. Demo: niets gaat naar Shopify.
   const BUSINESS_ACTIONS: [string, string][] = [
@@ -3119,7 +3309,7 @@ export function createMockBackend(
   const knowledgeLines = async (agentId: string, query: string): Promise<string[]> => {
     const q = learnWords(query);
     const mem = memories
-      .filter((m) => m.approved && (m.agent_id === null || m.agent_id === agentId))
+      .filter((m) => m.approved && !isVerlopen(m.geldig_tot) && (m.agent_id === null || m.agent_id === agentId))
       .filter((m) => learnWords(`${m.title} ${m.content}`).some((w) => q.includes(w)))
       .slice(0, 5)
       .map((m) => `[${m.kind}] ${m.title}: ${m.content} (bron: ${m.source})`);
@@ -3349,6 +3539,14 @@ export function createMockBackend(
       if (fout) throw fout;
     }
   };
+  /** Fase C: zelfde regel als `geheugen::check_einddatum` (JJJJ-MM-DD, niet vóór vandaag behalve de datum die er al stond). */
+  const checkEinddatum = (nieuw: string | null | undefined, oud: string | null | undefined = null) => {
+    if (!nieuw) return;
+    if (!isDag(nieuw)) throw "Geldig tot: geef de datum als JJJJ-MM-DD";
+    if (nieuw < localDay() && nieuw !== oud) throw "Geldig tot: die datum ligt in het verleden. Kies vandaag of later, of laat het veld leeg";
+  };
+  /** Zoals de kern het teruggeeft: met `verlopen` (na de einddatum, lokale dag). */
+  const memView = (m: Memory): Memory => ({ ...m, verlopen: isVerlopen(m.geldig_tot) });
   const memoryOwner = (m: Memory) => (m.agent_id ? (agents.find((a) => a.id === m.agent_id)?.name ?? m.agent_id) : "gedeeld");
   // B394: zelfde regels als geheugen.rs (vervallen, geen dubbele voorstellen) en assistent.rs (doorlopen in de chat).
   const vervallenVoorstellen = () => {
@@ -3688,6 +3886,222 @@ export function createMockBackend(
   let bargeRunning = false;
   let vadInstalled = false;
   let weergave: Weergave = { ...DEFAULT_WEERGAVE };
+  // B557: zelfde regels als crates/arnet-core/src/instellingen_cockpit.rs (voorstel → Bevestigen → controle → geschiedenis).
+  const cockpitLog: (InstellingWijziging & { oudW: unknown; nieuwW: unknown })[] = [];
+  const ARIA_EIGEN = "ARIA verhoogt nooit haar eigen rechten. Zet dit zelf aan in het ARNET-venster bij Instellingen → ARIA";
+  const TOEGANG = "Meer toegang van buiten (andere AI-apps) zet je zelf aan in het ARNET-venster bij Instellingen → Koppelingen";
+  const POORT = "Een veiligheidsinstelling zwakker maken kan niet vanuit de chat. Dat doe je zelf in het ARNET-venster bij Instellingen";
+  const ARIA_CEO = "De CEO-agent is de agent waarmee ARIA zelf werkt. Meer rechten, budget of Brain-toegang daarvoor zou ARIA's eigen rechten verhogen; dat zet je zelf bij Agents in het ARNET-venster";
+  type CockpitRegel = ["vrij"] | ["nietRuimer", string] | ["nietZwakker", string];
+  const COCKPIT_SYSTEEM: [string, string, string, CockpitRegel][] = [
+    ["ai_provider", "AI-dienst (standaard voor alles)", "modellen", ["vrij"]],
+    ["ai_model", "AI-model (standaard)", "modellen", ["vrij"]],
+    ["ai_local_only", "Alleen lokale AI (niets naar de cloud)", "modellen", ["nietZwakker", POORT]],
+    ["notify_desktop", "Meldingen op het bureaublad", "systeem", ["vrij"]],
+    ["notify_sales", "Melding bij verkoop", "systeem", ["vrij"]],
+    ["notify_stock", "Melding bij voorraad", "systeem", ["vrij"]],
+    ["quiet_from", "Stil vanaf (uur)", "systeem", ["vrij"]],
+    ["quiet_until", "Stil tot (uur)", "systeem", ["vrij"]],
+    ["geheugen_bescherming", "Geheugenbescherming", "brain", ["nietZwakker", POORT]],
+    ["leerbank_delen", "Bijdragen aan de leerbank", "brain", ["nietRuimer", POORT]],
+    ["aria_nakijken", "ARIA kijkt concepten na", "brain", ["vrij"]],
+    ["mcp_enabled", "ARNET als MCP-server voor andere AI-apps", "koppelingen", ["nietRuimer", TOEGANG]],
+    ["mcp_scopes", "MCP: wat andere AI-apps mogen", "koppelingen", ["nietRuimer", TOEGANG]],
+    ["aria_navigeren", "ARIA: schermen, websites en mappen openen", "aria", ["nietRuimer", ARIA_EIGEN]],
+    ["aria_lezen", "ARIA: gegevens via koppelingen lezen", "aria", ["nietRuimer", ARIA_EIGEN]],
+    ["aria_opdrachten", "ARIA: opdrachten aan agents geven", "aria", ["nietRuimer", ARIA_EIGEN]],
+    ["aria_beheren", "ARIA: bestanden beheren", "aria", ["nietRuimer", ARIA_EIGEN]],
+    ["computer_control", "Muis en toetsenbord bedienen", "aria", ["nietRuimer", ARIA_EIGEN]],
+  ];
+  const COCKPIT_WEERGAVE: [string, string][] = [["theme", "Thema"], ["density", "Dichtheid"], ["text_size", "Tekstgrootte"], ["font_family", "Lettertype"], ["reading_space", "Leesruimte"], ["chat_colors", "Chat-kleuren"], ["motion", "Bewegingen"], ["voice_reply", "ARIA antwoordt hardop"], ["assistant_name", "Naam van de assistent"]];
+  const COCKPIT_TOOLS = ["ai", "web", "winkel", "administratie", "geld", "berichten", "publiceren", "bestanden", "agents", "apps"];
+  const COCKPIT_OPS = ["lezen", "schrijven", "uitvoeren", "verwijderen", "publiceren", "betalen", "extern"];
+  const COCKPIT_APPS = ["google.mail", "google.agenda", "google.bestanden", "microsoft.mail", "microsoft.agenda", "microsoft.bestanden"];
+  const cockpitTekst = (v: unknown): string =>
+    v === true ? "aan" : v === false ? "uit" : v === null || v === undefined ? "geen" : Array.isArray(v) ? (v.length ? v.map(cockpitTekst).join(", ") : "geen") : v === "" ? "(leeg)" : String(v);
+  const ruimer = (o: unknown, n: unknown) =>
+    (o === false && n === true) || (typeof o === "number" && typeof n === "number" && n > o) || (typeof o === "number" && n === null) || (Array.isArray(o) && Array.isArray(n) && n.some((x) => !o.includes(x)));
+  type CockpitSleutel = { naam: string; label: string; regel: CockpitRegel; lees: () => unknown; schrijf: (v: unknown, note: string) => Promise<unknown>; waarde: (t: string, oud: unknown) => unknown; gevolg: (o: unknown, n: unknown) => [string, string] };
+  const boolWaarde = (t: string) => {
+    const x = t.trim().toLowerCase();
+    if (["aan", "ja", "true", "on", "1"].includes(x)) return true;
+    if (["uit", "nee", "false", "off", "0"].includes(x)) return false;
+    throw "Kies aan of uit";
+  };
+  const algemeneWaarde = (t: string, oud: unknown): unknown => {
+    if (typeof oud === "boolean") return boolWaarde(t);
+    if (typeof oud === "number") {
+      const n = Number(t.trim().replace(",", "."));
+      if (!Number.isFinite(n)) throw "Noem een getal";
+      return n;
+    }
+    if (Array.isArray(oud)) return t.split(/[, ]+/).map((x) => x.trim().toLowerCase()).filter(Boolean);
+    return t.trim();
+  };
+  const cockpitSleutel = (raw: string): CockpitSleutel => {
+    const k = raw.trim().toLowerCase();
+    const d = k.split(".");
+    const onbekend = `Onbekende instelling "${k}". Vraag eerst "toon instellingen" voor de echte namen`;
+    if (d[0] === "agent" && d.length >= 3) {
+      const a = agents.find((x) => x.id === d[1]) ?? agents.find((x) => x.name.toLowerCase() === d[1]);
+      if (!a) throw `Ik vond geen agent "${d[1]}"`;
+      const st = () => agentStore(a.id);
+      const save = (cfg: AgentConfig, note: string) => api.agentSettingsSave(a.id, cfg, note);
+      if (d[2] === "recht" && d.length === 5 && COCKPIT_TOOLS.includes(d[3]) && COCKPIT_OPS.includes(d[4])) {
+        const [g, h] = [d[3], d[4]];
+        return {
+          naam: `agent.${a.id}.recht.${g}.${h}`,
+          label: `${a.name}: recht ${g} ${h}`,
+          // B559: ARIA werkt als de CEO-agent; meer rechten voor die agent = meer voor ARIA zelf (zoals de kern).
+          regel: a.id === "ceo" ? ["nietRuimer", ARIA_CEO] : ["vrij"],
+          lees: () => (st().current.config.tools[g] ?? []).includes(h),
+          schrijf: (v, note) => {
+            const cfg = structuredClone(st().current.config);
+            const ops = (cfg.tools[g] ?? []).filter((o: string) => o !== h);
+            cfg.tools[g] = v === true ? [...ops, h] : ops;
+            if (!cfg.tools[g].length) delete cfg.tools[g];
+            return save(cfg, note);
+          },
+          waarde: boolWaarde,
+          gevolg: (o, n) => (ruimer(o, n) ? ["midden", `De agent mag daarna "${h}" bij ${g}. Wat hij doet blijft binnen zijn budget en goedkeuringen`] : ["laag", `De agent mag daarna geen "${h}" meer bij ${g}; taken die dat nodig hebben wachten op jou`]),
+        };
+      }
+      if (d[2] === "autonomie" && d.length === 3)
+        return {
+          naam: `agent.${a.id}.autonomie`,
+          label: `${a.name}: zelfstandigheid (0–4)`,
+          regel: ["nietRuimer", "Meer zelfstandigheid betekent minder goedkeuringen. Dat zet je zelf hoger bij Agents → Zelfstandigheid in het ARNET-venster"],
+          lees: () => st().current.config.autonomy,
+          schrijf: (v, note) => save({ ...structuredClone(st().current.config), autonomy: v as number }, note),
+          waarde: (t) => {
+            const n = Number(t);
+            if (!Number.isInteger(n) || n < 0 || n > 4) throw "Zelfstandigheid is 0 tot en met 4";
+            return n;
+          },
+          gevolg: () => ["laag", "Minder zelfstandig: meer stappen wachten op jouw goedkeuring"],
+        };
+      if (d[2] === "model" && d.length === 3)
+        return {
+          naam: `agent.${a.id}.model`,
+          label: `${a.name}: AI-model`,
+          regel: ["vrij"],
+          lees: () => {
+            const m = st().current.config.model.primary;
+            return !m.provider || m.provider === "standaard" ? "standaard" : `${m.provider} ${m.model}`.trim();
+          },
+          schrijf: (v, note) => {
+            const [provider, ...rest] = String(v).split(" ");
+            const cfg = structuredClone(st().current.config);
+            return save({ ...cfg, model: { ...cfg.model, primary: { provider, model: rest.join(" ") } } }, note);
+          },
+          waarde: (t) => {
+            const [p0, ...rest] = t.trim().split(/\s+/);
+            const p = ["standaard", "instellingen", "default", ""].includes((p0 ?? "").toLowerCase()) ? "standaard" : p0.toLowerCase();
+            if (p !== "standaard" && !AI_PROVIDERS.some((x) => x.id === p)) throw `Onbekende AI-dienst "${p}"`;
+            if (p !== "standaard" && !rest.length) throw "Noem ook het model (bijvoorbeeld anthropic claude-opus-5-5)";
+            return p === "standaard" ? "standaard" : `${p} ${rest.join(" ")}`;
+          },
+          gevolg: () => ["midden", "Nieuwe taken van deze agent gebruiken dit model; een betaald model kost tegoed"],
+        };
+      throw onbekend;
+    }
+    if (d[0] === "systeem" && d.length === 2) {
+      const f = COCKPIT_SYSTEEM.find((x) => x[0] === d[1]);
+      if (!f) throw onbekend;
+      const veld = f[0] as keyof Settings;
+      return {
+        naam: k,
+        label: f[1],
+        regel: f[3],
+        lees: () => settings[veld] as unknown,
+        schrijf: (v) => api.patchSettings({ [veld]: v, revision: settings.revision } as Partial<Settings>),
+        waarde: algemeneWaarde,
+        gevolg: () => (f[2] === "aria" ? ["laag", "ARIA kan dit daarna niet meer; weer aanzetten doe je zelf in het ARNET-venster"] : f[2] === "modellen" ? ["midden", "Geldt voor nieuwe vragen aan de AI; een betaalde dienst kost tegoed"] : ["laag", "Geldt meteen in heel ARNET"]),
+      };
+    }
+    if (d[0] === "weergave" && d.length === 2) {
+      const f = COCKPIT_WEERGAVE.find((x) => x[0] === d[1]);
+      if (!f) throw onbekend;
+      const veld = f[0] as keyof Weergave;
+      return { naam: k, label: f[1], regel: ["vrij"], lees: () => weergave[veld] as unknown, schrijf: (v) => api.weergaveSave({ ...weergave, [veld]: v }).then((w) => (weergave = w)), waarde: algemeneWaarde, gevolg: () => ["laag", "Je ziet het meteen in het venster"] };
+    }
+    if (d[0] === "koppeling" && d.length === 3 && COCKPIT_APPS.includes(`${d[1]}.${d[2]}`)) {
+      const app = `${d[1]}.${d[2]}`;
+      return {
+        naam: k,
+        label: `Koppeling ${app}`,
+        regel: ["vrij"],
+        lees: () => !(settings.apps_off ?? []).includes(app),
+        schrijf: (v) => api.patchSettings({ apps_off: [...(settings.apps_off ?? []).filter((x) => x !== app), ...(v === false ? [app] : [])], revision: settings.revision } as Partial<Settings>),
+        waarde: boolWaarde,
+        gevolg: (o, n) => (ruimer(o, n) ? ["midden", "ARNET leest daarna weer uit dit onderdeel van de koppeling"] : ["laag", "ARNET leest daarna niets meer uit dit onderdeel van de koppeling"]),
+      };
+    }
+    if (d[0] === "automatisering" && (d.length === 2 || (d.length === 3 && d[2] === "status"))) {
+      const id = Number(d[1].replace("#", ""));
+      const a = automations.find((x) => x.id === id);
+      if (!a) throw "Onbekende automatisering";
+      return {
+        naam: `automatisering.${id}.status`,
+        label: `Automatisering "${a.title}"`,
+        regel: ["vrij"],
+        lees: () => automations.find((x) => x.id === id)?.status,
+        schrijf: (v) => api.automationSetStatus(id, v as "actief" | "gepauzeerd"),
+        waarde: (t) => {
+          const x = t.trim().toLowerCase();
+          if (["actief", "aan", "hervat", "hervatten"].includes(x)) return "actief";
+          if (["gepauzeerd", "pauze", "uit", "pauzeer", "pauzeren"].includes(x)) return "gepauzeerd";
+          throw "Kies actief of gepauzeerd";
+        },
+        gevolg: (_o, n) => (n === "actief" ? ["midden", "De automatisering draait weer volgens haar schema"] : ["laag", "De automatisering draait niet meer tot je haar hervat"]),
+      };
+    }
+    throw onbekend;
+  };
+  const cockpitBeoordeel = (s: CockpitSleutel, oud: unknown, nieuw: unknown): [string, string] => {
+    if (/\.recht\.(geld\.|[a-z]+\.betalen$)/.test(s.naam) && nieuw === true) throw "Het recht om te betalen zet ik niet vanuit de chat. Dat doe je zelf bij Agents → Rechten, met een harde limiet";
+    if (s.regel[0] === "nietRuimer" && ruimer(oud, nieuw)) throw s.regel[1];
+    if (s.regel[0] === "nietZwakker" && ruimer(nieuw, oud)) throw s.regel[1];
+    return s.gevolg(oud, nieuw);
+  };
+  const cockpitVoorstel = (s: CockpitSleutel, nieuw: unknown, door: string, terugVan: number | null): InstellingWijziging => {
+    const oud = s.lees();
+    const basis = { sleutel: s.naam, label: s.label, nu: cockpitTekst(oud), straks: cockpitTekst(nieuw), resultaat: "", voorgesteld_at: now(), voorgesteld_door: door === "gebruiker" ? "gebruiker" : "ARIA", besloten_at: null, terug_van: terugVan };
+    // B561 (zoals de kern): één open voorstel per instelling; dezelfde waarde = hetzelfde voorstel, anders vervalt het oude.
+    const gelijk = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+    const open = cockpitLog.filter((x) => x.sleutel === s.naam && x.status === "voorgesteld" && Date.now() - new Date(x.voorgesteld_at).getTime() <= 15 * 60_000);
+    const zelfde = open.find((x) => gelijk(x.nieuwW, nieuw));
+    if (zelfde && !gelijk(oud, nieuw)) return cockpitPubliek(zelfde);
+    const vervallen = (reden: string) => open.forEach((x) => Object.assign(x, { status: "vervangen", resultaat: reden, besloten_at: now() }));
+    if (gelijk(oud, nieuw)) {
+      vervallen("Vervallen: de instelling blijft zoals ze is");
+      return { ...basis, id: 0, gevolg: "Dat staat al zo; er verandert niets", risico: "laag", goedkeuring: false, verandert: false, status: "toegepast" };
+    }
+    const [risico, gevolg] = cockpitBeoordeel(s, oud, nieuw);
+    const w = { ...basis, id: cockpitLog.length + 1, gevolg, risico, goedkeuring: true, verandert: true, status: "voorgesteld", oudW: oud, nieuwW: nieuw };
+    cockpitLog.push(w);
+    vervallen(`Vervangen door voorstel #${w.id}`);
+    return cockpitPubliek(w);
+  };
+  const cockpitPubliek = (w: InstellingWijziging & { oudW: unknown; nieuwW: unknown }): InstellingWijziging => {
+    const { oudW: _o, nieuwW: _n, ...rest } = w;
+    return { ...rest };
+  };
+  const cockpitRij = (s: CockpitSleutel, keuzes: string[] = []): InstellingRij => {
+    const v = s.lees();
+    let wijzigbaar = true;
+    let uitleg: string | null = null;
+    if (typeof v === "boolean") {
+      try {
+        cockpitBeoordeel(s, v, !v);
+      } catch (e) {
+        wijzigbaar = false;
+        uitleg = String(e);
+      }
+    }
+    const soort = keuzes.length ? "keuze" : typeof v === "boolean" ? "aanuit" : typeof v === "number" || v === null ? "getal" : Array.isArray(v) ? "lijst" : "tekst";
+    return { sleutel: s.naam, label: s.label, waarde: cockpitTekst(v), soort, aan: typeof v === "boolean" ? v : null, keuzes, opties: [], wijzigbaar, uitleg };
+  };
   const api: Backend = {
     onDataChange(fn) {
       dataListeners.add(fn);
@@ -3706,6 +4120,9 @@ export function createMockBackend(
       if (!["donker", "licht", "systeem"].includes(next.theme)) throw "Kies donker, licht of systeem";
       if (!["ruim", "compact"].includes(next.density)) throw "Kies ruim of compact";
       if (!["normaal", "groot", "extra"].includes(next.text_size)) throw "Kies tekstgrootte normaal, groot of extra groot";
+      if (!["inter", "atkinson", "lexend", "jakarta", "systeem"].includes(next.font_family ?? "inter")) throw "Kies lettertype inter, atkinson, lexend, jakarta of systeem";
+      if (!["normaal", "ruim"].includes(next.reading_space ?? "ruim")) throw "Kies leesruimte normaal of ruim";
+      if (!["neon", "contrast", "rustig"].includes(next.chat_colors ?? "neon")) throw "Kies chat-kleuren neon, contrast of rustig";
       if (next.pinned.length > 12) throw "Je kunt maximaal 12 apps vastpinnen";
       if (!next.pinned.every((x) => /^[a-z_-]{1,40}$/.test(x))) throw "Onbekende pagina bij vastgepinde apps";
       if (![...next.hidden_blocks, ...next.block_order].every((b) => HOME_BLOCKS.includes(b))) throw "Onbekend blok op Home";
@@ -3771,6 +4188,7 @@ export function createMockBackend(
       if (d && (d.some((x, i) => i > 0 && x >= d[i - 1]) || d[3] < 256 || d[0] > 262_144)) throw "De geheugendrempels moeten van hoog naar laag lopen, met minstens 256 MB voor de laatste";
       const tussen = (x: number | undefined, min: number, max: number) => x === undefined || (Number.isInteger(x) && x >= min && x <= max);
       if (!tussen(next.fastpath_cache_max, 10, 5000) || !tussen(next.fastpath_cache_mb, 1, 100) || !tussen(next.fastpath_cache_dagen, 1, 30)) throw "Grenzen van de antwoordcache: 10 tot 5000 antwoorden, 1 tot 100 MB en 1 tot 30 dagen";
+      if (!tussen(next.aria_nakijken_daglimiet, 1, 500)) throw "Concepten nakijken: kies een daglimiet van 1 tot 500";
       if (!next.fastpath_sessie) sessieRefs.clear();
       const features = ["google.mail", "google.agenda", "google.bestanden", "microsoft.mail", "microsoft.agenda", "microsoft.bestanden"];
       const badFeature = (next.apps_off ?? []).find((x) => !features.includes(x));
@@ -3884,6 +4302,7 @@ export function createMockBackend(
     },
     async setEmergencyStop(active, reason) {
       if (active) demoFullAccess = false;
+      if (active) demoTerminalTaken.clear();
       stop = active
         ? { active, since: now(), reason: reason.trim() || "Geen reden opgegeven" }
         : { active: false, since: null, reason: null };
@@ -4723,6 +5142,44 @@ export function createMockBackend(
         summary: "Systeem: Windows (x86_64)\nProcessor: Demo CPU (8 rekenkernen)\nWerkgeheugen (RAM): 16.0 GB\nVideokaart (GPU): Demo GPU (8.0 GB)\nVrije schijfruimte: 117.2 GB\nAI-klasse: geschikt voor middelgrote lokale AI-modellen",
       };
     },
+    // Live test 18-12: in de demo een vaste voorbeeldlijst (zelfde opmaak als `programmas_tonen::programmas_tekst`).
+    async ariaPrograms() {
+      await api.ariaCheck("navigeren");
+      append("ARIA: lezen", "programma's", "ARIA");
+      return "Deze 2 programma's mag ARIA openen en bedienen:\n- Kladblok\n- Rekenmachine\nEen programma toevoegen of weghalen doe je bij Instellingen → ARIA-acties.";
+    },
+    // B513: in de demo een kleine website in het geheugen (geen AI, geen internet); de map hoort daarna bij het gesprek.
+    async ariaWebsite(conversation, soort, naam, opdracht, url, paginas) {
+      await api.ariaCheck("beheren");
+      if (soort === "klonen") {
+        await api.ariaCheck("navigeren");
+        if (!url || !/^https?:\/\/[^/\s]+\.[^/\s]+/i.test(url)) throw "Geef het volledige adres van de website (met https://)";
+      } else if (opdracht.trim().length < 5) {
+        throw "Beschrijf de website in 5 tot 6.000 tekens";
+      }
+      const host = url ? url.replace(/^https?:\/\/(?:www\.)?/i, "").split(/[/?#]/)[0] : "";
+      const schoon = (naam.trim() || host).replace(/[^\p{L}\p{N} _-]/gu, "-").replace(/\s+/g, " ").trim().slice(0, 60) || "website";
+      const map = `/home/demo/Documenten/ARNET Werk/Websites/${schoon}`;
+      const titel = soort === "klonen" ? `Kopie van ${host}` : schoon;
+      const bestanden = new Map<string, string>([
+        ["index.html", `<!DOCTYPE html>\n<html lang="nl">\n<head><meta charset="utf-8"><title>${titel}</title><link rel="stylesheet" href="styles.css"></head>\n<body>\n<header><h1>${titel}</h1></header>\n<main><p>${soort === "klonen" ? `Demo-kopie van ${url}` : opdracht.slice(0, 200)}</p></main>\n</body>\n</html>\n`],
+        ["styles.css", "body { font-family: system-ui, sans-serif; margin: 0; }\nheader { background: #1e3a5f; color: #fff; padding: 2rem; }\nmain { padding: 2rem; }\n"],
+      ]);
+      if (soort === "klonen") bestanden.set("bron.txt", `Gekloond (demo) van ${url} (${paginas ?? 8} pagina's).\n`);
+      werkmapBestanden.set(map, bestanden);
+      const conv = conversation === null ? undefined : conversations.find((c) => c.id === conversation);
+      if (conv) conv.werkmap = map;
+      return {
+        map,
+        start: `${map}/index.html`,
+        bestanden: [...bestanden.keys()],
+        melding:
+          soort === "klonen"
+            ? `Website ${host} gekloond (demo): 1 pagina met stijl in ${map}. Let op: teksten, foto's en logo's zijn van de eigenaar; gebruik ze alleen met toestemming.`
+            : `Website "${schoon}" gebouwd (demo): 1 pagina met eigen ontwerp in ${map}. Vraag me gerust om aanpassingen.`,
+        waarschuwingen: [],
+      };
+    },
     async ariaCreateFile(folder, name, content, overwrite, confirmed) {
       const r = ariaReport("aanmaken", "aria_beheer::create_file");
       if (!ariaBeheren(r)) return r;
@@ -4860,6 +5317,33 @@ export function createMockBackend(
 Map: ${folder ?? "~"}
 > ${c}
 (demo: niets echt uitgevoerd)`;
+    },
+    async ariaTerminalTask(conversation, on) {
+      // Zelfde regels als de kern (B546): niet bij de noodstop; alleen in het geheugen.
+      if (on) {
+        if (stop.active) throw "Noodstop actief: ARIA mag nu niets zelf uitvoeren";
+        demoTerminalTaken.set(conversation, { since: Date.now(), used: 0 });
+        append("ARIA-actie: app (gelukt)", `terminal: goedkeuring voor de hele taak (gesprek #${conversation})`, "Jij");
+      } else demoTerminalTaken.delete(conversation);
+    },
+    async ariaTerminalSelfAllowed(conversation, command) {
+      if (stop.active) {
+        demoTerminalTaken.clear();
+        return "de noodstop staat aan";
+      }
+      const t = demoTerminalTaken.get(conversation);
+      if (!t || Date.now() - t.since >= 60 * 60 * 1000 || t.used >= 30) {
+        demoTerminalTaken.delete(conversation);
+        return "er is (nog) geen goedkeuring voor deze taak";
+      }
+      return vraagtEigenKlik(command);
+    },
+    async ariaTerminalSelfRun(conversation, command, folder) {
+      const nee = await api.ariaTerminalSelfAllowed(conversation, command);
+      if (nee) throw `Niet zelf uitgevoerd: ${nee}. Klik zelf op Uitvoeren als je dit wilt`;
+      const t = demoTerminalTaken.get(conversation);
+      if (t) t.used += 1;
+      return api.ariaTerminalRun(command, folder);
     },
     async ariaNews(topic) {
       if (!settings.aria_lezen) throw "Dit staat uit bij Instellingen → AI & Agents → ARIA-acties (lezen)";
@@ -5148,23 +5632,28 @@ Map: ${folder ?? "~"}
     },
     async memoryList(agentId) {
       const own = memories.filter((m) => m.agent_id === null || m.agent_id === agentId);
-      return own.sort((a, b) => Number(a.approved) - Number(b.approved) || b.id - a.id).map((m) => ({ ...m }));
+      // Fase D (zelfde als `geheugen::list`): wie gebruikte de herinnering. De demo heeft geen echte AI, dus geen enkele agent
+      // stuurde een herinnering naar een taalmodel: eerlijk "nog niet gebruikt" (lege lijst), geen verzonnen tellers.
+      return own.sort((a, b) => Number(a.approved) - Number(b.approved) || b.id - a.id).map((m) => ({ ...memView(m), gebruik: [] }));
     },
     async memoryAdd(n) {
       checkMemory(n);
+      checkEinddatum(n.geldig_tot);
       const t = now();
-      const m: Memory = { id: Math.max(0, ...memories.map((x) => x.id)) + 1, agent_id: n.agent_id, kind: n.kind, project: n.project.trim(), title: n.title.trim(), content: n.content.trim(), source: n.source.trim() || "gebruiker", approved: true, created_by: "gebruiker", created_at: t, updated_at: t, checked_at: n.checked_at || null };
+      const m: Memory = { id: Math.max(0, ...memories.map((x) => x.id)) + 1, agent_id: n.agent_id, kind: n.kind, project: n.project.trim(), title: n.title.trim(), content: n.content.trim(), source: n.source.trim() || "gebruiker", approved: true, created_by: "gebruiker", created_at: t, updated_at: t, checked_at: n.checked_at || null, geldig_tot: n.geldig_tot || null };
       memories.push(m);
       append("Kennis toegevoegd", `${memoryOwner(m)}: ${m.title}`);
-      return { ...m };
+      return memView(m);
     },
     async memoryUpdate(id, n) {
       checkMemory(n);
       const m = memories.find((x) => x.id === id);
       if (!m) throw `Herinnering ${id} bestaat niet`;
-      Object.assign(m, { kind: n.kind, project: n.project.trim(), title: n.title.trim(), content: n.content.trim(), source: n.source.trim() || m.source, updated_at: now(), checked_at: n.checked_at || null });
-      append("Kennis gewijzigd", `${memoryOwner(m)}: ${m.title}`);
-      return { ...m };
+      checkEinddatum(n.geldig_tot, m.geldig_tot);
+      const wasVerlopen = isVerlopen(m.geldig_tot);
+      Object.assign(m, { kind: n.kind, project: n.project.trim(), title: n.title.trim(), content: n.content.trim(), source: n.source.trim() || m.source, updated_at: now(), checked_at: n.checked_at || null, geldig_tot: n.geldig_tot || null });
+      append(wasVerlopen && !isVerlopen(m.geldig_tot) ? "Herinnering verlengd" : "Kennis gewijzigd", `${memoryOwner(m)}: ${m.title}${m.geldig_tot ? ` (geldig tot ${m.geldig_tot})` : ""}`);
+      return memView(m);
     },
     // Zelfde als geheugen::propose_startset: gedeelde voorstellen, niet goedgekeurd; wat er al staat (zelfde
     // titel en bron) wordt overgeslagen.
@@ -5200,7 +5689,7 @@ Map: ${folder ?? "~"}
       if (!m) throw `Herinnering ${id} bestaat niet`;
       m.approved = true;
       append("Kennis goedgekeurd", `${memoryOwner(m)}: ${m.title}`);
-      return { ...m };
+      return memView(m);
     },
     async memoryDelete(id) {
       const i = memories.findIndex((x) => x.id === id);
@@ -6264,6 +6753,271 @@ Map: ${folder ?? "~"}
       }
       return out;
     },
+    // B517: zelfde regels als crates/arnet-core/src/aria_instellingen.rs (betalen nooit vanuit de chat).
+    async ariaAgentWijzigen(agentQuery: string, change: AgentWijziging, confirmed: boolean): Promise<AgentWijzigingUitkomst> {
+      const kern = (t: string) => t.toLowerCase().replace(/[-_]/g, " ").split(/\s+/).filter((w) => w && !["de", "het", "mijn", "onze", "agent", "agents", "the", "my"].includes(w)).join(" ");
+      const q = kern(agentQuery);
+      if (!q) throw "Noem de agent die je wilt aanpassen";
+      const team = agents.filter((a) => a.status === "actief" || a.status === "gepauzeerd");
+      const exact = team.filter((a) => kern(a.id) === q || kern(a.name) === q);
+      const hits = exact.length ? exact : team.filter((a) => kern(a.name).includes(q) || kern(a.id).includes(q));
+      if (hits.length === 0) throw `Ik vond geen agent "${agentQuery}". In je team: ${team.map((a) => a.name).join(", ")}`;
+      if (hits.length > 1) throw `Meerdere agents passen bij "${agentQuery}": ${hits.map((a) => a.name).join(", ")}. Noem de volledige naam`;
+      const a = hits[0];
+      const st = agentStore(a.id);
+      const cfg = st.current.config;
+      const text = (tools: Record<string, string[]>) => Object.entries(sortTools(tools)).filter(([, o]) => o.length).map(([t, o]) => `${t}: ${o.join(", ")}`).join(" · ") || "geen";
+      const modelText = (p: string, m: string) => (p === "standaard" || !p ? "het model uit Instellingen" : `${p} ${m}`.trim());
+      let wat = "";
+      let nu = "";
+      let straks = "";
+      let save: (() => Promise<unknown>) | null = null;
+      const noteer = (sleutel: string, oudW: unknown, nieuwW: unknown, resultaat = "Toegepast via de chat met ARIA") => {
+        try {
+          const s = cockpitSleutel(sleutel);
+          let risico = "midden";
+          let gevolg = "";
+          try {
+            [risico, gevolg] = cockpitBeoordeel(s, oudW, nieuwW);
+          } catch {
+            // al gecontroleerd vóór het opslaan
+          }
+          const t = now();
+          cockpitLog.push({
+            id: cockpitLog.length + 1,
+            sleutel: s.naam,
+            label: s.label,
+            nu: cockpitTekst(oudW),
+            straks: cockpitTekst(nieuwW),
+            gevolg,
+            risico,
+            goedkeuring: true,
+            verandert: true,
+            status: "toegepast",
+            resultaat,
+            voorgesteld_at: t,
+            voorgesteld_door: "ARIA",
+            besloten_at: t,
+            terug_van: null,
+            oudW,
+            nieuwW,
+          });
+        } catch {
+          // sleutel niet in demo-cockpit
+        }
+      };
+      let naOpslaan: (() => void) | null = null;
+      if (change.soort === "recht") {
+        if (change.gereedschap === "geld" || change.handeling === "betalen") throw `Het recht om te betalen zet ik niet vanuit de chat. Dat doe je zelf bij Agents → ${a.name} → Rechten, met een harde limiet; zo blijft geld uitgeven altijd jouw eigen keuze`;
+        if (change.aan && a.id === "ceo") throw ARIA_CEO;
+        const tools = structuredClone(cfg.tools) as Record<string, string[]>;
+        const ops = tools[change.gereedschap] ?? [];
+        tools[change.gereedschap] = change.aan ? (ops.includes(change.handeling) ? ops : [...ops, change.handeling]) : ops.filter((o) => o !== change.handeling);
+        if (!tools[change.gereedschap].length) delete tools[change.gereedschap];
+        wat = change.aan ? `Geeft het recht "${change.gereedschap}: ${change.handeling}" aan ${a.name}` : `Haalt het recht "${change.gereedschap}: ${change.handeling}" weg bij ${a.name}`;
+        nu = text(cfg.tools);
+        straks = text(tools);
+        save = () => api.agentSettingsSave(a.id, { ...structuredClone(cfg), tools }, `recht ${change.gereedschap}: ${change.handeling} ${change.aan ? "aan" : "uit"}`);
+        naOpslaan = () => noteer(`agent.${a.id}.recht.${change.gereedschap}.${change.handeling}`, !change.aan, change.aan);
+      } else if (change.soort === "profiel") {
+        const pre = mockPresets(a, cfg.tools);
+        const p = change.profiel.toLowerCase();
+        const tools = p === "beperkt" ? pre.limited : p === "ontwikkelaar" ? pre.developer : pre.recommended;
+        if (a.id === "ceo" && Object.entries(tools).some(([g, ops]) => ops.some((h) => !(cfg.tools[g] ?? []).includes(h)))) throw ARIA_CEO;
+        wat = `Zet de rechten van ${a.name} op ${p === "beperkt" ? "Beperkt" : p === "ontwikkelaar" ? "Ontwikkelaar" : "Aanbevolen"}`;
+        nu = text(cfg.tools);
+        straks = text(tools);
+        const voorTools = structuredClone(cfg.tools);
+        const presetNaam = p === "beperkt" ? "beperkt" : p === "ontwikkelaar" ? "ontwikkelaar" : "aanbevolen";
+        save = () => api.agentApplyPreset(a.id, presetNaam);
+        naOpslaan = () => {
+          const naTools = agentStore(a.id).current.config.tools;
+          for (const g of COCKPIT_TOOLS) {
+            for (const h of COCKPIT_OPS) {
+              const had = (voorTools[g] ?? []).includes(h);
+              const heeft = (naTools[g] ?? []).includes(h);
+              if (had !== heeft) noteer(`agent.${a.id}.recht.${g}.${h}`, had, heeft, `Profiel ${presetNaam} toegepast via de chat met ARIA`);
+            }
+          }
+        };
+      } else {
+        const provider = ["instellingen", "standaard", "default"].includes(change.aanbieder.toLowerCase()) ? "standaard" : change.aanbieder.toLowerCase();
+        if (provider !== "standaard" && !change.model.trim()) throw "Noem ook het model (bijvoorbeeld claude-opus-5-5)";
+        const model = provider === "standaard" ? "" : change.model.trim();
+        wat = `Zet het AI-model van ${a.name} op ${modelText(provider, model)}`;
+        nu = modelText(cfg.model.primary.provider, cfg.model.primary.model);
+        straks = modelText(provider, model);
+        const oudM = !cfg.model.primary.provider || cfg.model.primary.provider === "standaard" ? "standaard" : `${cfg.model.primary.provider} ${cfg.model.primary.model}`.trim();
+        const nieuwM = provider === "standaard" ? "standaard" : `${provider} ${model}`.trim();
+        save = () => api.agentSettingsSave(a.id, { ...structuredClone(cfg), model: { ...cfg.model, primary: { provider, model } } }, provider === "standaard" ? "model uit Instellingen" : `eigen model: ${provider} ${model}`);
+        naOpslaan = () => noteer(`agent.${a.id}.model`, oudM, nieuwM);
+      }
+      const out = { agent_id: a.id, agent: a.name, wat, nu, straks, verandert: nu !== straks };
+      if (confirmed && out.verandert) {
+        if (stop.active) throw "De noodstop staat aan: ARIA voert nu niets uit buiten ARNET";
+        await save();
+        naOpslaan?.();
+      }
+      return out;
+    },
+    async ariaInstellingenTonen(onderwerp) {
+      const o = onderwerp.trim().toLowerCase().replace(/^instellingen\s*/, "");
+      const systeem = (groep: string) => COCKPIT_SYSTEEM.filter((f) => f[2] === groep).map((f) => cockpitRij(cockpitSleutel(`systeem.${f[0]}`)));
+      const team = agents.filter((a) => a.status === "actief" || a.status === "gepauzeerd");
+      const tekstRechten = (t: Record<string, string[]>) => Object.entries(t).filter(([, x]) => x.length).map(([g, x]) => `${g}: ${x.join(", ")}`).join(" · ") || "geen";
+      let out: InstellingenOverzicht;
+      if (o === "" || o === "agents" || o === "team")
+        out = {
+          onderwerp: "agents",
+          titel: "Je agents",
+          rijen: team.map((a) => ({ sleutel: `agent.${a.id}`, label: a.name, waarde: `${tekstRechten(agentStore(a.id).current.config.tools)} · zelfstandigheid ${agentStore(a.id).current.config.autonomy}`, soort: "agent", aan: null, keuzes: [], opties: [], wijzigbaar: false, uitleg: `toon instellingen agent ${a.id}` })),
+        };
+      else if (o === "systeem") out = { onderwerp: "systeem", titel: "Systeeminstellingen", rijen: systeem("systeem") };
+      else if (["modellen", "model", "ai"].includes(o)) out = { onderwerp: "modellen", titel: "AI-modellen en diensten", rijen: [...systeem("modellen"), ...team.map((a) => cockpitRij(cockpitSleutel(`agent.${a.id}.model`)))] };
+      else if (["koppelingen", "integraties", "mcp"].includes(o)) out = { onderwerp: "koppelingen", titel: "Koppelingen en MCP", rijen: [...COCKPIT_APPS.map((k) => cockpitRij(cockpitSleutel(`koppeling.${k}`))), ...systeem("koppelingen")] };
+      else if (["workflows", "automatiseringen"].includes(o)) out = { onderwerp: "workflows", titel: "Workflows en automatiseringen", rijen: automations.map((a) => cockpitRij(cockpitSleutel(`automatisering.${a.id}.status`), ["actief", "gepauzeerd"])) };
+      else if (["brain", "geheugen"].includes(o)) out = { onderwerp: "brain", titel: "ARNET Brain en geheugen", rijen: systeem("brain") };
+      else if (o === "weergave") out = { onderwerp: "weergave", titel: "Weergave", rijen: COCKPIT_WEERGAVE.map((f) => cockpitRij(cockpitSleutel(`weergave.${f[0]}`))) };
+      else if (o === "aria") out = { onderwerp: "aria", titel: "Wat ARIA mag", rijen: systeem("aria") };
+      else {
+        const naam = o.replace(/^agent\s*/, "").replace(/^(de|het)\s+/, "").replace(/[-\s]*agent$/, "").trim();
+        const a = team.find((x) => x.id === naam || x.name.toLowerCase() === naam) ?? (team.filter((x) => x.name.toLowerCase().includes(naam) || x.id.includes(naam)).length === 1 ? team.find((x) => x.name.toLowerCase().includes(naam) || x.id.includes(naam)) : undefined);
+        if (!a) throw `Ik vond geen agent "${naam}". In je team: ${team.map((x) => x.name).join(", ")}`;
+        const cfg = agentStore(a.id).current.config;
+        const rijen: InstellingRij[] = COCKPIT_TOOLS.map((g) => ({
+          sleutel: `agent.${a.id}.recht.${g}`,
+          label: `Rechten: ${g}`,
+          waarde: (cfg.tools[g] ?? []).join(", ") || "geen",
+          soort: "rechten",
+          aan: null,
+          keuzes: [],
+          opties: COCKPIT_OPS.map((h) => {
+            const aan = (cfg.tools[g] ?? []).includes(h);
+            const geblokt = !aan && (g === "geld" || h === "betalen");
+            return { sleutel: `agent.${a.id}.recht.${g}.${h}`, label: h, aan, wijzigbaar: !geblokt, uitleg: geblokt ? "Het recht om te betalen zet ik niet vanuit de chat. Dat doe je zelf bij Agents → Rechten, met een harde limiet" : null };
+          }),
+          wijzigbaar: true,
+          uitleg: null,
+        }));
+        rijen.push(cockpitRij(cockpitSleutel(`agent.${a.id}.autonomie`), ["0", "1", "2", "3", "4"]), cockpitRij(cockpitSleutel(`agent.${a.id}.model`)));
+        out = { onderwerp: `agent ${a.id}`, titel: `Instellingen van ${a.name}`, rijen };
+      }
+      // B567 (zoals de kern): een open voorstel staat bij zijn rij of schakelaar.
+      const open = new Map(cockpitLog.filter((x) => x.status === "voorgesteld" && Date.now() - new Date(x.voorgesteld_at).getTime() <= 15 * 60_000).map((x) => [x.sleutel, { id: x.id, straks: x.straks }]));
+      for (const r of out.rijen) {
+        r.wacht = open.get(r.sleutel) ?? null;
+        for (const op of r.opties) op.wacht = open.get(op.sleutel) ?? null;
+      }
+      return structuredClone(out);
+    },
+    async ariaInstellingVoorstellen(sleutel, waarde, door) {
+      if (waarde.length > 120 || /[\n;<>]/.test(waarde)) throw "Die waarde kan ik niet gebruiken";
+      const s = cockpitSleutel(sleutel);
+      return cockpitVoorstel(s, s.waarde(waarde, s.lees()), door, null);
+    },
+    async ariaInstellingBevestigen(id) {
+      const w = cockpitLog.find((x) => x.id === id);
+      if (!w) throw `Wijziging ${id} bestaat niet`;
+      if (w.status === "vervangen" && w.resultaat.startsWith("Vervallen")) throw `Voorstel #${id} is vervallen: ${w.label} bleef zoals het was. Er is niets veranderd`;
+      if (w.status === "vervangen") throw `Voorstel #${id} is vervangen door een nieuwer voorstel voor ${w.label}. Gebruik de Bevestigen-knop van dat voorstel`;
+      if (w.status !== "voorgesteld") throw `Wijziging ${id} is al ${w.status}`;
+      if (Date.now() - new Date(w.voorgesteld_at).getTime() > 15 * 60_000) {
+        Object.assign(w, { status: "verlopen", resultaat: "Niet op tijd bevestigd", besloten_at: now() });
+        throw "Dit voorstel is ouder dan 15 minuten. Vraag ARIA het opnieuw voor te stellen";
+      }
+      if (stop.active) throw "De noodstop staat aan: ARIA voert nu niets uit buiten ARNET";
+      const s = cockpitSleutel(w.sleutel);
+      cockpitBeoordeel(s, w.oudW, w.nieuwW);
+      if (JSON.stringify(s.lees()) !== JSON.stringify(w.oudW)) {
+        Object.assign(w, { status: "mislukt", resultaat: "Intussen op een andere plek gewijzigd", besloten_at: now() });
+        throw "Deze instelling is intussen op een andere plek gewijzigd. Vraag ARIA het opnieuw voor te stellen";
+      }
+      try {
+        await s.schrijf(w.nieuwW, w.terug_van ? `wijziging ${w.terug_van} teruggezet (via de chat met ARIA, #${id})` : `${w.nu} → ${w.straks} (via de chat met ARIA, #${id})`);
+      } catch (e) {
+        Object.assign(w, { status: "mislukt", resultaat: String(e), besloten_at: now() });
+        throw e;
+      }
+      if (JSON.stringify(s.lees()) !== JSON.stringify(w.nieuwW)) {
+        const reden = `Opgeslagen, maar de instelling staat nu op "${cockpitTekst(s.lees())}" in plaats van "${w.straks}"`;
+        Object.assign(w, { status: "mislukt", resultaat: reden, besloten_at: now() });
+        throw reden;
+      }
+      append("Instelling gewijzigd via ARIA", `#${id} ${w.label}: ${w.nu} → ${w.straks} (gecontroleerd)`);
+      Object.assign(w, { status: "toegepast", resultaat: "Gecontroleerd: de nieuwe waarde staat erin", besloten_at: now() });
+      return cockpitPubliek(w);
+    },
+    async ariaInstellingAfwijzen(id) {
+      const w = cockpitLog.find((x) => x.id === id);
+      if (!w) throw `Wijziging ${id} bestaat niet`;
+      if (w.status !== "voorgesteld") throw `Wijziging ${id} is al ${w.status}`;
+      Object.assign(w, { status: "afgewezen", resultaat: "Niet bevestigd", besloten_at: now() });
+      return cockpitPubliek(w);
+    },
+    async ariaInstellingenGeschiedenis(periode, filter) {
+      const dag = (d: Date) => d.toLocaleDateString("sv-SE");
+      const vandaag = new Date();
+      const gisteren = new Date(vandaag.getTime() - 86_400_000);
+      const p = periode.trim().toLowerCase();
+      const binnen = (t: string) => {
+        const d = new Date(t);
+        if (p === "vandaag") return dag(d) === dag(vandaag);
+        if (p === "gisteren") return dag(d) === dag(gisteren);
+        if (p === "week") return vandaag.getTime() - d.getTime() <= 8 * 86_400_000;
+        if (p === "maand") return vandaag.getTime() - d.getTime() <= 32 * 86_400_000;
+        return true;
+      };
+      const f = filter?.trim().toLowerCase();
+      return [...cockpitLog].reverse().filter((w) => binnen(w.voorgesteld_at) && (!f || w.sleutel.includes(f) || w.label.toLowerCase().includes(f))).slice(0, 50).map(cockpitPubliek);
+    },
+    async ariaInstellingTerugzetten(id, door) {
+      const w = cockpitLog.find((x) => x.id === id);
+      if (!w) throw `Wijziging ${id} bestaat niet`;
+      if (w.status !== "toegepast") throw `Wijziging ${id} is niet toegepast (${w.status}), er valt niets terug te zetten`;
+      return cockpitVoorstel(cockpitSleutel(w.sleutel), w.oudW, door, id);
+    },
+    // B545: logins; de demo bewaart geen wachtwoord of code, alleen dat ze er zijn.
+    async inlogLijst(): Promise<Inlog[]> {
+      return inlogs.map((i) => ({ ...i, herkenning: [...i.herkenning] }));
+    },
+    async inlogOpslaan(n: NieuweInlog): Promise<Inlog> {
+      const naam = n.naam.trim();
+      if (!naam) throw "Geef de login een naam (hooguit 80 tekens), bijvoorbeeld \"Shopify\"";
+      if (!n.gebruikersnaam.trim()) throw "Vul de gebruikersnaam of het e-mailadres in (hooguit 200 tekens)";
+      const herkenning = [...new Set(n.herkenning.split(/[,;\n]/).map((w) => w.trim().toLowerCase()).filter(Boolean))];
+      if (!herkenning.length) throw "Geef 1 tot 10 herkenningswoorden, bijvoorbeeld de naam van de site zoals die in de titel van het venster staat";
+      const oud = n.id ? inlogs.find((i) => i.id === n.id) : undefined;
+      if (n.id && !oud) throw "Deze login bestaat niet meer; vernieuw de lijst";
+      if (inlogs.some((i) => i !== oud && i.naam.toLowerCase() === naam.toLowerCase())) throw `Er is al een login met de naam "${naam}"`;
+      if (!oud && !n.wachtwoord) throw "Vul het wachtwoord in";
+      const id = oud?.id ?? (naam.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 24) || "login");
+      const heeft_code = n.code_wissen ? false : n.code?.trim() ? true : (oud?.heeft_code ?? false);
+      const inlog: Inlog = { id, naam, herkenning, gebruikersnaam: n.gebruikersnaam.trim(), heeft_wachtwoord: true, heeft_code };
+      if (oud) inlogs[inlogs.indexOf(oud)] = inlog;
+      else inlogs.push(inlog);
+      return { ...inlog };
+    },
+    async inlogVerwijderen(id: string): Promise<void> {
+      const p = inlogs.findIndex((i) => i.id === id);
+      if (p >= 0) inlogs.splice(p, 1);
+    },
+    // B517 stap 3: zelfde regels als winkelrechten::shopify_recht_opdracht (de demo heeft geen echte winkel).
+    async ariaShopifyRechtOpdracht(rechten: string[]): Promise<ShopifyRechtOpdracht> {
+      const ok = ["read_products", "read_orders", "read_inventory", "write_products", "write_inventory"];
+      const lijst = [...new Set(rechten.map((r) => r.trim().toLowerCase()).filter(Boolean))];
+      const bad = lijst.find((r) => !ok.includes(r));
+      if (bad) throw `Het recht ${bad} zet ARIA niet aan; ARNET gebruikt alleen ${ok.join(", ")}`;
+      const gekozen = lijst.length ? lijst : ["write_products"];
+      const kan = (id: string) => {
+        const b = agentStore(id).current.config.tools.bestanden ?? [];
+        return b.includes("lezen") && b.includes("uitvoeren");
+      };
+      const team = agents.filter((a) => a.status === "actief" || a.status === "gepauzeerd");
+      const a = team.find((x) => x.id === "shopify" && kan(x.id)) ?? team.find((x) => kan(x.id));
+      if (!a) throw "Geen agent in je team mag programma's bedienen. Zeg bijvoorbeeld: 'geef de Shopify-agent het recht bestanden uitvoeren' en vraag het daarna opnieuw";
+      const l = gekozen.join(", ");
+      return { agent_id: a.id, agent: a.name, rechten: gekozen, titel: `Shopify-recht ${l} aanzetten`, beschrijving: `Zet in het Shopify Dev Dashboard de rechten ${l} aan voor de app van ARNET (demo).` };
+    },
     // Modelregister (B208/B213): zelfde regels als crates/arnet-core/src/modelregister.rs en agentbeheer.rs.
     // De demo heeft geen echte verbinding: een gekoppelde AI is hier dus nooit "gecontroleerd en werkt".
     async aiRegisterOverview() {
@@ -6605,8 +7359,11 @@ Map: ${folder ?? "~"}
         existing.content = cleanContent;
         existing.approved = true;
         existing.updated_at = now();
-        append("Koppelingsvoorkeur bijgewerkt", `${project}: ${cleanTitle}`);
-        return { ...existing };
+        // Zelfde als de kern (B553): een verlopen voorkeur opnieuw opslaan haalt de einddatum weg, en dat staat in het logboek.
+        const wasVerlopen = isVerlopen(existing.geldig_tot);
+        if (wasVerlopen) existing.geldig_tot = null;
+        append("Koppelingsvoorkeur bijgewerkt", `${project}: ${cleanTitle}${wasVerlopen ? " (was verlopen; einddatum verwijderd, geldt weer)" : ""}`);
+        return memView(existing);
       }
       const ts = now();
       const m: Memory = { id: memories.length + 1, agent_id: null, kind: "voorkeur", project, title: cleanTitle, content: cleanContent, source: `voorkeur voor ${project}`, approved: true, created_by: "gebruiker", created_at: ts, updated_at: ts, checked_at: null };
@@ -6920,6 +7677,9 @@ Map: ${folder ?? "~"}
     },
     async skillDeactivate(naam) {
       throw `"${naam}" is niet actief`;
+    },
+    async skillActivate(naam) {
+      throw `Vaardigheid "${naam}" bestaat niet`;
     },
     // Universal Software Connector (B165): zelfde regels als connector.rs. Demo: er draait geen echte
     // MCP-server, dus "tools ophalen" faalt eerlijk.
@@ -7237,7 +7997,46 @@ Map: ${folder ?? "~"}
       throw new Error("Bedrijfsanalyse is beschikbaar in de geïnstalleerde ARNET-app.");
     },
     async listApprovals(status, limit) {
+      nakijkRonde();
       return approvals.filter((a) => status === null || a.status === status).slice(0, limit).map((a) => ({ ...a }));
+    },
+    async conceptUseImproved(id) {
+      const a = approvals.find((x) => x.id === id);
+      if (!a) throw `Goedkeuring ${id} bestaat niet`;
+      if (a.status !== "wacht") throw "Deze goedkeuring is al afgehandeld";
+      if (!a.nakijk) throw "ARIA heeft dit concept niet nagekeken";
+      if (a.nakijk.vervangen) throw "De verbeterde versie is al in gebruik";
+      const nieuw = a.nakijk.verbeterd;
+      if (!nieuw) throw "Er is geen verbeterde versie";
+      const bron = conceptBron(a);
+      if (!bron) throw "Er hoort geen tekstconcept bij deze goedkeuring";
+      const ruw = bron.get();
+      const fout = nieuwInVerbeterd(ruw.trim(), nieuw);
+      if (fout) throw `Niet gebruikt: ${fout}`;
+      if (teLang(bron, nieuw)) throw "Niet gebruikt: de verbeterde versie is te lang";
+      const detail = nieuwDetail(a.detail, ruw, nieuw);
+      if (detail === null) throw "Niet gebruikt: de voorvertoning op de kaart kon niet worden bijgewerkt";
+      if (!bron.set(nieuw)) throw "Deze actie wacht niet meer op goedkeuring";
+      nakijkOrigineel.set(a.id, { tekst: ruw, detail: a.detail });
+      a.detail = detail;
+      a.nakijk = { ...a.nakijk, vervangen: true };
+      append("Verbeterde versie van ARIA gebruikt", `Goedkeuring #${a.id} (${a.agent_name}, ${bron.soort}): nog niet goedgekeurd`);
+      return { ...a };
+    },
+    async conceptRestoreOriginal(id) {
+      const a = approvals.find((x) => x.id === id);
+      if (!a) throw `Goedkeuring ${id} bestaat niet`;
+      if (a.status !== "wacht") throw "Deze goedkeuring is al afgehandeld";
+      const o = nakijkOrigineel.get(a.id);
+      const bron = conceptBron(a);
+      if (!o || !a.nakijk?.vervangen) throw "Het oorspronkelijke concept staat er al";
+      if (!bron) throw "Er hoort geen tekstconcept bij deze goedkeuring";
+      if (!bron.set(o.tekst)) throw "Dit concept wacht niet meer op goedkeuring";
+      a.detail = o.detail;
+      nakijkOrigineel.delete(a.id);
+      a.nakijk = { ...a.nakijk, vervangen: false };
+      append("Oorspronkelijk concept teruggezet", `Goedkeuring #${a.id} (${a.agent_name}, ${bron.soort})`);
+      return { ...a };
     },
     async decideApproval(id, approve, reason, note) {
       const [reden, toelichting] = approve ? [null, null] : checkRejectReason(reason, note);
@@ -7677,7 +8476,7 @@ Map: ${folder ?? "~"}
         return null;
       };
       const goals = memories
-        .filter((m) => m.approved && m.agent_id === null && projectOf(m.project) !== null)
+        .filter((m) => m.approved && !isVerlopen(m.geldig_tot) && m.agent_id === null && projectOf(m.project) !== null)
         .sort((a, b) => a.id - b.id)
         .map((m) => ({ platform: projectOf(m.project)!, goal: { id: m.id, title: m.title, content: m.content } }));
       const week = Date.now() - 7 * 86_400_000;
@@ -8509,7 +9308,8 @@ Map: ${folder ?? "~"}
       approvals.unshift(a);
       supportApprovals.set(a.id, m.id);
       append("Goedkeuring gevraagd", a.title, "Klantenservice");
-      return a;
+      nakijkAanmelden(a);
+      return { ...a };
     },
     async marketingOverview() {
       return marketingOverview();
@@ -8668,8 +9468,8 @@ Map: ${folder ?? "~"}
         ...DEMO_VOICES.map((v) => ({ ...v, installed: installedVoices.has(v.id) })),
         ...customVoices.map((v) => ({ ...v, installed: true })),
       ];
-      const hasSupertonic = [...installedVoices].some((id) => id.startsWith("supertonic-"));
-      const hasPiperVoice = voices.some((v) => v.installed && !v.id.startsWith("supertonic-"));
+      const hasSupertonic = [...installedVoices].some((id) => (id.startsWith("supertonic-") || id.startsWith("voxtream3-")));
+      const hasPiperVoice = voices.some((v) => v.installed && !v.id.startsWith("supertonic-") && !v.id.startsWith("voxtream3-"));
       return {
         stt_program: true,
         stt_models,
@@ -8726,6 +9526,9 @@ Map: ${folder ?? "~"}
       if (id.startsWith("supertonic-")) {
         DEMO_VOICES.filter((x) => x.id.startsWith("supertonic-")).forEach((x) => installedVoices.add(x.id));
         append("Stemmodel Supertonic 3 geïnstalleerd", "controlesom klopt (OpenRAIL-M)");
+      } else if (id.startsWith("voxtream3-")) {
+        DEMO_VOICES.filter((x) => x.id.startsWith("voxtream3-")).forEach((x) => installedVoices.add(x.id));
+        append("Stemmodel VoXtream3 geïnstalleerd", "versie 0.3.0, proefzin gelukt; licentie CC BY-NC 4.0 (alleen niet-commercieel)");
       } else {
         installedVoices.add(id);
         append("Stem geïnstalleerd", `${v.label} (controlesom klopt)`);
@@ -8753,6 +9556,11 @@ Map: ${folder ?? "~"}
       if (id.startsWith("supertonic-")) {
         DEMO_VOICES.filter((x) => x.id.startsWith("supertonic-")).forEach((x) => installedVoices.delete(x.id));
         append("Stemmodel Supertonic 3 verwijderd", "alle Supertonic 3-stemmen");
+        return;
+      }
+      if (id.startsWith("voxtream3-")) {
+        DEMO_VOICES.filter((x) => x.id.startsWith("voxtream3-")).forEach((x) => installedVoices.delete(x.id));
+        append("Stemmodel VoXtream3 verwijderd", "Python-omgeving, model en stemvoorbeelden");
         return;
       }
       installedVoices.delete(id);
@@ -8945,8 +9753,8 @@ Map: ${folder ?? "~"}
       return { text, model: useParakeet ? "parakeet" : settings.voice_stt_model || [...installedModels][0] || "base", engine: useParakeet ? "sherpa-parakeet" : "demo", ms: 0, fallback, vad: vadInstalled ? "silero" : "", corrected_from: "", online };
     },
     async voiceSpeak(text, voice, speed) {
-      const hasSupertonic = [...installedVoices].some((id) => id.startsWith("supertonic-"));
-      const hasPiperVoice = [...installedVoices].some((id) => !id.startsWith("supertonic-")) || customVoices.length > 0;
+      const hasSupertonic = [...installedVoices].some((id) => (id.startsWith("supertonic-") || id.startsWith("voxtream3-")));
+      const hasPiperVoice = [...installedVoices].some((id) => !id.startsWith("supertonic-") && !id.startsWith("voxtream3-")) || customVoices.length > 0;
       if (!((piperInstalled && hasPiperVoice) || hasSupertonic)) throw "Voorlezen is nog niet ingesteld: download eerst de stemmotor en een stem";
       if (!text.trim()) throw "Er is geen tekst om voor te lezen";
       void voice;
@@ -10616,7 +11424,17 @@ Map: ${folder ?? "~"}
         const reset = msgs.map((m) => m.role === "gebruiker").lastIndexOf(true);
         // Na een klik telt de klik als het eerste antwoord (zelfde als de kern): ook dan precies 3 stappen.
         const gedaan = msgs.slice(reset + 1).filter((m) => m.role === "assistent" && !opdrachtIds.has(m.id)).length + (reset > pos ? 1 : 0);
-        if (gedaan > 3) throw "ARIA deed al 3 automatische stappen voor deze vraag; stel een nieuwe vraag als je verder wilt.";
+        // B535: na onderzoek op internet hooguit 5 (zelfde als `bewijs::MAX_RONDES` in de kern).
+        // B571: bij werk in broncode of werkmap hooguit 6 (zelfde als `assistent::MAX_VERVOLG_CODE` in de kern).
+        const vraagTekst = msgs[pos].content.toLowerCase();
+        const klik = reset > pos ? msgs[reset] : null;
+        const isOnderzoek = na.some((m) => opdrachtIds.has(m.id) && m.content.includes("Opgezocht op internet:"));
+        const isCode =
+          /\b(?:broncode|source\s*code|arnetos|codebase|code|werkmap)\b/.test(vraagTekst) ||
+          (klik !== null && /^(?:Toepassen:|Tests laten draaien|Uitvoeren in terminal:|Werkmap)/.test(klik.content)) ||
+          na.some((m) => opdrachtIds.has(m.id) && (m.content.includes("ArnetOS-bestand") || m.content.includes("Bestand in werkmap") || m.content.includes("Gezocht op de woorden:") || m.content.includes(", regels ") || m.content.startsWith("Werkmap") || m.content.startsWith("Terminal:") || m.content.includes(": GESLAAGD (") || m.content.includes(": MISLUKT (") || /\.(?:rs|ts|tsx):/.test(m.content.split("\n")[0] ?? "")));
+        const max = isOnderzoek ? 5 : isCode ? 6 : 3;
+        if (gedaan > max) throw `ARIA deed al ${max} automatische stappen voor deze vraag; stel een nieuwe vraag als je verder wilt.`;
         const last = na[na.length - 1];
         if (!last || last.role !== "assistent" || !opdrachtIds.has(last.id)) throw "Er is geen nieuwe uitkomst om op verder te gaan";
         add("assistent", "Dit is de demo: hier draait geen echte AI, dus ik kan de uitkomst hierboven niet echt bekijken.");
@@ -11467,10 +12285,24 @@ Map: ${folder ?? "~"}
         const en = /^(please remember|remember)/i.test(t);
         let reply: string;
         try {
-          await api.memoryAdd({ agent_id: null, kind: "voorkeur", project: "", title: onthoud.length > 60 ? `${onthoud.slice(0, 60)}…` : onthoud, content: t, source: `Gesprek met ${speaker ? speaker.name : "ARIA"} (#${conv.id})`, checked_at: null });
+          // Fase C: "onthoud tot 31 december dat …" / "… tot eind december" = einddatum; twijfel = geen (zelfde als de kern).
+          const einde = leesEinddatum(t);
+          await api.memoryAdd({ agent_id: null, kind: "voorkeur", project: "", title: onthoud.length > 60 ? `${onthoud.slice(0, 60)}…` : onthoud, content: t, source: `Gesprek met ${speaker ? speaker.name : "ARIA"} (#${conv.id})`, checked_at: null, geldig_tot: einde.soort === "datum" ? einde.dag : null });
           reply = en
             ? `Saved in my memory: “${t}”. I'll use this in all my conversations from now on, and so will the team. You can view, change or delete it under Agents → Settings → Memory.`
             : `Genoteerd in mijn geheugen: “${t}”. Dit gebruik ik voortaan in al mijn gesprekken, en het team ook. Je ziet, wijzigt of wist het bij Agents → Instellingen → Geheugen.`;
+          if (einde.soort === "datum") {
+            const [j, mnd, d] = einde.dag.split("-").map(Number);
+            const NL = ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"];
+            const EN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+            reply += en
+              ? ` Valid through ${EN[mnd - 1]} ${d} ${j}; after that I won't use it anymore. You can extend or delete it under Memory.`
+              : ` Geldig tot en met ${d} ${NL[mnd - 1]} ${j}; daarna gebruik ik het niet meer. Verlengen of wissen kan bij Geheugen.`;
+          } else if (einde.soort === "twijfel") {
+            reply += en
+              ? `\n\nI didn't set an end date: I wasn't sure which day you meant. Set it yourself under Memory (Valid through), or say it with a date, for example "until December 31".`
+              : `\n\nEen einddatum heb ik niet gezet: ik wist niet zeker welke dag je bedoelt. Zet die zelf bij Geheugen (Geldig tot), of zeg het met een datum, bijvoorbeeld "tot 31 december".`;
+          }
         } catch (e) {
           reply = en ? `I didn't remember that: ${String(e)}` : `Dat heb ik niet onthouden: ${String(e)}`;
         }
@@ -11558,6 +12390,28 @@ Map: ${folder ?? "~"}
       for (const w of started) {
         const item = workItems.find((x) => x.id === w);
         if (item) onStage?.("team", `${item.agent_name} aan het werk gezet`);
+      }
+      // Fase D (zelfde als de kern): bijsturen ("ik bedoelde …" of vrijwel dezelfde vraag kort daarna) → één voorkeur als
+      // voorstel, dat wacht op ja. De vorige vraag is de laatste gewone vraag die zelf geen "ik bedoel …" was.
+      const vorigeVraag = [...eerder].reverse().find((m) => m.role === "gebruiker" && !correctieKop(m.content));
+      const en = /^(no|nope|sorry|i |what i|write|make|show|please)\b/i.test(t);
+      const bijgestuurd = vorigeVraag ? bijsturingVoorstel(vorigeVraag.content, vorigeVraag.created_at, t, en) : null;
+      if (bijgestuurd) {
+        vervallenVoorstellen();
+        if (!dubbeleHerinnering(agent === "aria" ? null : agent, "voorkeur", bijgestuurd.content)) {
+          const ts = now();
+          const door = agent === "aria" ? "ARIA" : (speaker?.name ?? agent);
+          memories.push({
+            id: Math.max(0, ...memories.map((x) => x.id)) + 1, agent_id: agent === "aria" ? null : agent, kind: "voorkeur", project: "",
+            title: bijgestuurd.title, content: bijgestuurd.content, source: `${door}, gesprek #${conv.id}: bijgestuurd (${bijgestuurd.hoe}) op ${localDay()}`,
+            approved: false, created_by: door, created_at: ts, updated_at: ts, checked_at: null,
+          });
+          append("Kennis voorgesteld", `${agent === "aria" ? "gedeeld" : door}: ${bijgestuurd.title}`, door);
+          const item = `“${bijgestuurd.title}: ${bijgestuurd.content.replace(/\.$/, "")}”`;
+          answer += en
+            ? `\n\nSuggested for my memory: ${item}. I'll only use it once you approve it under Agents → Settings → Memory.`
+            : `\n\nVoorstel voor mijn geheugen: ${item}. Ik gebruik het pas als jij het goedkeurt bij Agents → Instellingen → Geheugen.`;
+        }
       }
       const mid = add("assistent", answer);
       convModels.set(mid, conv.model_provider && conv.model_name ? `${conv.model_provider} · ${conv.model_name}` : "demo · voorbeeldmodel");

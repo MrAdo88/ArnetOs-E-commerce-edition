@@ -5,12 +5,13 @@
 // gebeurde; "gelukt" pas na die controle. Begrijpt ARIA de zin niet helemaal, dan gaat hij gewoon
 // naar het gesprek (zonder actie).
 
+import { lokaleTijd, wieTekst } from "./instellingenTekst";
 import type { Backend } from "./api";
 import { routeIntent } from "./ariaIntent";
 import { PAGES, type Page } from "./navigatie";
 import { translate, hasKey } from "../i18n";
 import { REJECT_NOTE_MAX, type RejectReason } from "./types";
-import type { Approval, AriaActionReport, AriaFoundFile, AriaItem, AriaNews, AriaPageRead, AriaTargets, AriaWeather, CampaignStats, EmergencyStop, PastConversationHit, ThemeChoice, WorkItem } from "./types";
+import type { AgentWijziging, Approval, Automation, InstellingenOverzicht, InstellingWijziging, AriaActionReport, AriaFoundFile, AriaItem, AriaNews, AriaPageRead, AriaTargets, AriaWeather, CampaignStats, EmergencyStop, PastConversationHit, ThemeChoice, WebsiteResultaat, WorkItem } from "./types";
 
 export type AriaStep =
   | { type: "page"; page: Page }
@@ -77,6 +78,8 @@ export type AriaStep =
   | { type: "readSession"; id: number }
   /** B245: hardware-detectie opvragen via ARIA. */
   | { type: "hardware" }
+  /** Vaardigheid 1: tonen welke programma's gekoppeld zijn (alleen lezen). */
+  | { type: "programs" }
   /** B245: nieuw tekst-/codebestand aanmaken in een bekende map (nooit stilzwijgend overschrijven). */
   | { type: "createFile"; folder: string; name: string; content: string }
   /** B245: vrij openbaar webadres openen in de ARNET Browser (geen lokale/privé-adressen). */
@@ -98,8 +101,10 @@ export type AriaStep =
   /** B404: ARIA leest zelf een document (op naam) of een openbare webpagina en denkt daarna verder met de tekst. */
   | { type: "readNamedDoc"; query: string }
   | { type: "readUrl"; url: string }
+  /** B513: een website bouwen of klonen; eerst tonen wat er gemaakt wordt, pas na Bevestigen gebeurt het. */
+  | { type: "website"; soort: "bouwen" | "klonen"; naam: string; opdracht: string; url: string | null; paginas: number | null; conversation: number | null }
   /** B404: een terminalopdracht die ARIA voorstelde; draait pas na de klik van de gebruiker op "Uitvoeren". */
-  | { type: "terminalRun"; command: string; folder: string | null; reason: string }
+  | { type: "terminalRun"; command: string; folder: string | null; reason: string; conversation?: number; waitReason?: string | null }
   /** B277: interactief browsen (link volgen vanaf gelezen pagina, terug/vooruit/herladen, bladwijzers). */
   | { type: "followLink"; index: number; url: string; text: string }
   | { type: "browserNav"; action: "terug" | "vooruit" | "herladen" | "omlaag" | "omhoog" }
@@ -111,6 +116,15 @@ export type AriaStep =
   /** B251: automatische bedrijfsroutines en geplande automatiseringen pauzeren/hervatten (altijd met bevestiging). */
   | { type: "businessPause"; paused: boolean }
   | { type: "automationToggle"; action: "gepauzeerd" | "actief"; query: string }
+  /** B517: een agent instellen vanuit de chat (recht, profiel of AI-model; altijd eerst Bevestigen). */
+  | { type: "agentSetting"; agent: string; change: AgentWijziging }
+  /** B557: ARIA als cockpit voor alle instellingen: tonen (tabel), wijzigen en terugzetten (altijd eerst Bevestigen), geschiedenis. */
+  | { type: "instellingenTonen"; onderwerp: string }
+  | { type: "instellingWijzigen"; sleutel: string; waarde: string; door?: "ARIA" | "gebruiker" }
+  | { type: "instellingenGeschiedenis"; periode: string }
+  | { type: "instellingTerugzetten"; id: number; door?: "ARIA" | "gebruiker" }
+  /** B517 stap 3: een agent zet een ontbrekend Shopify-recht aan in het Dev Dashboard. */
+  | { type: "shopifyRights"; rights: string[] }
   /** B391 (eerder B341): koppelingsvoorkeuren onthouden/bekijken en proactieve voorstellen voor terugkerende taken. */
   | { type: "connectorPrefSave"; connector: string; content: string }
   | { type: "connectorPrefList"; connector: string | null }
@@ -143,12 +157,16 @@ export type AriaConfirm =
   | { kind: "arnetEdit"; path: string; oldText: string | null; newText: string; reason: string; werkmap?: number }
   | { kind: "arnetRestore"; backupId: string }
   | { kind: "arnetTest"; target: "core" | "ui" | "tauri" }
-  | { kind: "terminal"; command: string; folder: string | null }
+  | { kind: "terminal"; command: string; folder: string | null; conversation?: number }
   | { kind: "shopChange"; shop: ShopId; changeKind: "prijs" | "voorraad" | "status"; product: string; value: string }
   | { kind: "businessPause"; paused: boolean }
+  | { kind: "agentSetting"; agent: string; change: AgentWijziging }
+  /** B557: een vastgelegd voorstel; alleen de klik (of jouw getypte "ja") bevestigt het, nooit ARIA zelf. */
+  | { kind: "instelling"; id: number; label: string }
   | { kind: "automationToggle"; id: number; title: string; status: "gepauzeerd" | "actief" }
   | { kind: "briefingSend" }
-  | { kind: "eventToggle"; eventKind: string; name: string; enabled: boolean; maxPerDay: number };
+  | { kind: "eventToggle"; eventKind: string; name: string; enabled: boolean; maxPerDay: number }
+  | { kind: "website"; soort: "bouwen" | "klonen"; naam: string; opdracht: string; url: string | null; paginas: number | null; conversation: number | null };
 
 export type AriaOutcome = "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen" | "gestopt";
 
@@ -197,6 +215,10 @@ export interface AriaResult {
   blockedWork?: WorkItem[];
   /** Gevonden eerdere gesprekken en uitkomsten (1-klik teruglezen in de chat). */
   pastHits?: PastConversationHit[];
+  /** B557: de echte instellingen als tabel met schakelaars (elke schakelaar wordt eerst een voorstel met Bevestigen). */
+  instellingen?: InstellingenOverzicht;
+  /** B557: de geschiedenis van instellingen (wie, wanneer, oud → nieuw, uitkomst), met "Terugzetten". */
+  wijzigingen?: InstellingWijziging[];
 }
 
 // Fase 2 (B105): "zoek de factuur van Jansen", "find my invoice jansen".
@@ -547,6 +569,11 @@ function openNamedStep(body: string): AriaStep | null {
 const HARDWARE_RE =
   /^(?:welke\s+(?:hardware|videokaart|gpu|processor|cpu)(?:\s+(?:heb\s+ik|heeft\s+(?:deze|mijn)\s+(?:computer|pc|laptop)|zit(?:ten)?\s+er\s+in))?|hoeveel\s+(?:ram|werkgeheugen|vram|schijfruimte)(?:\s+heb\s+ik)?|(?:toon|laat(?:\s+me)?\s+zien|wat\s+(?:zijn|is))(?:\s+(?:mijn|de))?\s+(?:hardware|systeemspecificaties|specificaties|specs|hardware\s+detectie)|hardware(?:\s+detectie|\s+info|\s+status)?|what\s+hardware\s+do\s+i\s+have|(?:show|check)\s+(?:my\s+)?(?:hardware|system\s+specs)|system\s+specs)\??$/;
 
+// Live test 18-12 (vaardigheid van ARIA zelf): welke programma's zijn gekoppeld, dus mag ARIA openen en bedienen.
+// "welke programma's draaien" hoort hier niet bij (dat is runningApps).
+export const PROGRAMS_RE =
+  /^(?:welke\s+(?:programma'?s|apps|applicaties)\s+(?:zijn|staan)\s+(?:er\s+)?(?:gekoppeld|toegestaan)|welke\s+(?:programma'?s|apps|applicaties)\s+(?:mag|kun|kan)\s+(?:je|jij|aria)\s+(?:openen|bedienen|openen\s+en\s+bedienen|starten|gebruiken)|(?:toon|laat(?:\s+me)?\s+zien)\s+(?:(?:de|mijn|alle)\s+)?(?:gekoppelde|toegestane)\s+(?:programma'?s|apps|applicaties)|which\s+(?:programs|apps)\s+(?:are\s+(?:linked|connected|allowed)|can\s+you\s+(?:open|control|use)))\s*[?.!]*$/i;
+
 const ARNET_SRC_STATUS_RE =
   /^(?:(?:toon|laat(?:\s+me)?\s+zien|wat\s+is\s+de\s+status\s+van|inspecteer|check|show)\s+(?:(?:de|mijn|the)\s+)?(?:arnetos|arnet\s*os)\s+(?:eigen\s+)?(?:broncode|source(?:\s+code)?|code)|(?:arnetos|arnet\s*os)\s+(?:eigen\s+)?(?:broncode|source(?:\s+code)?)(?:\s+status)?)$/;
 
@@ -813,6 +840,7 @@ function today(): string {
 function manage(body: string, text: string, targets: AriaTargets, ctx: AriaContext | null | undefined): AriaStep | null {
   if (STOP_ALL.test(body)) return { type: "stopAll" };
   if (HARDWARE_RE.test(body)) return { type: "hardware" };
+  if (PROGRAMS_RE.test(body)) return { type: "programs" };
   if (ARNET_SRC_STATUS_RE.test(body)) return { type: "arnetSourceStatus" };
   if (ARNET_SRC_DIFF_RE.test(body)) return { type: "arnetSourceDiff" };
   if (ARNET_SRC_BACKUPS_RE.test(body)) return { type: "arnetSourceBackups" };
@@ -840,11 +868,16 @@ function manage(body: string, text: string, targets: AriaTargets, ctx: AriaConte
   ) {
     return { type: "businessPause", paused: false };
   }
-  const autoToggle = /^(pauzeer|hervat|pause|resume)\s+(?:de\s+|mijn\s+|the\s+|my\s+)?(?:automatisering|automation)\s+(.+)$/.exec(body);
+  const autoToggle =
+    /^(pauzeer|stop|hervat|start|activeer|pause|resume|enable)\s+(?:de\s+|mijn\s+|het\s+|the\s+|my\s+)?(?:automatisering|automation)\s+(.+)$/.exec(body) ??
+    /^zet\s+(?:de\s+|mijn\s+|het\s+|the\s+|my\s+)?(?:automatisering|automation)\s+(.+?)\s+(op\s+pauze|uit|(?:weer\s+)?aan)$/.exec(body);
   if (autoToggle) {
-    const query = autoToggle[2].replace(/^["'„“”]+|["'„“”]+$/g, "").trim();
-    if (query.length >= 2 && query.length <= 80) {
-      return { type: "automationToggle", action: /^(?:pauzeer|pause)$/.test(autoToggle[1]) ? "gepauzeerd" : "actief", query };
+    const isZet = /^zet\s+/.test(body);
+    const rawQuery = isZet ? autoToggle[1] : autoToggle[2];
+    const query = rawQuery.replace(/^["'„“”]+|["'„“”]+$/g, "").trim();
+    if (query.length >= 2 && query.length <= 120) {
+      const pause = isZet ? /^(?:op\s+pauze|uit)$/.test(autoToggle[2]) : /^(?:pauzeer|stop|pause)$/.test(autoToggle[1]);
+      return { type: "automationToggle", action: pause ? "gepauzeerd" : "actief", query };
     }
   }
   for (const [re, action] of BROWSER_NAV_RE) {
@@ -1268,12 +1301,112 @@ function eventChatStep(body: string): AriaStep | null {
   return null;
 }
 
+/** B517: "stel agent shopify in recht apps schrijven aan", "… in profiel beperkt", "… in model anthropic claude-opus-5-5". */
+const AGENT_SETTING_RE =
+  /^stel\s+(?:de\s+)?agent\s+(.{1,60}?)\s+in\s+(?:recht\s+([a-z]{2,20})\s+([a-z]{2,20})\s+(aan|uit)|profiel\s+(aanbevolen|beperkt|ontwikkelaar)|model\s+([a-z_]{2,20})(?:\s+([a-z0-9._:\/-]{1,80}))?)\.?$/i;
+
+export function agentSettingStep(raw: string): AriaStep | null {
+  const m = AGENT_SETTING_RE.exec(raw.trim());
+  if (!m) return null;
+  const agent = m[1].trim();
+  if (m[2]) return { type: "agentSetting", agent, change: { soort: "recht", gereedschap: m[2].toLowerCase(), handeling: m[3].toLowerCase(), aan: m[4].toLowerCase() === "aan" } };
+  if (m[5]) return { type: "agentSetting", agent, change: { soort: "profiel", profiel: m[5].toLowerCase() } };
+  return { type: "agentSetting", agent, change: { soort: "model", aanbieder: m[6].toLowerCase(), model: m[7] ?? "" } };
+}
+
+/** B557: opdrachtzinnen van de kern (instellingen_tonen, instelling_wijzigen, instellingen_geschiedenis, instelling_terugzetten)
+ * en een paar gewone vragen ("wat is er gisteren gewijzigd?", "toon de rechten van de shopify-agent"). */
+export function instellingStep(raw: string): AriaStep | null {
+  const t = raw.trim().replace(/[.?!]+$/, "").trim();
+  let m = /^toon\s+instellingen\s+geschiedenis(?:\s+(vandaag|gisteren|week|maand|alles))?$/i.exec(t);
+  if (m) return { type: "instellingenGeschiedenis", periode: (m[1] ?? "alles").toLowerCase() };
+  m = /^wat\s+is\s+er\s+(vandaag|gisteren|deze\s+week)\s+(?:aan\s+(?:de\s+)?instellingen\s+)?(?:gewijzigd|veranderd)$/i.exec(t);
+  if (m) return { type: "instellingenGeschiedenis", periode: m[1].toLowerCase().startsWith("deze") ? "week" : m[1].toLowerCase() };
+  m = /^wijzig\s+instelling\s+([a-z0-9._]{3,80})\s+naar\s+([^;<>"\n]{1,80})$/i.exec(t);
+  if (m) return { type: "instellingWijzigen", sleutel: m[1].toLowerCase(), waarde: m[2].trim(), door: "ARIA" };
+  m = /^zet\s+instelling\s+terug\s+#?(\d{1,9})$/i.exec(t);
+  if (m) return { type: "instellingTerugzetten", id: Number(m[1]) };
+  // Alleen bekende onderwerpen of "agent …": gewoon "toon instellingen" (of "… privacy") blijft het scherm Instellingen openen.
+  m = /^toon\s+instellingen\s+(agents|team|systeem|modellen|model|ai|koppelingen|integraties|mcp|workflows|automatiseringen|brain|geheugen|weergave|aria|agent\s+[\p{L}\p{N} _-]{1,60})$/iu.exec(t);
+  if (m) return { type: "instellingenTonen", onderwerp: m[1].trim().toLowerCase() };
+  m = /^(?:toon|laat\s+zien|wat\s+zijn)\s+(?:me\s+)?de\s+rechten\s+van\s+(?:de\s+)?([\p{L}\p{N} _-]{1,40}?)(?:[\s-]*agent)?(?:\s+zien)?$/iu.exec(t);
+  if (m) return { type: "instellingenTonen", onderwerp: m[1].trim().toLowerCase() === "aria" ? "aria" : `agent ${m[1].trim().toLowerCase()}` };
+  return null;
+}
+
+const AUTO_STOPWORDS = new Set([
+  "de", "het", "een", "met", "op", "om", "in", "van", "voor", "aan", "bij", "over", "die", "dat", "mijn", "onze", "elke", "iedere",
+  "the", "a", "an", "with", "on", "at", "in", "of", "for", "to", "about", "my", "every", "each", "automatisering", "automation", "routine", "taak", "task",
+]);
+
+/** B570: zoekt een automatisering ook op vrije omschrijving ("met de weekcheck op vrijdag"), zonder ooit te gokken bij
+ * meerdere treffers. Volgorde: #id → exacte titel → deeltekst in titel → alle inhoudswoorden in titel → alle inhoudswoorden
+ * in titel + schema-omschrijving + opdracht + agentnaam. */
+export function matchAutomations(autos: Automation[], query: string): Automation[] {
+  const raw = query.trim();
+  const idMatch = /^#?(\d+)$/.exec(raw);
+  if (idMatch) {
+    const byId = autos.filter((a) => a.id === Number(idMatch[1]));
+    if (byId.length) return byId;
+  }
+  const q = norm(raw);
+  if (!q) return [];
+  const qClean = q.replace(/^(?:met|over|voor|van|die|de|het|een|the|with|about)\s+/g, "").replace(/^(?:de|het|een|the)\s+/g, "").trim();
+  const exact = autos.filter((a) => {
+    const t = norm(a.title);
+    return t === q || (qClean.length >= 2 && t === qClean);
+  });
+  if (exact.length) return exact;
+  const words = (s: string) =>
+    norm(s)
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter((w) => w.length >= 2);
+  const content = words(q).filter((w) => !AUTO_STOPWORDS.has(w));
+  if (content.length <= 1) {
+    const sub = autos.filter((a) => {
+      const t = norm(a.title);
+      return t.includes(q) || (qClean.length >= 2 && t.includes(qClean));
+    });
+    if (sub.length) return sub;
+  }
+  if (content.length === 0) return [];
+  const wordMatches = (w: string, hay: string[]) => hay.some((h) => h === w || (w.length >= 4 && (h.startsWith(w) || h.includes(w))));
+  const inTitle = autos.filter((a) => {
+    const hay = words(a.title);
+    return content.every((w) => wordMatches(w, hay));
+  });
+  if (inTitle.length) return inTitle;
+  return autos.filter((a) => {
+    const hay = words(`${a.title} ${a.description} ${a.instruction} ${a.agent_name}`);
+    return content.every((w) => wordMatches(w, hay));
+  });
+}
+
+/** B557: de kaart bij een voorstel (nu → straks, gevolg, risico) met Bevestigen. */
+export function instellingVoorstelResult(step: AriaStep, w: InstellingWijziging): AriaResult {
+  if (!w.verandert) return { step, outcome: "gelukt", message: `${w.label} staat al op ${w.nu}. Er is niets veranderd.` };
+  const kop = w.terug_van ? `Terugzetten van wijziging #${w.terug_van}: ${w.label}` : w.label;
+  return {
+    step,
+    outcome: "onbekend",
+    message: `${kop}\nNu: ${w.nu}\nStraks: ${w.straks}\nGevolg: ${w.gevolg}\nRisico: ${w.risico}. Er gebeurt pas iets na jouw klik op Bevestigen (voorstel #${w.id}).`,
+    confirm: { kind: "instelling", id: w.id, label: `${w.label}: ${w.nu} → ${w.straks}` },
+  };
+}
+
 export function parseAriaCommand(text: string, pages: Page[], targets: AriaTargets, ctx?: AriaContext | null): AriaStep[] | null {
   // B410: opdrachtzin van de kern voor internet_opzoeken. Vóór de wegwijzer: de vraag zelf ("wat kost …") mag niet
   // als vraag over je eigen gegevens worden opgevat.
   const strippedRaw = text.trim().replace(RAW_LEAD, "").trim();
   const research = RESEARCH_RE.exec(strippedRaw);
   if (research) return [{ type: "webResearch", query: research[1].trim() }];
+  // B517: opdrachtzin van de kern voor agent_instellen. Vóór de wegwijzer: "agent" mag geen vraag over het team worden.
+  const instelling = instellingStep(strippedRaw);
+  if (instelling) return [instelling];
+  const agentSet = agentSettingStep(strippedRaw);
+  if (agentSet) return [agentSet];
+  const rightsM = /^regel\s+shopify[\s-]*rechten?((?:\s+[a-z_]{4,20})*)\.?$/i.exec(strippedRaw);
+  if (rightsM) return [{ type: "shopifyRights", rights: rightsM[1].trim() ? rightsM[1].trim().toLowerCase().split(/\s+/) : [] }];
   const pastConv = PAST_CONV_RE.exec(strippedRaw);
   if (pastConv) return [{ type: "searchPastConversations", query: pastConv[1].trim() }];
   const readSession = READ_SESSION_RE.exec(strippedRaw.replace(/[.!?]+$/, ""));
@@ -1506,7 +1639,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
   const log = (kind: Parameters<Backend["ariaLog"]>[0], target: string, outcome: AriaOutcome, detail = "") =>
     d.backend.ariaLog(kind, target, outcome === "gestopt" ? "geblokkeerd" : outcome, detail).catch(() => undefined);
   const kindOf = (s: AriaStep): Parameters<Backend["ariaLog"]>[0] =>
-    s.type === "folder" ? "map" : s.type === "site" || s.type === "openUrl" || s.type === "readUrl" || s.type === "followLink" || s.type === "browserNav" || s.type === "bookmarkSave" || s.type === "bookmarkList" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" || s.type === "readDoc" || s.type === "readNamedDoc" || s.type === "summarizeDoc" || s.type === "createFile" || s.type === "arnetSourceEdit" || s.type === "arnetSourceRestore" || s.type === "arnetSourceTest" ? "bestand" : s.type === "delegate" || s.type === "workStatus" || s.type === "today" || s.type === "hardware" || s.type === "arnetSourceStatus" || s.type === "arnetSourceRead" || s.type === "arnetSourceDiff" || s.type === "arnetSourceBackups" || s.type === "shopRestock" || s.type === "shopChange" || s.type === "connectorPrefSave" || s.type === "connectorPrefList" || s.type === "workflowSuggestions" || s.type === "approvalList" || s.type === "approvalDecide" || s.type === "userTasksList" || s.type === "takeOverWork" ? "lezen" : s.type === "search" || s.type === "webSearch" || s.type === "arnetSourceSearch" || s.type === "searchPastConversations" || s.type === "werkmapSearch" ? "zoeken" : s.type === "readSession" ? "lezen" : s.type === "project" || s.type === "rename" ? "bestand" : s.type === "close" || s.type === "focus" || s.type === "terminalRun" ? "app" : s.type === "fill" || s.type === "submitForm" ? "website" : "lezen";
+    s.type === "folder" ? "map" : s.type === "site" || s.type === "openUrl" || s.type === "readUrl" || s.type === "followLink" || s.type === "browserNav" || s.type === "bookmarkSave" || s.type === "bookmarkList" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" || s.type === "readDoc" || s.type === "readNamedDoc" || s.type === "summarizeDoc" || s.type === "createFile" || s.type === "website" || s.type === "arnetSourceEdit" || s.type === "arnetSourceRestore" || s.type === "arnetSourceTest" ? "bestand" : s.type === "delegate" || s.type === "workStatus" || s.type === "today" || s.type === "hardware" || s.type === "arnetSourceStatus" || s.type === "arnetSourceRead" || s.type === "arnetSourceDiff" || s.type === "arnetSourceBackups" || s.type === "shopRestock" || s.type === "shopChange" || s.type === "connectorPrefSave" || s.type === "connectorPrefList" || s.type === "workflowSuggestions" || s.type === "approvalList" || s.type === "approvalDecide" || s.type === "userTasksList" || s.type === "takeOverWork" ? "lezen" : s.type === "search" || s.type === "webSearch" || s.type === "arnetSourceSearch" || s.type === "searchPastConversations" || s.type === "werkmapSearch" ? "zoeken" : s.type === "readSession" ? "lezen" : s.type === "project" || s.type === "rename" ? "bestand" : s.type === "close" || s.type === "focus" || s.type === "terminalRun" ? "app" : s.type === "fill" || s.type === "submitForm" ? "website" : "lezen";
 
   // Welke pagina: die ARIA in deze opdracht opende, anders het laatst geopende tabblad.
   const activeTab = async () => {
@@ -1530,7 +1663,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
     }
     // Noodstop: alles buiten ARNET staat stil; een ARNET-scherm openen en goedkeuringen beoordelen blijft mogelijk
     // (goedgekeurde acties worden bij noodstop pas uitgevoerd na hervatten — afgedwongen in de kern).
-    if (d.stopActive && step.type !== "page" && step.type !== "stopAll" && step.type !== "approvalList" && step.type !== "approvalDecide" && step.type !== "userTasksList") {
+    if (d.stopActive && step.type !== "page" && step.type !== "stopAll" && step.type !== "approvalList" && step.type !== "approvalDecide" && step.type !== "userTasksList" && step.type !== "instellingenTonen" && step.type !== "instellingenGeschiedenis") {
       r = { step, outcome: "geblokkeerd", message: t("aria.stop") };
       out.push(r);
       await log(kindOf(step), "noodstop", "geblokkeerd");
@@ -1552,6 +1685,9 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
       } else if (step.type === "hardware") {
         const hw = await d.backend.ariaHardware();
         r = { step, outcome: "gelukt", message: hw.summary };
+      } else if (step.type === "programs") {
+        const progs = await d.backend.ariaPrograms();
+        r = { step, outcome: "gelukt", message: progs };
       } else if (step.type === "createFile") {
         const rep = await d.backend.ariaCreateFile(step.folder, step.name, step.content, true, false);
         r = reportResult(step, rep);
@@ -1636,6 +1772,12 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           if (doc.truncated || doc.text.length > READ_MAX) parts.push(t("aria.docMore"));
           r = { step, outcome: "gelukt", message: parts.join("\n") };
         }
+      } else if (step.type === "website") {
+        // B513: eerst alleen controleren of ARIA bestanden mag maken; bouwen of klonen gebeurt pas na Bevestigen.
+        await d.backend.ariaCheck("beheren");
+        if (step.soort === "klonen") await d.backend.ariaCheck("navigeren");
+        const { type: _type, ...website } = step;
+        r = { step, outcome: "onbekend", message: websitePreview(step), confirm: { kind: "website", ...website } };
       } else if (step.type === "readUrl") {
         const page = await d.backend.ariaReadPage(step.url);
         r = { step, outcome: page.login_required ? "inloggen" : "gelukt", message: pageMessage(page, step.url), web: { kind: "page", url: page.final_url || step.url, title: page.title || step.url }, ...(page.links?.length ? { links: page.links.slice(0, 10) } : {}) };
@@ -1718,8 +1860,15 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
         r = {
           step,
           outcome: "onbekend",
-          message: `ARIA wil deze opdracht in de terminal uitvoeren${step.folder ? ` (map: ${step.folder})` : ""}:\n> ${step.command}\nWaarom: ${step.reason}\nControleer de opdracht en klik op Uitvoeren; er gebeurt niets zonder jouw klik.`,
-          confirm: { kind: "terminal", command: step.command, folder: step.folder },
+          // B546: met een gesprek kan de gebruiker de hele taak goedkeuren; vraagt deze opdracht toch een klik, dan staat erbij waarom.
+          message:
+            `ARIA wil deze opdracht in de terminal uitvoeren${step.folder ? ` (map: ${step.folder})` : ""}:\n> ${step.command}\nWaarom: ${step.reason}\n` +
+            (step.waitReason
+              ? `Deze opdracht vraagt je klik, ook al keurde je de taak goed: ${step.waitReason}. Er is nog niets gedraaid.`
+              : step.conversation !== undefined
+                ? "Er is nog niets gedraaid. Kies Hele taak goedkeuren: dan voert ARIA deze en haar volgende opdrachten voor deze taak zelf uit (een uur, hooguit 30; wissen, systeem wijzigen en downloaden-en-uitvoeren vragen nog apart). Of kies Alleen deze opdracht."
+                : "Controleer de opdracht en klik op Uitvoeren; er gebeurt niets zonder jouw klik."),
+          confirm: { kind: "terminal", command: step.command, folder: step.folder, conversation: step.conversation },
         };
       } else if (step.type === "arnetSourceTest") {
         await d.backend.ariaCheck("beheren");
@@ -1783,11 +1932,76 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           confirm: { kind: "businessPause", paused: step.paused },
           next: { label: "Open Taken", page: "tasks" },
         };
+      } else if (step.type === "agentSetting") {
+        try {
+          const u = await d.backend.ariaAgentWijzigen(step.agent, step.change, false);
+          r = u.verandert
+            ? {
+                step,
+                outcome: "onbekend",
+                message: `${u.wat}.\nNu: ${u.nu}\nStraks: ${u.straks}\nBevestig dit eerst. Je kunt het altijd terugzetten bij Agents → ${u.agent} → Versies.`,
+                confirm: { kind: "agentSetting", agent: u.agent_id, change: step.change },
+                next: { label: "Open Agents", page: "agents" },
+              }
+            : { step, outcome: "gelukt", message: `Dat staat al zo bij ${u.agent} (${u.nu}). Er is niets veranderd.` };
+        } catch (e) {
+          r = { step, outcome: "geblokkeerd", message: String(e) };
+        }
+      } else if (step.type === "instellingenTonen") {
+        try {
+          const o = await d.backend.ariaInstellingenTonen(step.onderwerp);
+          const regels = o.rijen.map((x) => `- ${x.label} = ${x.waarde} [${x.sleutel}${x.opties.length ? ".<handeling>" : ""}]`).join("\n");
+          r = {
+            step,
+            outcome: "gelukt",
+            message: o.rijen.length ? `${o.titel} (echte waarden uit ARNET). Een schakelaar of "Wijzig" laat eerst zien wat er verandert; niets gebeurt zonder Bevestigen.` : `${o.titel}: er is nog niets om te tonen.`,
+            record: `${o.titel}:\n${regels}`,
+            instellingen: o,
+          };
+        } catch (e) {
+          r = { step, outcome: "geblokkeerd", message: String(e) };
+        }
+      } else if (step.type === "instellingWijzigen" || step.type === "instellingTerugzetten") {
+        try {
+          const w = step.type === "instellingWijzigen" ? await d.backend.ariaInstellingVoorstellen(step.sleutel, step.waarde, step.door ?? "ARIA") : await d.backend.ariaInstellingTerugzetten(step.id, step.door ?? "ARIA");
+          r = instellingVoorstelResult(step, w);
+        } catch (e) {
+          r = { step, outcome: "geblokkeerd", message: String(e) };
+        }
+      } else if (step.type === "instellingenGeschiedenis") {
+        try {
+          const lijst = await d.backend.ariaInstellingenGeschiedenis(step.periode, null);
+          const wanneer = step.periode === "alles" ? "" : ` (${step.periode})`;
+          const regels = lijst.map((w) => `#${w.id} ${lokaleTijd(w.voorgesteld_at)} ${w.label}: ${w.nu} → ${w.straks} · ${w.status}${w.resultaat ? ` (${w.resultaat})` : ""} · ${wieTekst(w)}`).join("\n");
+          r = {
+            step,
+            outcome: "gelukt",
+            // B559: de details staan in de lijst eronder (met Terugzetten); de chat herhaalt ze niet. ARIA leest ze via `record`.
+            message: lijst.length ? `Gewijzigde instellingen${wanneer}: ${lijst.length === 1 ? "1 wijziging" : `${lijst.length} wijzigingen`}.` : `Er zijn geen instellingen gewijzigd${wanneer}.`,
+            record: regels,
+            wijzigingen: lijst,
+          };
+        } catch (e) {
+          r = { step, outcome: "mislukt", message: String(e) };
+        }
+      } else if (step.type === "shopifyRights") {
+        try {
+          await d.backend.ariaCheck("opdrachten");
+          const o = await d.backend.ariaShopifyRechtOpdracht(step.rights);
+          const w = await d.backend.workCreate({ agent_id: o.agent_id, title: o.titel, description: o.beschrijving, required_outputs: "", acceptance_criteria: `De nieuwe versie met ${o.rechten.join(", ")} is vrijgegeven`, priority: 2 });
+          r = {
+            step,
+            outcome: "gelukt",
+            message: `${o.agent} zet ${o.rechten.join(", ")} aan in het Shopify Dev Dashboard (opdracht #${w.id}). Je keurt het bedienen één keer goed. Vraagt Shopify om in te loggen, dan logt hij zelf in met je opgeslagen login (Instellingen → Inloggegevens); het akkoord van Shopify voor de nieuwe rechten keurt hij ook zelf goed. Bij een bedrag of abonnement stopt hij. Daarna controleert ARNET de rechten en gaan wachtende voorstellen vanzelf door.`,
+            work: w.id,
+          };
+          await log("lezen", `opdracht #${w.id} → ${w.agent_name}`, "gelukt", o.titel);
+        } catch (e) {
+          r = { step, outcome: "geblokkeerd", message: String(e) };
+        }
       } else if (step.type === "automationToggle") {
         const autos = await d.backend.automationsList();
-        const q = norm(step.query);
-        const exact = autos.filter((a) => norm(a.title) === q);
-        const hits = exact.length ? exact : autos.filter((a) => norm(a.title).includes(q));
+        const hits = matchAutomations(autos, step.query);
         if (hits.length === 0) {
           const names = autos.slice(0, 5).map((a) => `"${a.title}"`).join(", ");
           r = {
@@ -2639,6 +2853,27 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
   return out;
 }
 
+/** B513: wat ARIA gaat bouwen of klonen, vóór de klik op Bevestigen. */
+export function websitePreview(w: { soort: "bouwen" | "klonen"; naam: string; opdracht: string; url: string | null; paginas: number | null }): string {
+  if (w.soort === "klonen") {
+    const naam = w.naam ? ` als "${w.naam}"` : "";
+    return `Ik kopieer ${w.url}${naam} (tot ${w.paginas ?? 8} pagina's, met stijlen, afbeeldingen en lettertypen) naar een nieuwe map in Documenten/ARNET Werk/Websites. Scripts van andere partijen laat ik weg. Teksten, foto's en logo's zijn van de eigenaar: gebruik ze alleen met toestemming. Bevestig om te beginnen.`;
+  }
+  const kort = w.opdracht.length > 400 ? `${w.opdracht.slice(0, 400)}…` : w.opdracht;
+  return `Ik bouw de website "${w.naam}" in een nieuwe map in Documenten/ARNET Werk/Websites: eerst een plan, daarna het ontwerp en elke pagina (dit duurt een paar minuten en gebruikt je AI-model).\nWens: ${kort}\nBevestig om te beginnen.`;
+}
+
+/** B513: jouw klik als opdracht in het gesprek ("Bevestigd: website bouwen …"). */
+export function websiteLabel(w: { soort: "bouwen" | "klonen"; naam: string; url: string | null }): string {
+  return w.soort === "klonen" ? `Bevestigd: website klonen ${w.url ?? ""}${w.naam ? ` als ${w.naam}` : ""}` : `Bevestigd: website bouwen "${w.naam}"`;
+}
+
+/** B513: de uitkomst van bouwen of klonen in gewone taal. */
+export function websiteMessage(res: WebsiteResultaat): string {
+  const lijst = res.bestanden.length > 12 ? `${res.bestanden.slice(0, 12).join(", ")} en nog ${res.bestanden.length - 12}` : res.bestanden.join(", ");
+  return [res.melding, `Bestanden: ${lijst}`, `Startpagina: ${res.start}`, ...res.waarschuwingen.map((w) => `⚠ ${w}`)].join("\n");
+}
+
 /** B129: een rapport van de kern omzetten naar een ARIA-resultaat (eerlijk: "gelukt" alleen als gecontroleerd). */
 function reportResult(step: AriaStep, rep: AriaActionReport): AriaResult {
   const outcome: AriaOutcome =
@@ -2657,6 +2892,10 @@ export async function confirmAction(backend: Backend, c: AriaConfirm): Promise<{
     if (c.kind === "close") {
       const res = await backend.ariaCloseApp(c.id, true);
       return { ok: res.status === "gesloten" || res.status === "draaide_niet", message: res.message };
+    }
+    if (c.kind === "website") {
+      const res = await backend.ariaWebsite(c.conversation, c.soort, c.naam, c.opdracht, c.url, c.paginas);
+      return { ok: true, message: websiteMessage(res) };
     }
     if (c.kind === "createFile") {
       const rep = await backend.ariaCreateFile(c.folder, c.name, c.content, c.overwrite, true);
@@ -2698,6 +2937,14 @@ export async function confirmAction(backend: Backend, c: AriaConfirm): Promise<{
           ? "Automatische bedrijfsroutines staan nu op pauze. Elke winkelwijziging wacht op jouw goedkeuring."
           : "Automatische bedrijfsroutines zijn hervat binnen jouw ingestelde regels.",
       };
+    }
+    if (c.kind === "instelling") {
+      const w = await backend.ariaInstellingBevestigen(c.id);
+      return { ok: w.status === "toegepast", message: `Gedaan en gecontroleerd: ${w.label} staat nu op ${w.straks}. Terugzetten kan met "zet instelling terug ${w.id}".` };
+    }
+    if (c.kind === "agentSetting") {
+      const u = await backend.ariaAgentWijzigen(c.agent, c.change, true);
+      return { ok: true, message: u.verandert ? `Gedaan: ${u.wat}. Nu: ${u.straks}. Terugzetten kan bij Agents → ${u.agent} → Versies.` : `Dat stond al zo bij ${u.agent}.` };
     }
     if (c.kind === "automationToggle") {
       await backend.automationSetStatus(c.id, c.status);
@@ -2989,6 +3236,7 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
       case "followLink":
         return t("aria.say.open", { name: first.text });
       case "hardware":
+      case "programs":
       case "arnetSourceStatus":
       case "arnetSourceDiff":
       case "arnetSourceBackups":
@@ -3024,8 +3272,13 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
       case "shopChange":
       case "businessPause":
       case "automationToggle":
+      case "agentSetting":
+      case "instellingWijzigen":
+      case "instellingTerugzetten":
       case "connectorPrefSave":
         return t("aria.say.ok");
+      case "shopifyRights":
+        return t("aria.say.delegate", { name: "Shopify" });
       case "page":
         return t("aria.say.go");
       case "latest":
@@ -3069,6 +3322,8 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
       case "runningApps":
       case "searchPastConversations":
       case "readSession":
+      case "instellingenTonen":
+      case "instellingenGeschiedenis":
         return t("aria.say.check");
       case "stopAll":
         return t("aria.say.stopAll");
