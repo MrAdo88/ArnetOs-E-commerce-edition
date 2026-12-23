@@ -112,6 +112,17 @@ pub struct Item {
     pub on_sale: bool,
     pub manage_stock: bool,
     pub stock: Option<i64>,
+    pub image_url: Option<String>,
+    pub has_local_image: bool,
+}
+
+fn clean_image_url(v: &Value) -> Option<String> {
+    let u = v.as_str()?.trim();
+    #[cfg(test)]
+    if u.starts_with("http://127.0.0.1:") {
+        return Some(u.to_string());
+    }
+    (u.starts_with("https://") && u.len() <= 2048).then(|| u.to_string())
 }
 
 impl Woo {
@@ -180,8 +191,9 @@ impl Woo {
                 let id = p["id"].as_i64().unwrap_or(0);
                 let name = p["name"].as_str().unwrap_or_default().to_string();
                 let status = p["status"].as_str().unwrap_or_default().to_string();
+                let image_url = p["images"].as_array().and_then(|arr| arr.first()).and_then(|img| clean_image_url(&img["src"]));
                 if p["type"].as_str() == Some("variable") {
-                    variable.push((id, name, status));
+                    variable.push((id, name, status, image_url));
                     continue;
                 }
                 out.push(Item {
@@ -195,6 +207,8 @@ impl Woo {
                     on_sale: cents(&p["sale_price"]).is_some(),
                     manage_stock: p["manage_stock"].as_bool().unwrap_or(false),
                     stock: p["stock_quantity"].as_i64(),
+                    image_url,
+                    has_local_image: false,
                 });
             }
             if page >= pages || page >= MAX_PAGES || list.is_empty() {
@@ -202,7 +216,7 @@ impl Woo {
             }
             page += 1;
         }
-        for (pid, pname, status) in variable.into_iter().take(MAX_VARIABLE) {
+        for (pid, pname, status, parent_image) in variable.into_iter().take(MAX_VARIABLE) {
             let mut page = 1;
             loop {
                 let (v, pages) = self.get(&format!("/products/{pid}/variations?per_page=100&page={page}"))?;
@@ -210,6 +224,7 @@ impl Woo {
                 for x in &list {
                     let vid = x["id"].as_i64().unwrap_or(0);
                     let attrs: Vec<String> = x["attributes"].as_array().into_iter().flatten().filter_map(|a| a["option"].as_str().map(str::to_string)).collect();
+                    let var_image = clean_image_url(&x["image"]["src"]).or_else(|| parent_image.clone());
                     out.push(Item {
                         id: format!("v:{pid}:{vid}"),
                         product_id: pid,
@@ -221,6 +236,8 @@ impl Woo {
                         on_sale: cents(&x["sale_price"]).is_some(),
                         manage_stock: x["manage_stock"].as_bool().unwrap_or(false),
                         stock: x["stock_quantity"].as_i64(),
+                        image_url: var_image,
+                        has_local_image: false,
                     });
                 }
                 if page >= pages || page >= MAX_PAGES || list.is_empty() {
@@ -263,8 +280,8 @@ pub fn sync(conn: &Connection, woo: &Woo) -> Result<usize, String> {
     tx.execute("DELETE FROM woo_items", []).map_err(err)?;
     for i in &items {
         tx.execute(
-            "INSERT OR REPLACE INTO woo_items (id, product_id, variation_id, name, sku, status, regular_price_cents, on_sale, manage_stock, stock) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-            params![i.id, i.product_id, i.variation_id, i.name, i.sku, i.status, i.regular_price_cents, i.on_sale, i.manage_stock, i.stock],
+            "INSERT OR REPLACE INTO woo_items (id, product_id, variation_id, name, sku, status, regular_price_cents, on_sale, manage_stock, stock, image_url) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            params![i.id, i.product_id, i.variation_id, i.name, i.sku, i.status, i.regular_price_cents, i.on_sale, i.manage_stock, i.stock, i.image_url.as_deref().unwrap_or("")],
         )
         .map_err(err)?;
     }
@@ -275,7 +292,13 @@ pub fn sync(conn: &Connection, woo: &Woo) -> Result<usize, String> {
 
 pub fn items(conn: &Connection) -> Result<Vec<Item>, String> {
     let mut stmt = conn
-        .prepare("SELECT id, product_id, variation_id, name, sku, status, regular_price_cents, on_sale, manage_stock, stock FROM woo_items ORDER BY name")
+        .prepare(
+            "SELECT w.id, w.product_id, w.variation_id, w.name, w.sku, w.status, w.regular_price_cents, w.on_sale, w.manage_stock, w.stock,
+                    NULLIF(w.image_url, ''),
+                    EXISTS(SELECT 1 FROM product_local_images l WHERE l.product_key = 'woo:' || w.id)
+             FROM woo_items w
+             ORDER BY w.name",
+        )
         .map_err(err)?;
     let rows = stmt
         .query_map([], |r| {
@@ -290,6 +313,8 @@ pub fn items(conn: &Connection) -> Result<Vec<Item>, String> {
                 on_sale: r.get(7)?,
                 manage_stock: r.get(8)?,
                 stock: r.get(9)?,
+                image_url: r.get(10)?,
+                has_local_image: r.get(11)?,
             })
         })
         .map_err(err)?;

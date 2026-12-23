@@ -31,6 +31,7 @@ import {
   Package,
   Plug,
   Radio,
+  Rocket,
   ScrollText,
   Settings,
   Sparkles,
@@ -70,6 +71,7 @@ export type Page =
   | "aiconnect"
   | "browser"
   | "growth"
+  | "exposure"
   | "agents"
   | "tasks"
   | "approvals"
@@ -92,7 +94,7 @@ export type Page =
   | "log"
   | "settings";
 
-export type GroupId = "vandaag" | "aria" | "winkel" | "geld" | "klanten" | "hulpjes" | "gereedschap" | "workspaces" | "settings";
+export type GroupId = "vandaag" | "aria" | "winkel" | "geld" | "klanten" | "exposure" | "hulpjes" | "gereedschap" | "workspaces" | "settings";
 
 export interface PageInfo {
   label: string;
@@ -122,6 +124,14 @@ export const PAGES: Record<Page, PageInfo> = {
   launcher: { label: "Alle onderdelen", icon: LayoutGrid, group: "gereedschap", hint: "Alles wat ARNET kan", keywords: "alle applicaties applicaties apps programma's" },
   webshop: { label: "Webshop", icon: Store, group: "winkel", hint: "Shopify: bestellingen, producten, voorraad", keywords: "shopify bestellingen producten voorraad", color: "#2563eb" },
   growth: { label: "Groei", icon: TrendingUp, group: "klanten", hint: "Groeiplannen, video's en experimenten", keywords: "youtube tiktok pinterest experiment", color: "#16a34a" },
+  exposure: {
+    label: "Exposure",
+    icon: Rocket,
+    group: "exposure",
+    hint: "Clippers & grote accounts zoeken, tarief-outreach, deals, eigen posts en Groot Exposure-Plan",
+    keywords: "exposure promo clipper clippers tiktok youtube instagram facebook x snapchat reddit outreach cpm bereik viral media-kit",
+    color: "#10b981",
+  },
   marketing: { label: "Marketing", icon: Megaphone, group: "klanten", hint: "Advertenties, SEO, contentkalender", keywords: "meta advertenties seo campagne utm contentkalender", color: "#db2777" },
   dropshipping: { label: "Dropshipping", icon: Package, group: "winkel", hint: "Leveranciers en bestellingen doorzetten", keywords: "leverancier", color: "#ea580c" },
   support: { label: "Klantenservice", icon: Headphones, group: "winkel", hint: "Klantvragen en antwoorden", keywords: "mail klant vraag", color: "#0d9488" },
@@ -166,6 +176,7 @@ export const GROUPS: Group[] = [
   { id: "winkel", label: "Winkel", icon: Store, pages: ["webshop", "support", "dropshipping", "purchases", "stream"] },
   { id: "geld", label: "Geld", icon: Wallet, pages: ["invoices", "quotes", "bank", "bookkeeping", "hours"] },
   { id: "klanten", label: "Klanten en reclame", icon: Megaphone, pages: ["relations", "marketing", "growth", "creative", "video", "voice"] },
+  { id: "exposure", label: "Exposure", icon: Rocket, pages: ["exposure"] },
   // B211: "Mijn team" (toevoegen/archiveren) zit in het agentscherm achter een knop; geen aparte menuregel.
   { id: "hulpjes", label: "Hulpjes", icon: Bot, pages: ["workspace", "approvals", "agents", "automations", "learning", "projects"] },
   { id: "gereedschap", label: "Gereedschap", icon: Wrench, pages: ["files", "browser", "downloads", "launcher", "apps", "aiconnect"] },
@@ -176,10 +187,10 @@ export const GROUPS: Group[] = [
 ];
 
 /** Pagina's die in elke editie staan (kern van ARNET). */
-const CORE: Page[] = ["koppeling", "dashboard", "team", "welkom", "automations", "files", "downloads", "sessies", "workspace", "launcher", "projects", "learning", "voice", "apps", "connectors", "software", "serverpack", "commander", "aiconnect", "browser", "agents", "tasks", "approvals", "notifications", "log", "settings"];
+const CORE: Page[] = ["koppeling", "dashboard", "team", "welkom", "automations", "exposure", "files", "downloads", "sessies", "workspace", "launcher", "projects", "learning", "voice", "apps", "connectors", "software", "serverpack", "commander", "aiconnect", "browser", "agents", "tasks", "approvals", "notifications", "log", "settings"];
 
 /** Pagina's in de eenvoudige modus (B69): de rest blijft bereikbaar via Applicaties en zoeken. */
-export const SIMPLE_PAGES: Page[] = ["koppeling", "dashboard", "team", "welkom", "automations", "files", "downloads", "browser", "creative", "growth", "sessies", "workspace", "launcher", "projects", "apps", "connectors", "software", "agents", "tasks", "commander", "approvals", "webshop", "invoices", "marketing", "notifications", "log", "settings"];
+export const SIMPLE_PAGES: Page[] = ["koppeling", "dashboard", "team", "welkom", "automations", "exposure", "files", "downloads", "browser", "creative", "growth", "sessies", "workspace", "launcher", "projects", "apps", "connectors", "software", "agents", "tasks", "commander", "approvals", "webshop", "invoices", "marketing", "notifications", "log", "settings"];
 
 export function allowedPages(editionPages: string[] | null): Page[] {
   const all = Object.keys(PAGES) as Page[];
@@ -233,7 +244,7 @@ export function groupOf(page: Page): Group {
 }
 
 /** Standaard in Snel starten als de gebruiker (nog) niets heeft vastgepind. */
-export const DEFAULT_QUICK: Page[] = ["webshop", "invoices", "marketing", "video", "creative", "browser", "support", "hours", "stream", "finance"];
+export const DEFAULT_QUICK: Page[] = ["exposure", "webshop", "invoices", "marketing", "video", "creative", "browser", "support", "hours", "stream", "finance"];
 
 /** Zoeken op label, uitleg en trefwoorden; de beste treffers eerst. */
 export function searchPages(query: string, pages: Page[]): Page[] {

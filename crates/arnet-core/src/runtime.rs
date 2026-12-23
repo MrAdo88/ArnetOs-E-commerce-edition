@@ -504,6 +504,19 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
         report.obs = Some(stream::poll_obs(conn, &settings, password.as_deref()).map(|_| ()));
     }
 
+    // 2g. Exposure (Fase 5, B256): actieve, door de gebruiker goedgekeurde Groot Exposure-Plannen
+    // autonoom één stap verder brengen (met noodstop-check en altijd goedkeuring voor externe acties).
+    guard(paths)?;
+    if let Ok(active_plans) = conn
+        .prepare("SELECT id FROM exposure_plans WHERE status = 'actief' ORDER BY id ASC LIMIT 3")
+        .and_then(|mut s| s.query_map([], |r| r.get::<_, i64>(0))?.collect::<Result<Vec<_>, _>>())
+    {
+        for pid in active_plans {
+            guard(paths)?;
+            let _ = crate::exposure_plan::run_plan_tick(conn, paths, &settings, &opts.endpoints, pid);
+        }
+    }
+
     // 3. Demo: de CEO-agent deelt een nieuwe taak uit.
     if demo_work_allowed(settings.demo_mode, settings.welcome_done, crate::onboarding::load(paths).finished) && demo_due(conn, opts)? && approvals::pending_count(conn)? < opts.max_pending {
         guard(paths)?;

@@ -457,6 +457,8 @@ export interface ShopProduct {
   inventory: number | null;
   tracks_inventory: boolean;
   price_cents: number | null;
+  image_url?: string | null;
+  has_local_image?: boolean;
 }
 
 /** B204: variant zoals bij de laatste synchronisatie gelezen. */
@@ -555,6 +557,8 @@ export interface WooItem {
   on_sale: boolean;
   manage_stock: boolean;
   stock: number | null;
+  image_url?: string | null;
+  has_local_image?: boolean;
 }
 
 /** B312: Amazon-listing (momentopname). */
@@ -4822,4 +4826,403 @@ export interface ComputerBackup {
   original: string;
   made_at: string;
   size: number;
+}
+
+/** Exposure module (Fase 1 & 2): open-source tools, campagnes, assets en deal-calculator. */
+export type ExposureDealModel = "cpm" | "flat_fee" | "bundle" | "affiliate" | "hybrid";
+export type ExposureAutonomyMode = "handmatig" | "batch" | "limiet_auto";
+export type ExposureCampaignStatus = "concept" | "actief" | "gepauzeerd" | "afgerond";
+export type ExposureAssetKind = "video" | "image" | "link" | "generated_clip" | "generated_image";
+
+export interface ExposureToolStatus {
+  id: string;
+  name: string;
+  github_url: string;
+  license: string;
+  category: string;
+  purpose: string;
+  install_method: string;
+  approx_mb: number;
+  status: "gereed" | "niet_geinstalleerd" | "gestopt" | "docker_uit" | "geblokkeerd" | string;
+  version: string;
+  location: string;
+  detail: string;
+}
+
+export interface ExposureToolsReport {
+  venv_path: string;
+  python_found: boolean;
+  python_version: string;
+  docker_found: boolean;
+  docker_running: boolean;
+  ready_count: number;
+  total_count: number;
+  tools: ExposureToolStatus[];
+}
+
+export interface ExposureMediaMetadata {
+  platform: string;
+  id: string;
+  title: string;
+  uploader: string;
+  channel_url: string;
+  webpage_url: string;
+  view_count: number | null;
+  like_count: number | null;
+  comment_count: number | null;
+  duration_secs: number | null;
+  description: string;
+}
+
+export interface ExposureCampaign {
+  id: number;
+  name: string;
+  product_name: string;
+  website_url: string;
+  utm_base_url: string;
+  niche: string;
+  target_audience: string;
+  language: string;
+  country: string;
+  goal: string;
+  preferred_deal_model: ExposureDealModel | string;
+  max_budget_cents: number;
+  spent_cents: number;
+  autonomy_mode: ExposureAutonomyMode | string;
+  status: ExposureCampaignStatus | string;
+  media_kit_markdown: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExposureCampaignInput {
+  name: string;
+  product_name?: string;
+  website_url?: string;
+  niche?: string;
+  target_audience?: string;
+  language?: string;
+  country?: string;
+  goal?: string;
+  preferred_deal_model?: ExposureDealModel | string;
+  max_budget_cents?: number;
+  autonomy_mode?: ExposureAutonomyMode | string;
+  status?: ExposureCampaignStatus | string;
+}
+
+export interface ExposureAsset {
+  id: number;
+  campaign_id: number;
+  kind: ExposureAssetKind | string;
+  source_path_or_url: string;
+  title: string;
+  caption: string;
+  hashtags: string[];
+  duration_secs: number | null;
+  created_at: string;
+}
+
+export interface ExposureAssetInput {
+  kind: ExposureAssetKind | string;
+  source_path_or_url: string;
+  title?: string;
+  caption?: string;
+  hashtags?: string[];
+  duration_secs?: number | null;
+}
+
+export interface ExposureCampaignCounts {
+  assets: number;
+  prospects: number;
+  outreach_sent: number;
+  deals_active: number;
+  publications_live: number;
+  plan_steps_done: number;
+  plan_steps_total: number;
+}
+
+export interface ExposureCampaignOverview {
+  campaign: ExposureCampaign;
+  assets: ExposureAsset[];
+  counts: ExposureCampaignCounts;
+  remaining_budget_cents: number;
+}
+
+export interface ExposureDealCalcInput {
+  deal_type: ExposureDealModel | string;
+  base_fee_cents?: number;
+  cpm_rate_cents?: number;
+  min_views_threshold?: number;
+  max_payout_cents?: number;
+  bundle_clip_count?: number;
+  commission_pct?: number;
+  measured_views?: number;
+  attributed_revenue_cents?: number;
+}
+
+export interface ExposureDealCalcResult {
+  deal_type: string;
+  payout_cents: number;
+  capped: boolean;
+  threshold_met: boolean;
+  effective_cpm_cents: number | null;
+  summary: string;
+}
+
+/** Exposure Fase 3: Discovery, Outreach, Deals & Clip-Verificatie. */
+export type ExposurePlatform = "tiktok" | "youtube" | "instagram" | "x" | "snapchat" | "reddit";
+export type ExposureProspectCategory = "clipper" | "theme_page" | "creator" | "pagina" | "community";
+
+export interface ExposureProspect {
+  id: number;
+  campaign_id: number;
+  relation_id: number | null;
+  platform: ExposurePlatform | string;
+  handle: string;
+  display_name: string;
+  profile_url: string;
+  category: ExposureProspectCategory | string;
+  niche: string;
+  language: string;
+  followers: number | null;
+  avg_views: number | null;
+  contact_channel: "email" | "form" | "dm" | "modmail" | "onbekend" | string;
+  contact_value: string;
+  relevance_score: number;
+  reason: string;
+  subreddit_rules_ok: boolean | null;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExposureNewProspectInput {
+  platform: ExposurePlatform | string;
+  handle: string;
+  display_name?: string;
+  profile_url: string;
+  category?: ExposureProspectCategory | string;
+  niche?: string;
+  language?: string;
+  followers?: number | null;
+  avg_views?: number | null;
+  contact_channel?: string;
+  contact_value?: string;
+  relevance_score?: number;
+  reason?: string;
+  subreddit_rules_ok?: boolean | null;
+}
+
+export interface ExposureDiscoverRequest {
+  campaign_id: number;
+  platforms?: string[];
+  query?: string;
+  max_per_platform?: number;
+}
+
+export interface ExposureDiscoverReport {
+  added: number;
+  skipped_duplicates: number;
+  providers_used: string[];
+  warnings: string[];
+  prospects: ExposureProspect[];
+}
+
+export interface ExposureOutreach {
+  id: number;
+  campaign_id: number;
+  prospect_id: number;
+  prospect_handle: string;
+  prospect_platform: string;
+  channel: string;
+  subject: string;
+  body: string;
+  deal_offer_summary: string;
+  approval_id: number | null;
+  status: string;
+  follow_up_after_days: number;
+  next_follow_up_at: string | null;
+  sent_at: string | null;
+  reply_text: string;
+  asked_rate_cents: number | null;
+  created_at: string;
+}
+
+export interface ExposureDraftBatchInput {
+  campaign_id: number;
+  prospect_ids: number[];
+  deal_offer_summary?: string;
+  follow_up_after_days?: number;
+}
+
+export interface ExposureDraftBatchResult {
+  created: number;
+  skipped_opt_out: number;
+  items: ExposureOutreach[];
+}
+
+export interface ExposureOutreachReplyInput {
+  reply_text: string;
+  asked_rate_cents?: number | null;
+  opt_out?: boolean;
+}
+
+export interface ExposureDeal {
+  id: number;
+  campaign_id: number;
+  prospect_id: number;
+  prospect_handle: string;
+  prospect_platform: string;
+  deal_type: ExposureDealModel | string;
+  base_fee_cents: number;
+  cpm_rate_cents: number;
+  min_views_threshold: number;
+  max_payout_cents: number;
+  bundle_clip_count: number;
+  commission_pct: number;
+  tracking_utm_url: string;
+  coupon_code: string;
+  counting_days: number;
+  approval_id: number | null;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExposureNewDealInput {
+  prospect_id: number;
+  deal_type: ExposureDealModel | string;
+  base_fee_cents?: number;
+  cpm_rate_cents?: number;
+  min_views_threshold?: number;
+  max_payout_cents?: number;
+  bundle_clip_count?: number;
+  commission_pct?: number;
+  coupon_code?: string;
+  counting_days?: number;
+}
+
+export interface ExposureClipVerification {
+  id: number;
+  deal_id: number;
+  clip_url: string;
+  is_live: boolean;
+  has_required_link_or_tag: boolean;
+  measured_views: number | null;
+  calculated_payout_cents: number;
+  checked_at: string;
+  notes: string;
+}
+
+export interface ExposureVerifyClipInput {
+  clip_url: string;
+  use_ytdlp?: boolean;
+  required_keyword?: string;
+  manual_is_live?: boolean;
+  manual_has_link?: boolean;
+  manual_views?: number | null;
+  attributed_revenue_cents?: number;
+  notes?: string;
+}
+
+/** Exposure Fase 4: Eigen Social Publicatie & Zelfstandige Content-Fabriek. */
+export type ExposureOwnPlatform = "tiktok" | "instagram" | "facebook" | "youtube" | "x" | "reddit" | "snapchat";
+
+export interface ExposureOwnChannelStatus {
+  platform: ExposureOwnPlatform | string;
+  label: string;
+  connected: boolean;
+  route: string;
+  account_name: string;
+  detail: string;
+}
+
+export interface ExposurePublication {
+  id: number;
+  campaign_id: number;
+  asset_id: number | null;
+  platform: ExposureOwnPlatform | string;
+  route: string;
+  title: string;
+  description: string;
+  hashtags: string[];
+  utm_url: string;
+  scheduled_at: string | null;
+  approval_id: number | null;
+  external_id: string;
+  external_url: string;
+  status: string;
+  error_detail: string;
+  created_at: string;
+}
+
+export interface ExposureNewPublicationInput {
+  asset_id?: number | null;
+  platform: ExposureOwnPlatform | string;
+  route?: string | null;
+  title?: string;
+  description: string;
+  hashtags?: string[];
+  scheduled_at?: string | null;
+}
+
+export interface ExposureClipBuildInput {
+  source_video_path: string;
+  title?: string;
+  max_seconds?: number;
+  crop_mode?: "center_crop" | "blur_pad";
+  trim_silences_auto_editor?: boolean;
+}
+
+export interface ExposureClipBuildResult {
+  asset: ExposureAsset;
+  output_path: string;
+  auto_edited: boolean;
+  detail: string;
+}
+
+export interface ExposureManualExportPack {
+  publication_id: number;
+  export_dir: string;
+  caption_file: string;
+  detail: string;
+}
+
+/** Exposure Fase 5: Groot Exposure-Plan & Autonome Uitvoering. */
+export interface ExposurePlan {
+  id: number;
+  campaign_id: number;
+  title: string;
+  horizon_days: number;
+  summary_markdown: string;
+  kpi_targets: Record<string, unknown>;
+  status: string;
+  approved_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExposurePlanStep {
+  id: number;
+  plan_id: number;
+  day_number: number;
+  step_kind: string;
+  title: string;
+  detail: string;
+  task_id: number | null;
+  status: string;
+  outcome: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExposurePlanDetail {
+  plan: ExposurePlan;
+  steps: ExposurePlanStep[];
+}
+
+export interface ExposurePlanTickResult {
+  executed: boolean;
+  step: ExposurePlanStep | null;
+  message: string;
 }

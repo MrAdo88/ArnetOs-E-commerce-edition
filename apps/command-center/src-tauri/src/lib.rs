@@ -22,6 +22,7 @@ mod aiconnect;
 mod browser;
 mod leren;
 mod groei;
+mod exposure;
 mod spraak;
 mod openen;
 mod updates;
@@ -1604,6 +1605,46 @@ fn shopify_summary() -> Result<Summary, String> {
 #[tauri::command]
 fn shopify_products() -> Result<Vec<Product>, String> {
     shopify::products(&conn()?)
+}
+
+#[tauri::command]
+async fn shop_product_image(product_key: String, remote_url: Option<String>) -> Result<Option<String>, String> {
+    let p = paths()?;
+    blocking(move || {
+        let c = db::open(&p)?;
+        arnet_core::product_images::resolve_data_url(&c, &p, &product_key, remote_url.as_deref())
+    })
+    .await
+}
+
+#[tauri::command]
+async fn shop_product_image_pick(app: tauri::AppHandle, product_key: String) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let p = paths()?;
+    blocking(move || {
+        let picked = app
+            .dialog()
+            .file()
+            .set_title("Kies een productafbeelding (PNG, JPG, WebP of GIF)")
+            .add_filter("Afbeelding", &["png", "jpg", "jpeg", "webp", "gif"])
+            .blocking_pick_file();
+        let Some(file) = picked.and_then(|f| f.into_path().ok()) else {
+            return Ok(None);
+        };
+        let c = db::open(&p)?;
+        arnet_core::product_images::save_local_image(&c, &p, &product_key, &file).map(Some)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn shop_product_image_remove(product_key: String) -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || {
+        let c = db::open(&p)?;
+        arnet_core::product_images::remove_local_image(&c, &p, &product_key)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -3677,6 +3718,9 @@ pub fn run() {
             shopify_sync_now,
             shopify_summary,
             shopify_products,
+            shop_product_image,
+            shop_product_image_pick,
+            shop_product_image_remove,
             shopify_orders,
             list_notifications,
             send_test_notification,
@@ -3777,6 +3821,55 @@ pub fn run() {
             open_link,
             backup_create,
             backup_restore,
+            exposure::exposure_tools_status,
+            exposure::exposure_install_tools,
+            exposure::exposure_fetch_media_metadata,
+            exposure::exposure_list_campaigns,
+            exposure::exposure_save_campaign,
+            exposure::exposure_delete_campaign,
+            exposure::exposure_campaign_overview,
+            exposure::exposure_regenerate_media_kit,
+            exposure::exposure_add_asset,
+            exposure::exposure_delete_asset,
+            exposure::exposure_calculate_deal,
+            exposure::exposure_pick_media_file,
+            exposure::exposure_discover_prospects,
+            exposure::exposure_list_prospects,
+            exposure::exposure_add_prospect,
+            exposure::exposure_enrich_prospect,
+            exposure::exposure_update_prospect_status,
+            exposure::exposure_delete_prospect,
+            exposure::exposure_sync_prospect_relation,
+            exposure::exposure_export_prospects_csv,
+            exposure::exposure_list_outreach,
+            exposure::exposure_outreach_today_count,
+            exposure::exposure_draft_batch_outreach,
+            exposure::exposure_update_outreach_draft,
+            exposure::exposure_propose_outreach_send,
+            exposure::exposure_mark_outreach_sent,
+            exposure::exposure_record_outreach_reply,
+            exposure::exposure_due_followups,
+            exposure::exposure_list_deals,
+            exposure::exposure_create_deal,
+            exposure::exposure_propose_deal_approval,
+            exposure::exposure_update_deal_status,
+            exposure::exposure_verify_clip,
+            exposure::exposure_list_verifications,
+            exposure::exposure_own_channels,
+            exposure::exposure_list_publications,
+            exposure::exposure_create_publication,
+            exposure::exposure_propose_publication,
+            exposure::exposure_delete_publication,
+            exposure::exposure_generate_content_pack,
+            exposure::exposure_build_vertical_clip,
+            exposure::exposure_export_manual_pack,
+            exposure::exposure_list_plans,
+            exposure::exposure_get_plan,
+            exposure::exposure_generate_plan,
+            exposure::exposure_approve_plan,
+            exposure::exposure_set_plan_status,
+            exposure::exposure_execute_plan_step,
+            exposure::exposure_run_plan_tick,
         ])
         .build(tauri::generate_context!())
         .expect("ARNET Command Center kon niet starten")

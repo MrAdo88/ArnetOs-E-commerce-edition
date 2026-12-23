@@ -527,6 +527,8 @@ pub struct Product {
     pub inventory: Option<i64>,
     pub tracks_inventory: bool,
     pub price_cents: Option<Cents>,
+    pub image_url: Option<String>,
+    pub has_local_image: bool,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -541,7 +543,13 @@ pub struct Order {
 
 pub fn products(conn: &Connection) -> Result<Vec<Product>, String> {
     let mut stmt = conn
-        .prepare("SELECT id, title, status, inventory, tracks_inventory, price_cents FROM shopify_products ORDER BY title")
+        .prepare(
+            "SELECT p.id, p.title, p.status, p.inventory, p.tracks_inventory, p.price_cents,
+                    (SELECT url FROM shopify_product_images i WHERE i.product_id = p.id ORDER BY position LIMIT 1),
+                    EXISTS(SELECT 1 FROM product_local_images l WHERE l.product_key = 'shopify:' || p.id)
+             FROM shopify_products p
+             ORDER BY p.title",
+        )
         .map_err(err)?;
     let rows = stmt
         .query_map([], |r| {
@@ -552,6 +560,8 @@ pub fn products(conn: &Connection) -> Result<Vec<Product>, String> {
                 inventory: r.get(3)?,
                 tracks_inventory: r.get(4)?,
                 price_cents: r.get(5)?,
+                image_url: r.get(6)?,
+                has_local_image: r.get(7)?,
             })
         })
         .map_err(err)?;
@@ -865,6 +875,10 @@ pub mod tests {
         assert_eq!(*s.revenue_last_7_days.last().unwrap(), 4_990);
         assert_eq!(s.revenue_last_7_days.iter().sum::<Cents>(), 14_990);
         assert_eq!(s.shop_name.as_deref(), Some("Testwinkel"));
+        let prods = products(&conn).unwrap();
+        let hoes = prods.iter().find(|p| p.title == "Bamboe telefoonhoes").unwrap();
+        assert_eq!(hoes.image_url.as_deref(), Some("https://cdn.shopify.com/s/files/1/hoes-1.jpg"));
+        assert!(!hoes.has_local_image);
         assert_eq!(orders(&conn, 10).unwrap()[0].name, "#1003");
         assert!(!sync_due(&conn, 15).unwrap());
     }

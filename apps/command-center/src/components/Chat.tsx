@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, Check, Copy, FileText, FileUp, Image as ImageIcon, MessageSquarePlus, Mic, Paperclip, Pencil, Plus, Puzzle, RotateCcw, SendHorizontal, Square, Trash2, X } from "lucide-react";
+import { ArrowDown, Check, ChevronDown, ChevronRight, Copy, FileText, FileUp, Image as ImageIcon, MessageSquarePlus, Mic, Paperclip, Pencil, Plug, Plus, Puzzle, RotateCcw, SendHorizontal, Settings2, Square, Trash2, X } from "lucide-react";
 import { useApp } from "../App";
+import { AriaModelMenu } from "./AriaModelMenu";
 import { errorText, type Backend } from "../lib/api";
 import type { AriaTargets, AssistantAttachment, AssistantConversation, AssistantMessage, AssistantTeamTask, AssistantView, SessieOverzicht } from "../lib/types";
 import { classifyReply, refersBack } from "../lib/ariaIntent";
@@ -679,6 +680,7 @@ export function Chat({
   const fileInput = useRef<HTMLInputElement>(null);
   const photoInput = useRef<HTMLInputElement>(null);
   const [plusOpen, setPlusOpen] = useState(false);
+  const [connectorsOpen, setConnectorsOpen] = useState(false);
   // Het plusmenu sluit bij een klik ernaast.
   useEffect(() => {
     if (!plusOpen) return;
@@ -1988,7 +1990,7 @@ export function Chat({
                 e.target.value = "";
               }}
             />
-            {/* B280: één plusknop met foto's, bestanden en plugins (zoals bij ChatGPT en Claude). */}
+            {/* B280: één plusknop met foto's, bestanden en Connectors -> MCP instellingen (zoals bij ChatGPT en Claude). */}
             <div className="chat-plus">
               <button
                 type="button"
@@ -1996,26 +1998,58 @@ export function Chat({
                 aria-label="Toevoegen"
                 aria-haspopup="menu"
                 aria-expanded={plusOpen}
-                title="Foto's, bestanden of plugins toevoegen"
+                title="Foto's, bestanden of connectors toevoegen"
                 disabled={!!pending || attaching}
-                onClick={() => setPlusOpen((o) => !o)}
+                onClick={() => {
+                  setPlusOpen((o) => !o);
+                  setConnectorsOpen(false);
+                }}
               >
                 <Plus size={18} aria-hidden />
               </button>
               {plusOpen && (
                 <div className="chat-plus-menu" role="menu" aria-label="Toevoegen" onKeyDown={(e) => e.key === "Escape" && setPlusOpen(false)}>
                   <button type="button" role="menuitem" disabled={attached.length >= 3} onClick={() => { setPlusOpen(false); photoInput.current?.click(); }}>
-                    <ImageIcon size={16} aria-hidden /> <span>Foto's uploaden<small>ARIA bekijkt ze met een AI die beelden kan zien</small></span>
+                    <ImageIcon size={15} aria-hidden /> <span>Foto's uploaden<small>ARIA bekijkt ze met een AI die beelden kan zien</small></span>
                   </button>
                   <button type="button" role="menuitem" disabled={attached.length >= 3} onClick={() => { setPlusOpen(false); fileInput.current?.click(); }}>
-                    <FileUp size={16} aria-hidden /> <span>Bestanden uploaden<small>Tekst, PDF, Word, Excel of CSV</small></span>
+                    <FileUp size={15} aria-hidden /> <span>Bestanden uploaden<small>Tekst, PDF, Word, Excel of CSV</small></span>
                   </button>
                   <button type="button" role="menuitem" onClick={() => { setPlusOpen(false); navigate("connectors"); }}>
-                    <Puzzle size={16} aria-hidden /> <span>Plugins<small>Koppelingen met apps en diensten</small></span>
+                    <Puzzle size={15} aria-hidden /> <span>Plugins<small>Koppelingen met apps en diensten</small></span>
                   </button>
+                  <div className="chat-plus-divider" />
+                  <button
+                    type="button"
+                    className="chat-plus-group-btn"
+                    aria-expanded={connectorsOpen}
+                    onClick={() => setConnectorsOpen((v) => !v)}
+                  >
+                    <Plug size={15} aria-hidden />
+                    <span className="chat-plus-group-label">Connectors</span>
+                    {connectorsOpen ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
+                  </button>
+                  {connectorsOpen && (
+                    <div className="chat-plus-sub" role="group" aria-label="Connectors">
+                      <button type="button" role="menuitem" onClick={() => { setPlusOpen(false); setConnectorsOpen(false); navigate("aiconnect", "mcp"); }}>
+                        <Settings2 size={14} aria-hidden /> <span>MCP instellingen<small>Verbinding voor Gemini, Claude &amp; ChatGPT</small></span>
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
+            {agent === "aria" && (
+              <AriaModelMenu
+                disabled={!!pending}
+                conversationId={view?.conversation.id ?? null}
+                sessionProvider={view?.conversation.model_provider ?? null}
+                sessionModel={view?.conversation.model_name ?? null}
+                onModelChanged={() => {
+                  if (view?.conversation.id) void open(view.conversation.id);
+                }}
+              />
+            )}
           </>
         )}
         <textarea

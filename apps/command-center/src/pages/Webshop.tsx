@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ChevronDown, RefreshCw, ShieldCheck } from "lucide-react";
+import { ChevronDown, Image as ImageIcon, RefreshCw, ShieldCheck, Upload, X } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import type { EventConfig, EventRun, Proof, ShopContext as ShopContextT, ShopRights as ShopRightsT, AmazonItem, AmazonStatus, RestockSuggestion, BolOffer, BolStatus, BusinessOverview, BusinessRule, ShopVariant, StockDeductConfig, StockSyncConfig, StockSyncPlan, WooItem, WooStatus } from "../lib/types";
@@ -8,6 +8,152 @@ import { usePolled } from "../lib/hooks";
 import { readOrDash } from "../lib/rules";
 import { BrandIcon } from "../components/BrandIcon";
 import { MoreInfo } from "../components/MoreInfo";
+
+const productImgCache = new Map<string, string | null>();
+
+function ProductThumb({
+  productKey,
+  remoteUrl,
+  title,
+  hasLocal,
+  onChanged,
+}: {
+  productKey: string;
+  remoteUrl?: string | null;
+  title: string;
+  hasLocal: boolean;
+  onChanged: () => void;
+}) {
+  const { backend } = useApp();
+  const [rev, setRev] = useState(0);
+  const cacheKey = `${productKey}|${remoteUrl ?? ""}|${hasLocal ? 1 : 0}|${rev}`;
+  const [src, setSrc] = useState<string | null>(() => (productImgCache.has(cacheKey) ? productImgCache.get(cacheKey)! : null));
+  const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    if (productImgCache.has(cacheKey)) {
+      setSrc(productImgCache.get(cacheKey)!);
+      return;
+    }
+    void backend
+      .shopProductImage(productKey, remoteUrl ?? null)
+      .then((url) => {
+        if (!alive) return;
+        productImgCache.set(cacheKey, url);
+        setSrc(url);
+      })
+      .catch(() => {
+        if (alive) setSrc(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [backend, productKey, remoteUrl, cacheKey]);
+
+  const pick = async () => {
+    setBusy(true);
+    try {
+      const next = await backend.shopProductImagePick(productKey);
+      if (next) {
+        for (const k of [...productImgCache.keys()]) {
+          if (k.startsWith(`${productKey}|`)) productImgCache.delete(k);
+        }
+        setSrc(next);
+        setRev((n) => n + 1);
+        onChanged();
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    setBusy(true);
+    try {
+      await backend.shopProductImageRemove(productKey);
+      for (const k of [...productImgCache.keys()]) {
+        if (k.startsWith(`${productKey}|`)) productImgCache.delete(k);
+      }
+      setRev((n) => n + 1);
+      onChanged();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="shop-prod-thumb-wrap">
+      <button
+        type="button"
+        className="shop-prod-thumb-btn"
+        aria-label={src ? `Afbeelding van ${title} vergroten` : `Geen afbeelding voor ${title}; klik om te kiezen`}
+        title={src ? "Klik om te vergroten" : "Klik om eigen productfoto te kiezen"}
+        onClick={() => (src ? setPreview(true) : void pick())}
+      >
+        {src ? (
+          <img src={src} alt={`Afbeelding van ${title}`} className="shop-prod-thumb" />
+        ) : (
+          <ImageIcon size={20} aria-hidden className="shop-prod-placeholder" />
+        )}
+      </button>
+      <button
+        type="button"
+        className="btn ghost small"
+        disabled={busy}
+        aria-label={`Foto kiezen voor ${title}`}
+        title={hasLocal ? "Eigen productfoto wijzigen" : "Eigen productfoto kiezen"}
+        onClick={() => void pick()}
+      >
+        <Upload size={13} aria-hidden /> {src ? "Wijzig" : "Foto"}
+      </button>
+      {hasLocal && (
+        <button
+          type="button"
+          className="btn ghost small"
+          disabled={busy}
+          aria-label={`Eigen foto verwijderen voor ${title}`}
+          title="Eigen foto verwijderen"
+          onClick={() => void remove()}
+        >
+          <X size={13} aria-hidden />
+        </button>
+      )}
+      {preview && src && (
+        <div className="shop-img-backdrop" role="dialog" aria-label={`Afbeelding van ${title}`} onClick={() => setPreview(false)}>
+          <div className="shop-img-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="row between">
+              <strong>{title}</strong>
+              <button type="button" className="btn ghost small" onClick={() => setPreview(false)}>
+                Sluiten
+              </button>
+            </div>
+            <img src={src} alt={`Afbeelding van ${title}`} className="shop-img-full" />
+            <div className="row">
+              <button type="button" className="btn small" disabled={busy} onClick={() => void pick()}>
+                <Upload size={14} aria-hidden /> Andere foto kiezen
+              </button>
+              {hasLocal && (
+                <button
+                  type="button"
+                  className="btn ghost small"
+                  disabled={busy}
+                  onClick={() => {
+                    setPreview(false);
+                    void remove();
+                  }}
+                >
+                  Eigen foto verwijderen
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 const STATUS: Record<string, string> = {
   PAID: "Betaald",
@@ -176,6 +322,7 @@ export function Webshop() {
           <table className="log-table">
             <thead>
               <tr>
+                <th>Afbeelding</th>
                 <th>Product</th>
                 <th>Status</th>
                 <th>Prijs vanaf</th>
@@ -185,6 +332,15 @@ export function Webshop() {
             <tbody>
               {visibleProducts.map((p) => (
                 <tr key={p.id}>
+                  <td>
+                    <ProductThumb
+                      productKey={`shopify:${p.id}`}
+                      remoteUrl={p.image_url}
+                      title={p.title}
+                      hasLocal={!!p.has_local_image}
+                      onChanged={() => void products.reload()}
+                    />
+                  </td>
                   <td>{p.title}</td>
                   <td className="muted">{p.status === "ACTIVE" ? "Actief" : p.status === "DRAFT" ? "Concept" : "Gearchiveerd"}</td>
                   <td>{p.price_cents !== null ? money(p.price_cents) : "–"}</td>
@@ -757,6 +913,37 @@ function WooActions() {
               </button>
             )}
           </div>
+          <table className="log-table" aria-label="WooCommerce-producten">
+            <thead>
+              <tr>
+                <th>Afbeelding</th>
+                <th>Product</th>
+                <th>Prijs</th>
+                <th>Voorraad</th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.map((i) => (
+                <tr key={i.id}>
+                  <td>
+                    <ProductThumb
+                      productKey={`woo:${i.id}`}
+                      remoteUrl={i.image_url}
+                      title={i.name}
+                      hasLocal={!!i.has_local_image}
+                      onChanged={() => void reload()}
+                    />
+                  </td>
+                  <td>
+                    {i.name}
+                    {i.sku && <span className="muted small"> · {i.sku}</span>}
+                  </td>
+                  <td>{euro(i.regular_price_cents)}</td>
+                  <td>{i.manage_stock ? (i.stock ?? "–") : "niet beheerd"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       )}
         </details>

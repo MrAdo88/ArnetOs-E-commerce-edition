@@ -6554,3 +6554,24 @@ describe("ARIA's wensen ronde 3, fase C", () => {
     expect(t2.messages.at(-1)!.content).toContain("Een einddatum heb ik niet gezet");
   });
 });
+
+describe("Webshop productafbeeldingen (Shopify & WooCommerce + eigen lokale foto's)", () => {
+  it("Webshop toont afbeeldingen onder Producten, vergroot op klik en laat eigen foto kiezen/verwijderen", async () => {
+    const backend = createMockBackend("e-commerce");
+    const s = await backend.getSettings();
+    await backend.saveSettings({ ...s, shopify_shop: "mijnwinkel.myshopify.com" });
+    await backend.shopifySyncNow();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Webshop");
+    const img = await screen.findByAltText("Afbeelding van Bamboe telefoonhoes");
+    expect(img.getAttribute("src")).toMatch(/^data:image\/png;base64,/);
+    fireEvent.click(screen.getByRole("button", { name: "Afbeelding van Bamboe telefoonhoes vergroten" }));
+    const dialog = await screen.findByRole("dialog", { name: "Afbeelding van Bamboe telefoonhoes" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Sluiten" }));
+    fireEvent.click(screen.getByRole("button", { name: "Foto kiezen voor Bamboe telefoonhoes" }));
+    const rmBtn = await screen.findByRole("button", { name: "Eigen foto verwijderen voor Bamboe telefoonhoes" });
+    fireEvent.click(rmBtn);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Eigen foto verwijderen voor Bamboe telefoonhoes" })).toBeNull());
+  });
+});

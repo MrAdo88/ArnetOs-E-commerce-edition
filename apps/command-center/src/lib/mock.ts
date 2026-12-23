@@ -63,6 +63,18 @@ import type {
   AssistantTurn,
   MessageSources,
   ComputerBackup,
+  ExposureToolsReport,
+  ExposureCampaign,
+  ExposureAsset,
+  ExposureDealCalcInput,
+  ExposureDealCalcResult,
+  ExposureProspect,
+  ExposureOutreach,
+  ExposureDeal,
+  ExposureClipVerification,
+  ExposurePublication,
+  ExposurePlan,
+  ExposurePlanStep,
   AiModelUsage,
   AriaPageState,
   AriaFoundFile,
@@ -1840,6 +1852,55 @@ export function createMockBackend(
   const mockSpeechTimings: { step: string; ms: number; ok: boolean }[] = [];
   let mockFinops = { cents_per_request: null as number | null, cents_per_day: null as number | null, cents_per_month: null as number | null };
   let utmLinks: UtmLink[] = [];
+  let exposureCampaignId = 1;
+  let exposureAssetId = 1;
+  let exposureProspectId = 1;
+  let exposureOutreachId = 1;
+  let exposureDealId = 1;
+  let exposureVerificationId = 1;
+  let exposurePubId = 1;
+  let exposurePlanId = 1;
+  let exposurePlanStepId = 1;
+  const exposureInstalledVenv = new Set<string>(["yt-dlp", "auto-editor", "faster-whisper"]);
+  const exposureAssets: ExposureAsset[] = [];
+  const exposureCampaigns: ExposureCampaign[] = [];
+  const exposureProspects: ExposureProspect[] = [];
+  const exposureOutreach: ExposureOutreach[] = [];
+  const exposureDeals: ExposureDeal[] = [];
+  const exposureVerifications: ExposureClipVerification[] = [];
+  const exposurePubs: ExposurePublication[] = [];
+  const exposurePlans: ExposurePlan[] = [];
+  const exposurePlanSteps: ExposurePlanStep[] = [];
+  const exposureDealLabel = (m: string) =>
+    ({
+      cpm: "Pay-per-view / CPM (per 1.000 echte weergaven)",
+      flat_fee: "Vaste prijs per plaatsing (Flat fee)",
+      bundle: "Pakketdeal / Bundel (meerdere clips)",
+      affiliate: "Affiliate / Commissie per verkoop (CPA / RevShare)",
+      hybrid: "Hybride (vaste basis + CPM-bonus bij viraal bereik)",
+    })[m] ?? "Onbekend dealmodel";
+  const exposureBuildKit = (c: ExposureCampaign): string => {
+    const assets = exposureAssets.filter((a) => a.campaign_id === c.id);
+    const product = c.product_name.trim() || c.name;
+    const link = c.utm_base_url || c.website_url || "[vul website- of productlink in]";
+    const assetLines = assets.length
+      ? assets.map((a) => `- **${a.kind}**: ${a.title || a.source_path_or_url} (\`${a.source_path_or_url}\`)`).join("\n")
+      : "- [voeg promo-video of promo-afbeelding toe aan deze campagne]";
+    return `# Clipper & Creator Briefing — ${product}\n\n- **Campagne:** ${c.name}\n- **Niche:** ${c.niche || "[vul niche in]"}\n- **Doelgroep:** ${c.target_audience || "[vul doelgroep in]"} (${c.language.toUpperCase()} / ${c.country.toUpperCase()})\n- **Doel:** ${c.goal}\n- **Promotielink (UTM):** ${link}\n- **Voorkeur dealmodel:** ${exposureDealLabel(c.preferred_deal_model)}\n- **Campagne-budgetplafond:** ${c.max_budget_cents > 0 ? formatCents(c.max_budget_cents) : "In overleg ([vul tarief/budget in])"}\n\n## Beschikbaar promo-materiaal\n${assetLines}\n\n## Spelregels voor plaatsing & verificatie\n1. Gebruik uitsluitend echte, eigen weergaven (geen gekochte views of bots).\n2. Vermeld de afgesproken link, tag of merknaam duidelijk in bio, beschrijving of vastgezette reactie.\n3. Stuur na plaatsing direct de link naar de live clip/post voor verificatie.\n4. Uitbetaling volgt pas na controle dat de clip live staat en aan de afgesproken voorwaarden voldoet.\n`;
+  };
+  const exposureToolsSnapshot = (): ExposureToolsReport => {
+    const tools = [
+      { id: "ffmpeg", name: "FFmpeg", github_url: "https://github.com/FFmpeg/FFmpeg", license: "LGPL-2.1 / GPL-2+", category: "video", purpose: "Videomontage, 9:16 vertical crop en ondertitels inbranden", install_method: "systeem", approx_mb: 120, status: "gereed", version: "ffmpeg 9.0.2 (demo)", location: "PATH (ffmpeg)", detail: "Klaar voor videobewerking en 9:16 clips" },
+      { id: "yt-dlp", name: "yt-dlp", github_url: "https://github.com/yt-dlp/yt-dlp", license: "Unlicense (Publiek domein)", category: "discovery_en_video", purpose: "Openbare kanaal- en clip-metadata ophalen (o.a. weergaven voor CPM-verificatie)", install_method: "venv", approx_mb: 18, status: exposureInstalledVenv.has("yt-dlp") ? "gereed" : "niet_geinstalleerd", version: exposureInstalledVenv.has("yt-dlp") ? "2026.12.12" : "", location: exposureInstalledVenv.has("yt-dlp") ? "exposure-venv/yt-dlp" : "", detail: exposureInstalledVenv.has("yt-dlp") ? "Klaar voor media- en kanaalmetadata" : "Installeer met 1 klik via Exposure-software" },
+      { id: "auto-editor", name: "Auto-Editor", github_url: "https://github.com/WyattBlue/auto-editor", license: "Unlicense (Publiek domein)", category: "video", purpose: "Automatisch stiltes en dode momenten uit promo-video's knippen", install_method: "venv", approx_mb: 25, status: exposureInstalledVenv.has("auto-editor") ? "gereed" : "niet_geinstalleerd", version: exposureInstalledVenv.has("auto-editor") ? "31.13.0" : "", location: exposureInstalledVenv.has("auto-editor") ? "exposure-venv/auto-editor" : "", detail: exposureInstalledVenv.has("auto-editor") ? "Klaar voor automatisch stiltes wegknippen" : "Installeer met 1 klik via Exposure-software" },
+      { id: "faster-whisper", name: "faster-whisper", github_url: "https://github.com/SYSTRAN/faster-whisper", license: "MIT", category: "ondertitels", purpose: "Snelle lokale spraak-naar-tekst met woord-tijdstempels voor promo-clips", install_method: "venv", approx_mb: 150, status: exposureInstalledVenv.has("faster-whisper") ? "gereed" : "niet_geinstalleerd", version: exposureInstalledVenv.has("faster-whisper") ? "faster-whisper 1.2.1" : "", location: exposureInstalledVenv.has("faster-whisper") ? "exposure-venv/python" : "", detail: exposureInstalledVenv.has("faster-whisper") ? "Klaar voor snelle woord-ondertiteling" : "Installeer met 1 klik via Exposure-software" },
+      { id: "searxng", name: "SearXNG", github_url: "https://github.com/searxng/searxng", license: "AGPL-3.0", category: "discovery", purpose: "Gratis en privé zoeken naar clippers, accounts en subreddits (127.0.0.1:8888)", install_method: "docker", approx_mb: 250, status: "docker_uit", version: "", location: "http://127.0.0.1:8888", detail: "Docker Desktop staat uit. Start Docker Desktop om SearXNG te draaien." },
+      { id: "postiz", name: "Postiz", github_url: "https://github.com/gitroomhq/postiz-app", license: "AGPL-3.0", category: "publiceren", purpose: "Optionele zelfgehoste multi-platform social scheduler (TikTok, IG, FB, YT, X, Reddit)", install_method: "docker", approx_mb: 1200, status: "docker_uit", version: "", location: "http://127.0.0.1:4007", detail: "Optioneel. Start Docker Desktop om Postiz lokaal te draaien." },
+      { id: "n8n", name: "n8n", github_url: "https://github.com/n8n-io/n8n", license: "Sustainable Use License", category: "outreach", purpose: "Zelfgehoste automatiseringen en outreach-workflows (ARNET Server-pakket)", install_method: "docker", approx_mb: 600, status: "docker_uit", version: "", location: "", detail: "Beheer via Apps → Server-pakket" },
+      { id: "listmonk", name: "listmonk", github_url: "https://github.com/knadh/listmonk", license: "AGPL-3.0", category: "outreach", purpose: "Nette e-mailcampagnes en opt-out beheer (ARNET Server-pakket)", install_method: "docker", approx_mb: 160, status: "docker_uit", version: "", location: "", detail: "Beheer via Apps → Server-pakket" },
+    ];
+    return { venv_path: "exposure-venv (demo)", python_found: true, python_version: "Python 3.12 (demo)", docker_found: true, docker_running: false, ready_count: tools.filter((t) => t.status === "gereed").length, total_count: tools.length, tools };
+  };
   const vatFiled = new Map<string, { filed_at: string; payable: number; snapshot: Record<string, number> }>();
   let utmId = 0;
   let journals: (LedgerEntry & { journal_id: number })[] = [];
@@ -2524,9 +2585,12 @@ export function createMockBackend(
     low_stock: ["Bamboe telefoonhoes"],
     product_count: 2,
   });
+  const DEMO_PROD_PNG =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+  const localProductImages = new Map<string, string>();
   const shopProducts: ShopProduct[] = [
-    { id: "1", title: "Bamboe telefoonhoes", status: "ACTIVE", inventory: 3, tracks_inventory: true, price_cents: 2495 },
-    { id: "2", title: "Yogamat Pro", status: "ACTIVE", inventory: 40, tracks_inventory: true, price_cents: 3900 },
+    { id: "1", title: "Bamboe telefoonhoes", status: "ACTIVE", inventory: 3, tracks_inventory: true, price_cents: 2495, image_url: "https://cdn.shopify.com/demo/bamboe-hoes.png", has_local_image: false },
+    { id: "2", title: "Yogamat Pro", status: "ACTIVE", inventory: 40, tracks_inventory: true, price_cents: 3900, image_url: "https://cdn.shopify.com/demo/yogamat-pro.png", has_local_image: false },
   ];
   const secrets = new Set<SecretName>();
   /** Modelregister: is deze AI niet gekoppeld? Geeft dan de uitleg (zelfde tekst als de kern). */
@@ -3207,9 +3271,9 @@ export function createMockBackend(
   // WooCommerce (B207): demo-producten na "Nu ophalen"; er gaat niets naar een winkel.
   let wooSynced: string | null = null;
   const wooItems: WooItem[] = [
-    { id: "p:12", product_id: 12, variation_id: null, name: "Bamboe hoes", sku: "HOES-1", status: "publish", regular_price_cents: 2495, on_sale: false, manage_stock: true, stock: 3 },
-    { id: "p:13", product_id: 13, variation_id: null, name: "Yogamat", sku: "MAT-1", status: "publish", regular_price_cents: 3900, on_sale: true, manage_stock: false, stock: null },
-    { id: "v:20:21", product_id: 20, variation_id: 21, name: "Shirt – S", sku: "SHIRT-S", status: "draft", regular_price_cents: 1995, on_sale: false, manage_stock: true, stock: 5 },
+    { id: "p:12", product_id: 12, variation_id: null, name: "Bamboe hoes", sku: "HOES-1", status: "publish", regular_price_cents: 2495, on_sale: false, manage_stock: true, stock: 3, image_url: "https://winkel.voorbeeld.nl/wp-content/uploads/bamboe-hoes.png", has_local_image: false },
+    { id: "p:13", product_id: 13, variation_id: null, name: "Yogamat", sku: "MAT-1", status: "publish", regular_price_cents: 3900, on_sale: true, manage_stock: false, stock: null, image_url: null, has_local_image: false },
+    { id: "v:20:21", product_id: 20, variation_id: 21, name: "Shirt – S", sku: "SHIRT-S", status: "draft", regular_price_cents: 1995, on_sale: false, manage_stock: true, stock: 5, image_url: null, has_local_image: false },
   ];
   // bol.com (B206): demo-aanbiedingen na "Nu ophalen"; er gaat niets naar bol.com.
   let bolSynced: string | null = null;
@@ -7999,7 +8063,22 @@ Map: ${folder ?? "~"}
       return shopSynced ? syncedSummary() : emptySummary();
     },
     async shopifyProducts() {
-      return shopSynced ? shopProducts.map((p) => ({ ...p })) : [];
+      return shopSynced
+        ? shopProducts.map((p) => ({ ...p, has_local_image: localProductImages.has(`shopify:${p.id}`) }))
+        : [];
+    },
+    async shopProductImage(productKey, remoteUrl) {
+      if (localProductImages.has(productKey)) return localProductImages.get(productKey)!;
+      return remoteUrl ? DEMO_PROD_PNG : null;
+    },
+    async shopProductImagePick(productKey) {
+      localProductImages.set(productKey, DEMO_PROD_PNG);
+      append("Productafbeelding ingesteld", productKey);
+      return DEMO_PROD_PNG;
+    },
+    async shopProductImageRemove(productKey) {
+      localProductImages.delete(productKey);
+      append("Eigen productafbeelding verwijderd", productKey);
     },
     async businessOverview() {
       const recent = businessOps.slice(0, 30).map((o) => {
@@ -8503,7 +8582,9 @@ Map: ${folder ?? "~"}
       return api.wooStatus();
     },
     async wooItems() {
-      return wooSynced ? wooItems.map((i) => ({ ...i })) : [];
+      return wooSynced
+        ? wooItems.map((i) => ({ ...i, has_local_image: localProductImages.has(`woo:${i.id}`) }))
+        : [];
     },
     async wooChange(kind, item, value) {
       const w = item.trim();
@@ -12515,6 +12596,663 @@ Map: ${folder ?? "~"}
       }
       append("Opdracht uitgevoerd", out.message, "opdrachtbalk");
       return out;
+    },
+    async exposureToolsStatus() {
+      return exposureToolsSnapshot();
+    },
+    async exposureInstallTools(packages) {
+      if (stop.active) throw "De noodstop staat aan: software installeren is geblokkeerd";
+      const list = packages.length ? packages : ["yt-dlp", "auto-editor", "faster-whisper"];
+      for (const p of list) {
+        if (!["yt-dlp", "auto-editor", "faster-whisper"].includes(p)) throw `Pakket '${p}' staat niet op de goedgekeurde Exposure-lijst`;
+        exposureInstalledVenv.add(p);
+      }
+      append("Exposure-software geïnstalleerd", `pakketten: ${list.join(", ")}`, "gebruiker");
+      return exposureToolsSnapshot();
+    },
+    async exposureFetchMediaMetadata(url) {
+      if (stop.active) throw "De noodstop staat aan: media-metadata ophalen geblokkeerd";
+      if (!url.trim().startsWith("https://")) throw "Alleen beveiligde https://-links zijn toegestaan voor media-ophalen";
+      return { platform: "youtube", id: "demo", title: "Demo promo-video", uploader: "DemoKanaal", channel_url: "https://youtube.com/@demo", webpage_url: url.trim(), view_count: null, like_count: null, comment_count: null, duration_secs: 28, description: "Demo-metadata (testmodus)." };
+    },
+    async exposureListCampaigns() {
+      return [...exposureCampaigns];
+    },
+    async exposureSaveCampaign(id, input) {
+      if (stop.active) throw "De noodstop staat aan: Exposure-campagne aanpassen is geblokkeerd";
+      const name = input.name.trim();
+      if (!name || name.length > 140) throw "Geef de campagne een naam van 1 tot 140 tekens";
+      const maxBudget = input.max_budget_cents ?? 0;
+      if (maxBudget < 0) throw "Het maximale budget kan niet negatief zijn";
+      const website = (input.website_url ?? "").trim();
+      const slug = name.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "");
+      let utmUrl = "";
+      if (website) {
+        if (!/^https?:\/\//i.test(website)) throw "Een website-link moet beginnen met https:// of http://";
+        const sep = website.includes("?") ? "&" : "?";
+        utmUrl = `${website}${sep}utm_source=arnet-exposure&utm_medium=clipper&utm_campaign=exp-${encodeURIComponent(slug || "campagne")}`;
+      }
+      const ts = new Date().toISOString();
+      if (id !== null) {
+        const existing = exposureCampaigns.find((c) => c.id === id);
+        if (!existing) throw `Exposure-campagne #${id} niet gevonden`;
+        Object.assign(existing, {
+          name,
+          product_name: (input.product_name ?? "").trim(),
+          website_url: website,
+          utm_base_url: utmUrl,
+          niche: (input.niche ?? "").trim(),
+          target_audience: (input.target_audience ?? "").trim(),
+          language: (input.language ?? "nl").toLowerCase(),
+          country: (input.country ?? "NL").toUpperCase(),
+          goal: (input.goal ?? "bereik").trim() || "bereik",
+          preferred_deal_model: input.preferred_deal_model ?? "cpm",
+          max_budget_cents: maxBudget,
+          autonomy_mode: input.autonomy_mode ?? "handmatig",
+          status: input.status ?? existing.status,
+          updated_at: ts,
+        });
+        existing.media_kit_markdown = exposureBuildKit(existing);
+        append("Exposure-campagne bijgewerkt", `#${existing.id}: ${existing.name}`, "gebruiker");
+        return { ...existing };
+      }
+      const created: ExposureCampaign = {
+        id: exposureCampaignId++,
+        name,
+        product_name: (input.product_name ?? "").trim(),
+        website_url: website,
+        utm_base_url: utmUrl,
+        niche: (input.niche ?? "").trim(),
+        target_audience: (input.target_audience ?? "").trim(),
+        language: (input.language ?? "nl").toLowerCase(),
+        country: (input.country ?? "NL").toUpperCase(),
+        goal: (input.goal ?? "bereik").trim() || "bereik",
+        preferred_deal_model: input.preferred_deal_model ?? "cpm",
+        max_budget_cents: maxBudget,
+        spent_cents: 0,
+        autonomy_mode: input.autonomy_mode ?? "handmatig",
+        status: input.status ?? "concept",
+        media_kit_markdown: "",
+        created_at: ts,
+        updated_at: ts,
+      };
+      created.media_kit_markdown = exposureBuildKit(created);
+      exposureCampaigns.unshift(created);
+      append("Exposure-campagne aangemaakt", `#${created.id}: ${created.name}`, "gebruiker");
+      return { ...created };
+    },
+    async exposureDeleteCampaign(id) {
+      if (stop.active) throw "De noodstop staat aan: Exposure-campagne verwijderen is geblokkeerd";
+      const idx = exposureCampaigns.findIndex((c) => c.id === id);
+      if (idx < 0) throw `Exposure-campagne #${id} niet gevonden`;
+      const [removed] = exposureCampaigns.splice(idx, 1);
+      for (let i = exposureAssets.length - 1; i >= 0; i--) {
+        if (exposureAssets[i].campaign_id === id) exposureAssets.splice(i, 1);
+      }
+      append("Exposure-campagne verwijderd", `#${id}: ${removed.name}`, "gebruiker");
+    },
+    async exposureCampaignOverview(id) {
+      const campaign = exposureCampaigns.find((c) => c.id === id);
+      if (!campaign) throw `Exposure-campagne #${id} niet gevonden`;
+      const assets = exposureAssets.filter((a) => a.campaign_id === id);
+      return {
+        campaign: { ...campaign },
+        assets: assets.map((a) => ({ ...a })),
+        counts: {
+          assets: assets.length,
+          prospects: exposureProspects.filter((p) => p.campaign_id === id).length,
+          outreach_sent: exposureOutreach.filter((o) => o.campaign_id === id && (o.status === "verzonden" || o.status === "reactie")).length,
+          deals_active: exposureDeals.filter((d) => d.campaign_id === id && ["actief", "geverifieerd", "uitbetaald"].includes(d.status)).length,
+          publications_live: exposurePubs.filter((p) => p.campaign_id === id && ["geplaatst", "prive_sandbox"].includes(p.status)).length,
+          plan_steps_done: exposurePlanSteps.filter((s) => exposurePlans.some((pl) => pl.id === s.plan_id && pl.campaign_id === id) && s.status === "klaar").length,
+          plan_steps_total: exposurePlanSteps.filter((s) => exposurePlans.some((pl) => pl.id === s.plan_id && pl.campaign_id === id)).length,
+        },
+        remaining_budget_cents: Math.max(0, campaign.max_budget_cents - campaign.spent_cents),
+      };
+    },
+    async exposureRegenerateMediaKit(id) {
+      if (stop.active) throw "De noodstop staat aan: media-kit bijwerken is geblokkeerd";
+      const c = exposureCampaigns.find((x) => x.id === id);
+      if (!c) throw `Exposure-campagne #${id} niet gevonden`;
+      c.media_kit_markdown = exposureBuildKit(c);
+      c.updated_at = new Date().toISOString();
+      return { ...c };
+    },
+    async exposureAddAsset(campaignId, input) {
+      if (stop.active) throw "De noodstop staat aan: promo-materiaal toevoegen is geblokkeerd";
+      const c = exposureCampaigns.find((x) => x.id === campaignId);
+      if (!c) throw `Exposure-campagne #${campaignId} niet gevonden`;
+      const src = input.source_path_or_url.trim();
+      if (!src) throw "Vul een bestandspad of link in";
+      if (input.kind === "link" && !/^https?:\/\//i.test(src)) throw "Een website- of productlink moet beginnen met https:// of http://";
+      const asset: ExposureAsset = {
+        id: exposureAssetId++,
+        campaign_id: campaignId,
+        kind: input.kind,
+        source_path_or_url: src,
+        title: (input.title ?? "").trim(),
+        caption: (input.caption ?? "").trim(),
+        hashtags: (input.hashtags ?? []).map((t) => `#${t.replace(/^#/, "").trim()}`).filter((t) => t.length > 1),
+        duration_secs: input.duration_secs ?? null,
+        created_at: new Date().toISOString(),
+      };
+      exposureAssets.unshift(asset);
+      c.media_kit_markdown = exposureBuildKit(c);
+      append("Exposure promo-materiaal toegevoegd", `campagne #${campaignId}, soort: ${asset.kind}`, "gebruiker");
+      return { ...asset };
+    },
+    async exposureDeleteAsset(assetId) {
+      if (stop.active) throw "De noodstop staat aan: promo-materiaal verwijderen is geblokkeerd";
+      const idx = exposureAssets.findIndex((a) => a.id === assetId);
+      if (idx < 0) throw `Promo-materiaal #${assetId} niet gevonden`;
+      const [removed] = exposureAssets.splice(idx, 1);
+      const c = exposureCampaigns.find((x) => x.id === removed.campaign_id);
+      if (c) c.media_kit_markdown = exposureBuildKit(c);
+      append("Exposure promo-materiaal verwijderd", `asset #${assetId}`, "gebruiker");
+    },
+    async exposureCalculateDeal(input: ExposureDealCalcInput): Promise<ExposureDealCalcResult> {
+      const views = input.measured_views ?? 0;
+      const minViews = input.min_views_threshold ?? 0;
+      const cpmRate = input.cpm_rate_cents ?? 0;
+      const baseFee = input.base_fee_cents ?? 0;
+      const maxCap = input.max_payout_cents ?? 0;
+      const clips = Math.max(1, input.bundle_clip_count ?? 1);
+      const pct = input.commission_pct ?? 0;
+      const rev = input.attributed_revenue_cents ?? 0;
+      const thresholdMet = views >= minViews;
+      const cpmPayout = thresholdMet && views > 0 && cpmRate > 0 ? Math.floor((views * cpmRate) / 1000) : 0;
+      let raw = 0;
+      if (input.deal_type === "cpm") raw = cpmPayout;
+      else if (input.deal_type === "flat_fee" || input.deal_type === "bundle") raw = baseFee;
+      else if (input.deal_type === "affiliate") raw = Math.round(rev * (pct / 100));
+      else if (input.deal_type === "hybrid") raw = baseFee + cpmPayout;
+      const capped = maxCap > 0 && raw > maxCap;
+      const payout = capped ? maxCap : raw;
+      const effCpm = views > 0 ? Math.floor((payout * 1000) / views) : null;
+      const summary =
+        input.deal_type === "cpm" && !thresholdMet
+          ? `Nog onder de minimale drempel (${views} / ${minViews} weergaven) → uitbetaling €0,00.`
+          : input.deal_type === "bundle"
+            ? `Bundel van ${clips} clips voor ${formatCents(payout)} (${formatCents(Math.floor(payout / clips))} per clip).`
+            : `Berekende uitbetaling: ${formatCents(payout)}${capped ? ` (afgetopt op max. ${formatCents(maxCap)})` : ""}.`;
+      return { deal_type: input.deal_type, payout_cents: payout, capped, threshold_met: thresholdMet, effective_cpm_cents: effCpm, summary };
+    },
+    async exposurePickMediaFile(kind) {
+      return kind === "video" ? "C:/Videos/ARNET/demo-promo.mp4" : "C:/Pictures/ARNET/demo-promo.png";
+    },
+    async exposureDiscoverProspects(req) {
+      if (stop.active) throw "De noodstop staat aan: zoeken naar clippers en accounts is geblokkeerd";
+      const c = exposureCampaigns.find((x) => x.id === req.campaign_id);
+      if (!c) throw `Exposure-campagne #${req.campaign_id} niet gevonden`;
+      const kw = (req.query?.trim() || c.niche || c.product_name || c.name).trim();
+      const plats = req.platforms?.length ? req.platforms : ["tiktok", "youtube", "instagram", "x", "snapchat", "reddit"];
+      const samples: Record<string, Omit<ExposureProspect, "id" | "campaign_id" | "created_at" | "updated_at">> = {
+        tiktok: { relation_id: null, platform: "tiktok", handle: "@clipzone_nl", display_name: "ClipZone NL", profile_url: "https://www.tiktok.com/@clipzone_nl", category: "clipper", niche: kw, language: "nl", followers: null, avg_views: null, contact_channel: "email", contact_value: "promo@clipzone-demo.nl", relevance_score: 84, reason: `Gevonden (demo) voor '${kw}'`, subreddit_rules_ok: null, status: "gevonden" },
+        youtube: { relation_id: null, platform: "youtube", handle: "@ShortsLabNL", display_name: "ShortsLab NL", profile_url: "https://www.youtube.com/@ShortsLabNL", category: "clipper", niche: kw, language: "nl", followers: null, avg_views: null, contact_channel: "email", contact_value: "deals@shortslab-demo.nl", relevance_score: 81, reason: `Gevonden (demo) voor '${kw}'`, subreddit_rules_ok: null, status: "gevonden" },
+        instagram: { relation_id: null, platform: "instagram", handle: "@reelsdaily_nl", display_name: "Reels Daily NL", profile_url: "https://www.instagram.com/reelsdaily_nl", category: "theme_page", niche: kw, language: "nl", followers: null, avg_views: null, contact_channel: "dm", contact_value: "https://www.instagram.com/reelsdaily_nl", relevance_score: 76, reason: `Gevonden (demo) voor '${kw}'`, subreddit_rules_ok: null, status: "gevonden" },
+        x: { relation_id: null, platform: "x", handle: "@trendthreads_nl", display_name: "Trend Threads NL", profile_url: "https://x.com/trendthreads_nl", category: "pagina", niche: kw, language: "nl", followers: null, avg_views: null, contact_channel: "dm", contact_value: "https://x.com/trendthreads_nl", relevance_score: 72, reason: `Gevonden (demo) voor '${kw}'`, subreddit_rules_ok: null, status: "gevonden" },
+        snapchat: { relation_id: null, platform: "snapchat", handle: "@snapclips_nl", display_name: "SnapClips NL", profile_url: "https://www.snapchat.com/add/snapclips_nl", category: "creator", niche: kw, language: "nl", followers: null, avg_views: null, contact_channel: "dm", contact_value: "https://www.snapchat.com/add/snapclips_nl", relevance_score: 68, reason: `Gevonden (demo) voor '${kw}'`, subreddit_rules_ok: null, status: "gevonden" },
+        reddit: { relation_id: null, platform: "reddit", handle: "r/TechFindsNL", display_name: "TechFinds NL", profile_url: "https://www.reddit.com/r/TechFindsNL", category: "community", niche: kw, language: "nl", followers: 42000, avg_views: null, contact_channel: "modmail", contact_value: "https://www.reddit.com/message/compose?to=/r/TechFindsNL", relevance_score: 85, reason: `Openbare community gevonden (demo) voor '${kw}'`, subreddit_rules_ok: true, status: "gevonden" },
+      };
+      const addedList: ExposureProspect[] = [];
+      let skipped = 0;
+      const ts = new Date().toISOString();
+      for (const pl of plats) {
+        const tpl = samples[pl];
+        if (!tpl) continue;
+        if (exposureProspects.some((p) => p.campaign_id === c.id && p.platform === pl && p.profile_url === tpl.profile_url)) {
+          skipped++;
+          continue;
+        }
+        const created: ExposureProspect = { ...tpl, id: exposureProspectId++, campaign_id: c.id, created_at: ts, updated_at: ts };
+        exposureProspects.unshift(created);
+        addedList.push(created);
+      }
+      append("Exposure discovery uitgevoerd", `campagne #${c.id}, nieuw: ${addedList.length}, dubbel: ${skipped}`, "marketing");
+      return { added: addedList.length, skipped_duplicates: skipped, providers_used: ["Demo-zoekbron", "Reddit API (demo)"], warnings: [], prospects: addedList };
+    },
+    async exposureListProspects(campaignId, platform, status) {
+      return exposureProspects
+        .filter((p) => p.campaign_id === campaignId && (!platform || p.platform === platform) && (!status || p.status === status))
+        .map((p) => ({ ...p }));
+    },
+    async exposureAddProspect(campaignId, input) {
+      if (stop.active) throw "De noodstop staat aan: account toevoegen is geblokkeerd";
+      if (!/^https?:\/\//i.test(input.profile_url.trim())) throw "Profiel-URL moet beginnen met https:// of http://";
+      if (exposureProspects.some((p) => p.campaign_id === campaignId && p.platform === input.platform && p.profile_url === input.profile_url.trim())) {
+        throw "Dit profiel staat al in deze campagne";
+      }
+      const ts = new Date().toISOString();
+      const created: ExposureProspect = {
+        id: exposureProspectId++,
+        campaign_id: campaignId,
+        relation_id: null,
+        platform: input.platform,
+        handle: input.handle.trim() || "@account",
+        display_name: (input.display_name || input.handle).trim(),
+        profile_url: input.profile_url.trim(),
+        category: input.category || "clipper",
+        niche: input.niche || "",
+        language: input.language || "nl",
+        followers: input.followers ?? null,
+        avg_views: input.avg_views ?? null,
+        contact_channel: input.contact_channel || "onbekend",
+        contact_value: input.contact_value || "",
+        relevance_score: input.relevance_score ?? 65,
+        reason: input.reason || "Handmatig toegevoegd",
+        subreddit_rules_ok: input.subreddit_rules_ok ?? null,
+        status: "gevonden",
+        created_at: ts,
+        updated_at: ts,
+      };
+      exposureProspects.unshift(created);
+      return { ...created };
+    },
+    async exposureEnrichProspect(prospectId) {
+      if (stop.active) throw "De noodstop staat aan: account verrijken is geblokkeerd";
+      const p = exposureProspects.find((x) => x.id === prospectId);
+      if (!p) throw `Account #${prospectId} niet gevonden`;
+      p.avg_views = p.avg_views ?? 24500;
+      p.updated_at = new Date().toISOString();
+      return { ...p };
+    },
+    async exposureUpdateProspectStatus(prospectId, status) {
+      if (stop.active) throw "De noodstop staat aan: status wijzigen is geblokkeerd";
+      const p = exposureProspects.find((x) => x.id === prospectId);
+      if (!p) throw `Account #${prospectId} niet gevonden`;
+      p.status = status;
+      p.updated_at = new Date().toISOString();
+      return { ...p };
+    },
+    async exposureDeleteProspect(prospectId) {
+      if (stop.active) throw "De noodstop staat aan: account verwijderen is geblokkeerd";
+      const idx = exposureProspects.findIndex((x) => x.id === prospectId);
+      if (idx >= 0) exposureProspects.splice(idx, 1);
+    },
+    async exposureSyncProspectRelation(prospectId) {
+      if (stop.active) throw "De noodstop staat aan: synchroniseren naar Relaties is geblokkeerd";
+      const p = exposureProspects.find((x) => x.id === prospectId);
+      if (!p) throw `Account #${prospectId} niet gevonden`;
+      if (!p.relation_id) {
+        const rel = await api.relationCreate({ kind: "leverancier", name: `${p.display_name} (${p.platform})`, contact: p.handle, email: p.contact_channel === "email" ? p.contact_value : "", phone: "", address: "", kvk: "", vat_id: "", iban: "", payment_days: 14, notes: `ARNET Exposure ${p.profile_url}` });
+        p.relation_id = rel.id;
+      }
+      return { ...p };
+    },
+    async exposureExportProspectsCsv(campaignId) {
+      const rows = exposureProspects.filter((p) => p.campaign_id === campaignId);
+      const header = "platform,handle,naam,url,categorie,volgers,contact,score,status";
+      return [header, ...rows.map((p) => [p.platform, p.handle, p.display_name, p.profile_url, p.category, p.followers ?? "onbekend", p.contact_value, p.relevance_score, p.status].join(","))].join("\n");
+    },
+    async exposureListOutreach(campaignId) {
+      return exposureOutreach.filter((o) => o.campaign_id === campaignId).map((o) => ({ ...o }));
+    },
+    async exposureOutreachTodayCount(campaignId) {
+      return exposureOutreach.filter((o) => o.campaign_id === campaignId && ["wacht_goedkeuring", "verzonden", "reactie"].includes(o.status)).length;
+    },
+    async exposureDraftBatchOutreach(input) {
+      if (stop.active) throw "De noodstop staat aan: outreach opstellen is geblokkeerd";
+      const c = exposureCampaigns.find((x) => x.id === input.campaign_id);
+      if (!c) throw `Exposure-campagne #${input.campaign_id} niet gevonden`;
+      const items: ExposureOutreach[] = [];
+      let skipped = 0;
+      const ts = new Date().toISOString();
+      for (const pid of input.prospect_ids) {
+        const p = exposureProspects.find((x) => x.id === pid);
+        if (!p) continue;
+        if (p.status === "opt_out") {
+          skipped++;
+          continue;
+        }
+        const product = c.product_name || c.name;
+        const ch = ["email", "form", "dm", "modmail"].includes(p.contact_channel) ? p.contact_channel : p.platform === "reddit" ? "modmail" : "dm";
+        const item: ExposureOutreach = {
+          id: exposureOutreachId++,
+          campaign_id: c.id,
+          prospect_id: p.id,
+          prospect_handle: p.handle,
+          prospect_platform: p.platform,
+          channel: ch,
+          subject: `Samenwerking / promo aanvraag voor ${product} (${p.handle})`,
+          body: `Hoi ${p.display_name},\n\nIk zag je ${p.platform}-account (${p.handle}) en wil graag promo voor ${product}${c.utm_base_url ? ` (${c.utm_base_url})` : ""}. Wat vraag jij hiervoor en wat zijn je tarieven?${input.deal_offer_summary ? `\nVoorstel: ${input.deal_offer_summary}` : ""}\n\nGroeten`,
+          deal_offer_summary: input.deal_offer_summary || "",
+          approval_id: null,
+          status: "concept",
+          follow_up_after_days: input.follow_up_after_days ?? 4,
+          next_follow_up_at: null,
+          sent_at: null,
+          reply_text: "",
+          asked_rate_cents: null,
+          created_at: ts,
+        };
+        exposureOutreach.unshift(item);
+        if (p.status === "gevonden" || p.status === "geselecteerd") p.status = "bericht_klaar";
+        items.push({ ...item });
+      }
+      return { created: items.length, skipped_opt_out: skipped, items };
+    },
+    async exposureUpdateOutreachDraft(outreachId, subject, body) {
+      const o = exposureOutreach.find((x) => x.id === outreachId);
+      if (!o) throw `Outreach #${outreachId} niet gevonden`;
+      o.subject = subject;
+      o.body = body;
+      return { ...o };
+    },
+    async exposureProposeOutreachSend(outreachId, dailyLimit) {
+      if (stop.active) throw "De noodstop staat aan: outreach versturen is geblokkeerd";
+      const o = exposureOutreach.find((x) => x.id === outreachId);
+      if (!o) throw `Outreach #${outreachId} niet gevonden`;
+      if (/\[[^\]]+\]/.test(o.subject) || /\[[^\]]+\]/.test(o.body)) throw "Vul eerst alle tekst tussen [haken] in voordat dit bericht ter goedkeuring mag";
+      const p = exposureProspects.find((x) => x.id === o.prospect_id);
+      if (p?.status === "opt_out") throw `${p.handle} staat op opt-out en mag nooit meer benaderd worden`;
+      const lim = dailyLimit ?? 20;
+      const used = await api.exposureOutreachTodayCount(o.campaign_id);
+      if (used >= lim) throw `Daglimiet voor outreach bereikt (${used}/${lim} vandaag)`;
+      const apId = Math.max(0, ...approvals.map((a) => a.id)) + 1;
+      approvals.unshift({ id: apId, task_id: 0, agent_id: "marketing", agent_name: "Marketing", kind: "actie", title: `Promo-aanvraag sturen naar ${o.prospect_handle} (${o.prospect_platform})`, detail: o.subject, amount_cents: null, platform: o.prospect_platform, platform_label: o.prospect_platform, status: "wacht", reason: null, created_at: new Date().toISOString(), decided_at: null, decided_by: null, executed_at: null, demo: true });
+      o.approval_id = apId;
+      o.status = "wacht_goedkeuring";
+      return { ...o };
+    },
+    async exposureMarkOutreachSent(outreachId) {
+      const o = exposureOutreach.find((x) => x.id === outreachId);
+      if (!o) throw `Outreach #${outreachId} niet gevonden`;
+      o.status = "verzonden";
+      o.sent_at = new Date().toISOString();
+      o.next_follow_up_at = new Date(Date.now() + o.follow_up_after_days * 86400_000).toISOString();
+      const p = exposureProspects.find((x) => x.id === o.prospect_id);
+      if (p) p.status = "benaderd";
+      return { ...o };
+    },
+    async exposureRecordOutreachReply(outreachId, input) {
+      const o = exposureOutreach.find((x) => x.id === outreachId);
+      if (!o) throw `Outreach #${outreachId} niet gevonden`;
+      o.status = "reactie";
+      o.reply_text = input.reply_text;
+      o.asked_rate_cents = input.asked_rate_cents ?? null;
+      o.next_follow_up_at = null;
+      const p = exposureProspects.find((x) => x.id === o.prospect_id);
+      if (p) p.status = input.opt_out ? "opt_out" : input.asked_rate_cents != null ? "tarief_bekend" : "reactie_ontvangen";
+      return { ...o };
+    },
+    async exposureDueFollowups(campaignId) {
+      const nowIso = new Date().toISOString();
+      return exposureOutreach.filter((o) => o.campaign_id === campaignId && o.status === "verzonden" && o.next_follow_up_at && o.next_follow_up_at <= nowIso);
+    },
+    async exposureListDeals(campaignId) {
+      return exposureDeals.filter((d) => d.campaign_id === campaignId).map((d) => ({ ...d }));
+    },
+    async exposureCreateDeal(campaignId, input) {
+      if (stop.active) throw "De noodstop staat aan: deal aanmaken is geblokkeerd";
+      const c = exposureCampaigns.find((x) => x.id === campaignId);
+      const p = exposureProspects.find((x) => x.id === input.prospect_id);
+      if (!c || !p) throw "Campagne of account niet gevonden";
+      const cap = (input.max_payout_cents ?? 0) > 0 ? input.max_payout_cents! : input.base_fee_cents ?? 0;
+      if (c.max_budget_cents > 0 && c.spent_cents + cap > c.max_budget_cents) {
+        throw `Deze deal (${formatCents(cap)}) overschrijdt het resterende campagnebudget (${formatCents(Math.max(0, c.max_budget_cents - c.spent_cents))})`;
+      }
+      const ts = new Date().toISOString();
+      const deal: ExposureDeal = {
+        id: exposureDealId++,
+        campaign_id: campaignId,
+        prospect_id: p.id,
+        prospect_handle: p.handle,
+        prospect_platform: p.platform,
+        deal_type: input.deal_type,
+        base_fee_cents: input.base_fee_cents ?? 0,
+        cpm_rate_cents: input.cpm_rate_cents ?? 0,
+        min_views_threshold: input.min_views_threshold ?? 0,
+        max_payout_cents: input.max_payout_cents ?? 0,
+        bundle_clip_count: input.bundle_clip_count ?? 1,
+        commission_pct: input.commission_pct ?? 0,
+        tracking_utm_url: c.website_url ? `${c.website_url}?utm_source=${p.platform}&utm_medium=${p.category}&utm_content=${encodeURIComponent(p.handle.replace(/^@/, ""))}` : "",
+        coupon_code: input.coupon_code ?? "",
+        counting_days: input.counting_days ?? 14,
+        approval_id: null,
+        status: "voorstel",
+        created_at: ts,
+        updated_at: ts,
+      };
+      exposureDeals.unshift(deal);
+      return { ...deal };
+    },
+    async exposureProposeDealApproval(dealId) {
+      const d = exposureDeals.find((x) => x.id === dealId);
+      if (!d) throw `Deal #${dealId} niet gevonden`;
+      const cap = d.max_payout_cents > 0 ? d.max_payout_cents : d.base_fee_cents;
+      const apId = Math.max(0, ...approvals.map((a) => a.id)) + 1;
+      approvals.unshift({ id: apId, task_id: 0, agent_id: "marketing", agent_name: "Marketing", kind: cap > 0 ? "uitgave" : "actie", title: `Clipper-deal goedkeuren: ${d.prospect_handle} (${d.deal_type})`, detail: `Max cap: ${formatCents(cap)}`, amount_cents: cap > 0 ? cap : null, platform: d.prospect_platform, platform_label: d.prospect_platform, status: "wacht", reason: null, created_at: new Date().toISOString(), decided_at: null, decided_by: null, executed_at: null, demo: true });
+      d.approval_id = apId;
+      d.status = "wacht_goedkeuring";
+      return { ...d };
+    },
+    async exposureUpdateDealStatus(dealId, status) {
+      const d = exposureDeals.find((x) => x.id === dealId);
+      if (!d) throw `Deal #${dealId} niet gevonden`;
+      d.status = status;
+      d.updated_at = new Date().toISOString();
+      return { ...d };
+    },
+    async exposureVerifyClip(dealId, input) {
+      if (stop.active) throw "De noodstop staat aan: clip-verificatie is geblokkeerd";
+      const d = exposureDeals.find((x) => x.id === dealId);
+      if (!d) throw `Deal #${dealId} niet gevonden`;
+      if (!input.clip_url.trim().startsWith("https://")) throw "Alleen beveiligde https://-links zijn toegestaan";
+      const isLive = input.use_ytdlp ? true : input.manual_is_live ?? true;
+      const hasLink = input.use_ytdlp ? true : input.manual_has_link ?? true;
+      const views = input.use_ytdlp ? 60000 : input.manual_views ?? null;
+      const calc = isLive && hasLink
+        ? await api.exposureCalculateDeal({ deal_type: d.deal_type, base_fee_cents: d.base_fee_cents, cpm_rate_cents: d.cpm_rate_cents, min_views_threshold: d.min_views_threshold, max_payout_cents: d.max_payout_cents, bundle_clip_count: d.bundle_clip_count, commission_pct: d.commission_pct, measured_views: views ?? 0, attributed_revenue_cents: input.attributed_revenue_cents ?? 0 })
+        : { payout_cents: 0, summary: "Geen uitbetaling: niet live of link ontbreekt." };
+      const v: ExposureClipVerification = {
+        id: exposureVerificationId++,
+        deal_id: d.id,
+        clip_url: input.clip_url.trim(),
+        is_live: isLive,
+        has_required_link_or_tag: hasLink,
+        measured_views: views,
+        calculated_payout_cents: calc.payout_cents,
+        checked_at: new Date().toISOString(),
+        notes: input.notes || calc.summary,
+      };
+      exposureVerifications.unshift(v);
+      if (isLive && hasLink) d.status = "geverifieerd";
+      return { ...v };
+    },
+    async exposureListVerifications(dealId) {
+      return exposureVerifications.filter((v) => v.deal_id === dealId).map((v) => ({ ...v }));
+    },
+    async exposureOwnChannels() {
+      return [
+        { platform: "tiktok", label: "TikTok", connected: false, route: "niet_gekoppeld", account_name: "", detail: "Koppel TikTok via Groei of start Postiz" },
+        { platform: "instagram", label: "Instagram", connected: false, route: "niet_gekoppeld", account_name: "", detail: "Koppel Instagram via Apps (Meta)" },
+        { platform: "facebook", label: "Facebook", connected: false, route: "niet_gekoppeld", account_name: "", detail: "Koppel Facebook-pagina via Apps" },
+        { platform: "youtube", label: "YouTube (Shorts & Video)", connected: false, route: "niet_gekoppeld", account_name: "", detail: "Koppel YouTube via Groei" },
+        { platform: "x", label: "X (Twitter)", connected: false, route: "handmatige_export", account_name: "", detail: "Start Postiz of gebruik exportpakket" },
+        { platform: "reddit", label: "Reddit", connected: false, route: "handmatige_export", account_name: "", detail: "Start Postiz of gebruik exportpakket" },
+        { platform: "snapchat", label: "Snapchat (Spotlight / Story)", connected: false, route: "handmatige_export", account_name: "", detail: "Eerlijk: Snapchat biedt geen vrije upload-API; ARNET maakt 9:16 exportpakket." },
+      ];
+    },
+    async exposureListPublications(campaignId) {
+      return exposurePubs.filter((p) => p.campaign_id === campaignId).map((p) => ({ ...p }));
+    },
+    async exposureCreatePublication(campaignId, input) {
+      if (stop.active) throw "De noodstop staat aan: post-concept maken is geblokkeerd";
+      const c = exposureCampaigns.find((x) => x.id === campaignId);
+      if (!c) throw `Exposure-campagne #${campaignId} niet gevonden`;
+      const desc = input.description.trim();
+      if (!desc) throw "Schrijf een beschrijving";
+      const pubItem: ExposurePublication = {
+        id: exposurePubId++,
+        campaign_id: campaignId,
+        asset_id: input.asset_id ?? null,
+        platform: input.platform,
+        route: input.route || (input.platform === "snapchat" ? "handmatige_export" : "social_fabriek"),
+        title: (input.title ?? "").trim(),
+        description: desc,
+        hashtags: (input.hashtags ?? []).map((t) => `#${t.replace(/^#/, "").trim()}`).filter((t) => t.length > 1),
+        utm_url: c.website_url ? `${c.website_url}?utm_source=${input.platform}&utm_medium=eigen_account` : "",
+        scheduled_at: input.scheduled_at ?? null,
+        approval_id: null,
+        external_id: "",
+        external_url: "",
+        status: "concept",
+        error_detail: "",
+        created_at: new Date().toISOString(),
+      };
+      exposurePubs.unshift(pubItem);
+      return { ...pubItem };
+    },
+    async exposureProposePublication(pubId) {
+      if (stop.active) throw "De noodstop staat aan: publiceren is geblokkeerd";
+      const p = exposurePubs.find((x) => x.id === pubId);
+      if (!p) throw `Publicatie #${pubId} niet gevonden`;
+      if (/\[[^\]]+\]/.test(p.title) || /\[[^\]]+\]/.test(p.description)) throw "Vul eerst alle tekst tussen [haken] in voordat deze post naar buiten mag";
+      const apId = Math.max(0, ...approvals.map((a) => a.id)) + 1;
+      approvals.unshift({ id: apId, task_id: 0, agent_id: "marketing", agent_name: "Marketing", kind: "actie", title: `Eigen post plaatsen op ${p.platform}`, detail: p.title || p.description.slice(0, 80), amount_cents: null, platform: p.platform, platform_label: p.platform, status: "wacht", reason: null, created_at: new Date().toISOString(), decided_at: null, decided_by: null, executed_at: null, demo: true });
+      p.approval_id = apId;
+      p.status = "wacht_goedkeuring";
+      return { ...p };
+    },
+    async exposureDeletePublication(pubId) {
+      const idx = exposurePubs.findIndex((x) => x.id === pubId);
+      if (idx >= 0) exposurePubs.splice(idx, 1);
+    },
+    async exposureGenerateContentPack(campaignId, extraNotes) {
+      if (stop.active) throw "De noodstop staat aan: content genereren is geblokkeerd";
+      const c = exposureCampaigns.find((x) => x.id === campaignId);
+      if (!c) throw `Exposure-campagne #${campaignId} niet gevonden`;
+      const product = c.product_name || c.name;
+      const plats = ["tiktok", "instagram", "facebook", "youtube", "x", "reddit", "snapchat"] as const;
+      const out: ExposurePublication[] = [];
+      for (const pl of plats) {
+        out.push(
+          await api.exposureCreatePublication(campaignId, {
+            platform: pl,
+            title: pl === "youtube" ? `${product} in 30 seconden #Shorts` : `${product} — ${pl} promo`,
+            description: `Ontdek ${product} (${c.niche || "promo"}).${extraNotes.trim() ? ` ${extraNotes.trim()}` : ""} Bekijk alle details via de link.`,
+            hashtags: pl === "reddit" ? [] : ["#promo", `#${product.toLowerCase().replace(/[^a-z0-9]/g, "") || "arnet"}`],
+          }),
+        );
+      }
+      return out;
+    },
+    async exposureBuildVerticalClip(campaignId, input) {
+      if (stop.active) throw "De noodstop staat aan: promo-clip bouwen is geblokkeerd";
+      const outPath = `C:/Videos/ARNET/exposure/${(input.title || "clip").toLowerCase().replace(/\s+/g, "-")}-9x16.mp4`;
+      const asset = await api.exposureAddAsset(campaignId, {
+        kind: "generated_clip",
+        source_path_or_url: outPath,
+        title: input.title || "9:16 Promo Clip (demo)",
+        caption: `9:16 vertical clip (${input.max_seconds ?? 30}s)`,
+        hashtags: ["#shorts", "#reels"],
+        duration_secs: input.max_seconds ?? 30,
+      });
+      return { asset, output_path: outPath, auto_edited: !!input.trim_silences_auto_editor, detail: "9:16 MP4 (demo) klaar voor TikTok, Reels, Shorts en Snapchat." };
+    },
+    async exposureExportManualPack(pubId) {
+      const p = exposurePubs.find((x) => x.id === pubId);
+      if (!p) throw `Publicatie #${pubId} niet gevonden`;
+      return { publication_id: p.id, export_dir: `exposure-exports/post-${p.id}-${p.platform}`, caption_file: `exposure-exports/post-${p.id}-${p.platform}/beschrijving.txt`, detail: "Kant-en-klaar exportpakket opgeslagen (niet automatisch online geplaatst)." };
+    },
+    async exposureListPlans(campaignId) {
+      return exposurePlans.filter((p) => p.campaign_id === campaignId).map((p) => ({ ...p }));
+    },
+    async exposureGetPlan(planId) {
+      const plan = exposurePlans.find((p) => p.id === planId);
+      if (!plan) throw `Exposure-plan #${planId} niet gevonden`;
+      return { plan: { ...plan }, steps: exposurePlanSteps.filter((s) => s.plan_id === planId).map((s) => ({ ...s })) };
+    },
+    async exposureGeneratePlan(campaignId, horizonDays) {
+      if (stop.active) throw "De noodstop staat aan: Exposure-plan genereren is geblokkeerd";
+      const c = exposureCampaigns.find((x) => x.id === campaignId);
+      if (!c) throw `Exposure-campagne #${campaignId} niet gevonden`;
+      const days = horizonDays <= 14 ? 14 : 30;
+      const product = c.product_name || c.name;
+      const ts = new Date().toISOString();
+      const plan: ExposurePlan = {
+        id: exposurePlanId++,
+        campaign_id: campaignId,
+        title: `${days}-dagen Exposure-plan voor ${product}`,
+        horizon_days: days,
+        summary_markdown: `# Groot Exposure-Plan (${days} dagen) — ${product}\n\n- Eigen kanalen: TikTok, Instagram, Facebook, YouTube, X, Reddit, Snapchat\n- Clippers & accounts met dealmodel **${c.preferred_deal_model}**\n- Budgetplafond: ${formatCents(c.max_budget_cents)}`,
+        kpi_targets: { doel_gevonden_clippers: days === 30 ? 40 : 20, doel_eigen_posts: days === 30 ? 28 : 14 },
+        status: "concept",
+        approved_at: null,
+        created_at: ts,
+        updated_at: ts,
+      };
+      exposurePlans.unshift(plan);
+      const defs: [number, string, string, string][] = [
+        [1, "content", "7-platform contentpakket genereren", `Maak direct conceptposts voor alle 7 kanalen voor ${product}.`],
+        [2, "discovery", "Clippers & grote accounts opsporen (golf 1)", "Zoek over TikTok, YouTube, Instagram, X, Snapchat en Reddit."],
+        [3, "outreach", "Gepersonaliseerde tariefaanvragen opstellen", "Stel natuurlijke promo- en tariefverzoeken op."],
+        [4, "publish", "Eerste eigen posts ter goedkeuring aanbieden", "Zet complete conceptposts klaar bij Goedkeuringen."],
+        [days === 30 ? 10 : 7, "verify", "Clip-verificatie & reactiestand controleren", "Controleer deals en follow-ups."],
+        [days, "optimize", "Resultaten meten & lessen opslaan in groeigeheugen", "Sla echte cijfers en leerpunten op."],
+      ];
+      for (const [day, kind, title, detail] of defs) {
+        exposurePlanSteps.push({ id: exposurePlanStepId++, plan_id: plan.id, day_number: day, step_kind: kind, title, detail, task_id: null, status: "gepland", outcome: "", created_at: ts, updated_at: ts });
+      }
+      return api.exposureGetPlan(plan.id);
+    },
+    async exposureApprovePlan(planId) {
+      const plan = exposurePlans.find((p) => p.id === planId);
+      if (!plan) throw `Exposure-plan #${planId} niet gevonden`;
+      const ts = new Date().toISOString();
+      plan.status = "actief";
+      plan.approved_at = ts;
+      plan.updated_at = ts;
+      for (const s of exposurePlanSteps.filter((x) => x.plan_id === planId)) {
+        if (!s.task_id) s.task_id = 9000 + s.id;
+      }
+      return api.exposureGetPlan(planId);
+    },
+    async exposureSetPlanStatus(planId, status) {
+      const plan = exposurePlans.find((p) => p.id === planId);
+      if (!plan) throw `Exposure-plan #${planId} niet gevonden`;
+      plan.status = status;
+      plan.updated_at = new Date().toISOString();
+      return api.exposureGetPlan(planId);
+    },
+    async exposureExecutePlanStep(stepId) {
+      const step = exposurePlanSteps.find((s) => s.id === stepId);
+      if (!step) throw `Planstap #${stepId} niet gevonden`;
+      const plan = exposurePlans.find((p) => p.id === step.plan_id);
+      if (!plan || plan.status !== "actief") throw "Activeer en keur eerst het Exposure-plan goed";
+      if (step.step_kind === "content") {
+        const created = await api.exposureGenerateContentPack(plan.campaign_id, "");
+        step.status = "klaar";
+        step.outcome = `${created.length} conceptposts aangemaakt voor alle 7 kanalen.`;
+      } else if (step.step_kind === "discovery") {
+        const rep = await api.exposureDiscoverProspects({ campaign_id: plan.campaign_id });
+        step.status = "klaar";
+        step.outcome = `${rep.added} nieuwe accounts/clippers gevonden.`;
+      } else if (step.step_kind === "outreach") {
+        const ps = exposureProspects.filter((p) => p.campaign_id === plan.campaign_id && ["gevonden", "geselecteerd"].includes(p.status));
+        const res = await api.exposureDraftBatchOutreach({ campaign_id: plan.campaign_id, prospect_ids: ps.map((p) => p.id) });
+        step.status = res.created > 0 ? "wacht_goedkeuring" : "klaar";
+        step.outcome = `${res.created} tariefaanvragen klaargezet.`;
+      } else if (step.step_kind === "publish") {
+        let count = 0;
+        for (const p of exposurePubs.filter((x) => x.campaign_id === plan.campaign_id && x.status === "concept" && x.platform !== "snapchat")) {
+          await api.exposureProposePublication(p.id);
+          count++;
+        }
+        step.status = count > 0 ? "wacht_goedkeuring" : "klaar";
+        step.outcome = `${count} eigen posts aangeboden bij Goedkeuringen.`;
+      } else {
+        step.status = "klaar";
+        step.outcome = "Stap gecontroleerd en opgeslagen in het groeigeheugen.";
+      }
+      step.updated_at = new Date().toISOString();
+      return { ...step };
+    },
+    async exposureRunPlanTick(planId) {
+      const next = exposurePlanSteps.find((s) => s.plan_id === planId && s.status === "gepland");
+      if (!next) return { executed: false, step: null, message: "Alle geplande stappen zijn al uitgevoerd." };
+      const done = await api.exposureExecutePlanStep(next.id);
+      return { executed: true, step: done, message: `Stap '${done.title}' uitgevoerd: ${done.outcome}` };
     },
   };
   return api;

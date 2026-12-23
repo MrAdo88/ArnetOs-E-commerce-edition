@@ -18,6 +18,16 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## ARNET Exposure — Volledige Exposure-module Fase 0–5 (B575) (22-12)
+
+- ✅ **Fase 0 & 1 — GitHub open-source tools (`exposure_tools.rs`, `THIRD_PARTY_NOTICES.md`):** `yt-dlp 2026.12.12`, `auto-editor 31.13.0` en `faster-whisper 1.2.1` live geïnstalleerd en geverifieerd in `%APPDATA%\arnet-os\exposure-venv` (naast `FFmpeg 9.0.2`), plus live statuschecks voor `SearXNG`, `Postiz`, `n8n` en `listmonk`, pakket-allowlist, SSRF-schild en noodstop.
+- ✅ **Fase 2 — Hoofdmenu `Exposure` & Fundament (`db.rs` `SCHEMA_V96`, `exposure.rs`, `navigatie.ts`, `Exposure.tsx`):** 9 SQLite-tabellen (`V1→V96` upgrade getest + live op echte `arnet.db` geüpgraded van `V94→V96`), hoofdmenu-optie **Exposure** met 6 tabbladen, promo-invoer (video, afbeelding, websitelink + UTM), Clipper Media-Kit en Deal-/CPM-calculator in gehele centen voor alle 5 modellen (`cpm`, `flat_fee`, `bundle`, `affiliate`, `hybrid` met harde cap).
+- ✅ **Fase 3 — Discovery (6 platforms), Outreach, Deals & Clip-Verificatie (`exposure_discovery.rs`, `exposure_outreach.rs`, `ExposureDiscoveryTab.tsx`, `ExposureOutreachTab.tsx`):** zoeken over TikTok, YouTube, Instagram, X, Snapchat en Reddit (incl. `yt-dlp`-verrijking, CRM-koppeling en CSV-export), tariefaanvragen achter `approvals.rs` met daglimiet (`local_day_start()`), placeholder-/opt-out-blokkade, budgetcap en live clip-verificatie.
+- ✅ **Fase 4 — Eigen Accounts (7 kanalen) & Content-Fabriek (`exposure_publish.rs`, `ExposurePublishTab.tsx`):** status voor TikTok, Instagram, Facebook, YouTube, X, Reddit en Snapchat (handmatig exportpakket), Postiz-adapter, 1-klik 7-platform contentpakket en lokale `FFmpeg` + `Auto-Editor` 9:16 promo-clip bouwer (`1080×1920` MP4).
+- ✅ **Fase 5 — Groot Exposure-Plan & Autonome Uitvoering (`exposure_plan.rs`, `runtime.rs` `2g`, `ExposurePlanTab.tsx`):** 14/30-dagen plan met `growth_memory`-leerlus, 1-klik activering in `tasks.rs` en autonome achtergrondstappen met noodstop.
+- ✅ **Live verificatie & installatie:** 19/19 Rust Exposure-tests, V1→V96 upgrade-test, live E2E-acceptatietest ([exposure_live_e2e.rs](crates/arnet-core/tests/exposure_live_e2e.rs)) tegen echte tools en `runtime::tick`, 5/5 `Exposure.test.tsx` Vitest-tests, visuele browsercontrole (`0` console-errors), en officiële standalone `npx tauri build --no-bundle` (`95,7 MB`) live geïnstalleerd in `ARNET Desktop` op `arnet.db` (`V96`, 166 tabellen).
+- ⏳ **Open voor de founder:** optioneel `SearXNG` / `Postiz` containers starten via Docker voor gratis multi-platform webdiscovery (publieke ongeauthenticeerde Reddit `.json` geeft 403 zonder eigen API/zoekmachine); eigen social-accounts/API-sleutels koppelen voor live plaatsen en outreach.
+
 ## Leesbaarheid, lettertypes, chat-kleurrollen en compacte schermen (B574) (20-12)
 
 ✅ Gebouwd en getest (Pakket 1 + 2, met behoud van de neongroene ARNET-huisstijl):

@@ -28,3 +28,16 @@ modellen of gegevensbestanden uit OpenJarvis overgenomen.
 - JetBrains Mono: https://github.com/JetBrains/JetBrainsMono — via `@fontsource-variable/jetbrains-mono` 5.3.0
 - Licentie: SIL Open Font License 1.1 (`licenses/Inter-OFL.txt`, `licenses/JetBrainsMono-OFL.txt`). Ongewijzigd meegeleverd in de app, zodat de letters zonder
   internet werken; niet los verkocht.
+
+## Externe open-source tools voor ARNET Exposure (optioneel lokaal geïnstalleerd)
+
+Deze tools worden niet in de ARNET-binary ingebakken, maar kunnen op verzoek van de gebruiker in een eigen geïsoleerde map (`<data_dir>/exposure-venv`) of lokale container (`127.0.0.1`) worden geïnstalleerd en aangestuurd via `crates/arnet-core/src/exposure_tools.rs`:
+
+| Tool | Bron (GitHub) | Licentie | Doel in ARNET Exposure |
+|---|---|---|---|
+| `yt-dlp` | https://github.com/yt-dlp/yt-dlp | Unlicense (Publiek domein) | Openbare kanaal- en clip-metadata ophalen (o.a. weergaven voor CPM-verificatie) |
+| `auto-editor` | https://github.com/WyattBlue/auto-editor | Unlicense (Publiek domein) | Automatisch stiltes en dode momenten uit promo-video's knippen |
+| `faster-whisper` | https://github.com/SYSTRAN/faster-whisper | MIT | Lokale spraak-naar-tekst met woord-tijdstempels voor ondertitels in promo-clips |
+| `SearXNG` | https://github.com/searxng/searxng | AGPL-3.0 | Privé lokale zoekinstantie (`tools/searxng/`, `127.0.0.1:8888`) voor discovery |
+| `Postiz` | https://github.com/gitroomhq/postiz-app | AGPL-3.0 | Optionele zelfgehoste multi-platform social scheduler (`127.0.0.1:4007`) |
+| `FFmpeg` | https://github.com/FFmpeg/FFmpeg | LGPL-2.1 / GPL-2+ | Lokale videomontage, 9:16 vertical crop en ondertitels inbranden |
