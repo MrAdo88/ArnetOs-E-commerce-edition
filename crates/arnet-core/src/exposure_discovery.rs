@@ -532,9 +532,35 @@ pub fn discover_prospects_with_reddit(
 
     let _ = settings;
     let brave_key = crate::secrets::get("brave_search_api_key").ok().flatten();
-    let searxng_url = std::env::var("ARNET_SEARXNG_URL").ok().filter(|s| !s.trim().is_empty());
+    let searxng_url = std::env::var("ARNET_SEARXNG_URL")
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| exposure_tools::DEFAULT_SEARXNG_URL.to_string());
+    let mut web_empty_platforms: Vec<String> = Vec::new();
 
     for plat in &platforms {
+        if plat == "youtube" {
+            match search_youtube_via_ytdlp(paths, &keywords, &campaign.language, limit) {
+                Ok(found) if !found.is_empty() => {
+                    if !providers_used.iter().any(|p| p == "yt-dlp YouTube") {
+                        providers_used.push("yt-dlp YouTube".into());
+                    }
+                    for item in found {
+                        match insert_prospect_raw(conn, campaign.id, &item)? {
+                            Some(p) => {
+                                added += 1;
+                                newly_added.push(p);
+                            }
+                            None => skipped_duplicates += 1,
+                        }
+                    }
+                    continue;
+                }
+                Ok(_) => {}
+                Err(e) => warnings.push(format!("YouTube (yt-dlp): {e}")),
+            }
+        }
+
         if plat == "reddit" {
             match search_reddit_subreddits(reddit_base, &keywords, limit) {
                 Ok(found) => {
@@ -557,8 +583,8 @@ pub fn discover_prospects_with_reddit(
         }
 
         let query = platform_site_query(plat, &keywords);
-        let search_res = match searxng_url.as_deref().and_then(|u| search_via_searxng(u, &query).ok()) {
-            Some(r) if !r.treffers.is_empty() => Ok(r),
+        let search_res = match search_via_searxng(&searxng_url, &query) {
+            Ok(r) if !r.treffers.is_empty() => Ok(r),
             _ => zoeken::zoek_met(endpoints, &query, brave_key.as_deref()),
         };
         match search_res {
@@ -608,9 +634,19 @@ pub fn discover_prospects_with_reddit(
                         None => skipped_duplicates += 1,
                     }
                 }
+                if taken == 0 {
+                    web_empty_platforms.push(plat.clone());
+                }
             }
             Err(e) => warnings.push(format!("{plat}: {e}")),
         }
+    }
+
+    if !web_empty_platforms.is_empty() && brave_key.is_none() {
+        warnings.push(format!(
+            "Geen openbare webtreffers voor {} zonder eigen zoekmachine: start SearXNG (Software & Tools) of stel een gratis Brave Search API-sleutel in bij Instellingen.",
+            web_empty_platforms.join(", ")
+        ));
     }
 
     append_log(
@@ -736,9 +772,97 @@ pub fn sync_prospect_to_relations(
     get_prospect(conn, prospect_id)
 }
 
+/// Zoekt echte openbare YouTube-clippers en kanalen via de lokale `yt-dlp` (`ytsearch`),
+/// zonder Docker of betaalde API-sleutel. Haalt echte `@handle`, kanaal-URL en echte weergaven op.
+pub fn search_youtube_via_ytdlp(
+    paths: &Paths,
+    query: &str,
+    language: &str,
+    limit: usize,
+) -> Result<Vec<NewProspectInput>, String> {
+    let q = query.trim();
+    if q.is_empty() {
+        return Ok(Vec::new());
+    }
+    let exe = exposure_tools::resolve_tool_exe(paths, "yt-dlp");
+    let lim = limit.clamp(1, 12);
+    let search_expr = format!("ytsearch{lim}:{q} shorts clips");
+    let mut cmd = crate::proces::stil(&exe);
+    cmd.args(["--flat-playlist", "--dump-json", "--no-warnings", &search_expr]);
+    let out = crate::proces::output_binnen(&mut cmd, Duration::from_secs(25))
+        .map_err(|e| format!("yt-dlp niet beschikbaar: {e}"))?;
+    if !out.status.success() {
+        return Ok(Vec::new());
+    }
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let mut seen_urls = std::collections::HashSet::new();
+    let mut results = Vec::new();
+    for line in stdout.lines() {
+        let trimmed = line.trim();
+        if !trimmed.starts_with('{') {
+            continue;
+        }
+        let Ok(v) = serde_json::from_str::<Value>(trimmed) else {
+            continue;
+        };
+        let channel_url = v["channel_url"]
+            .as_str()
+            .or_else(|| v["uploader_url"].as_str())
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if channel_url.is_empty() || !seen_urls.insert(channel_url.clone()) {
+            continue;
+        }
+        let channel_name = v["channel"]
+            .as_str()
+            .or_else(|| v["uploader"].as_str())
+            .unwrap_or("YouTube kanaal")
+            .trim()
+            .chars()
+            .take(120)
+            .collect::<String>();
+        let handle = v["uploader_id"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| if s.starts_with('@') { s.to_string() } else { format!("@{s}") })
+            .unwrap_or_else(|| parse_handle_from_url("youtube", &channel_url));
+        let views = v["view_count"].as_i64().filter(|n| *n >= 0);
+        let video_title = v["title"].as_str().unwrap_or("");
+        let category = infer_category("youtube", &channel_name, video_title);
+        let score = match views {
+            Some(n) if n >= 100_000 => 90,
+            Some(n) if n >= 25_000 => 82,
+            Some(n) if n >= 5_000 => 74,
+            _ => 66,
+        };
+        results.push(NewProspectInput {
+            platform: "youtube".into(),
+            handle,
+            display_name: channel_name,
+            profile_url: channel_url.clone(),
+            category: category.into(),
+            niche: q.to_string(),
+            language: language.to_string(),
+            followers: None,
+            avg_views: views,
+            contact_channel: "dm".into(),
+            contact_value: channel_url,
+            relevance_score: score,
+            reason: match views {
+                Some(n) => format!("Echt YouTube-kanaal gevonden via yt-dlp ({n} views op recente clip voor '{q}')"),
+                None => format!("Echt YouTube-kanaal gevonden via yt-dlp voor '{q}'"),
+            },
+            subreddit_rules_ok: None,
+        });
+    }
+    Ok(results)
+}
+
 fn search_via_searxng(base_url: &str, query: &str) -> Result<zoeken::Zoekresultaat, String> {
     let url = format!("{}/search", base_url.trim_end_matches('/'));
-    let v: Value = crate::http::agent(Duration::from_secs(10))
+    let v: Value = crate::http::agent(Duration::from_secs(3))
         .get(&url)
         .query("q", query)
         .query("format", "json")

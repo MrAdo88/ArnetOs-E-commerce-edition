@@ -350,6 +350,14 @@ fn live_e2e_alle_vijf_fasen_met_echte_tools_en_runtime() {
     .unwrap();
     assert_eq!(ql.posts_created, 7);
     assert!(ql.plan.plan.kpi_targets["virale_hooks"].as_array().is_some_and(|a| !a.is_empty()));
+    let yt_live = exposure_discovery::search_youtube_via_ytdlp(&real_root, "fitness", "nl", 5).unwrap();
+    assert!(!yt_live.is_empty(), "yt-dlp live YouTube discovery moet echte kanalen teruggeven zonder Docker!");
+    println!(
+        "[EXPOSURE 2.0] Live yt-dlp YouTube discovery vond {} echte kanalen (eerste: {} · views={:?})",
+        yt_live.len(),
+        yt_live[0].handle,
+        yt_live[0].avg_views
+    );
     println!("[EXPOSURE 2.0] ARIA-route, 1-Klik Launchpad, 3-Hook Generator, Inline Editor & Follow-up Radar live geverifieerd!");
 
     // Noodstop aan -> moet direct elke Exposure-actie én runtime::tick pauzeren!
