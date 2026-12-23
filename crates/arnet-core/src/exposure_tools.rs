@@ -605,6 +605,109 @@ pub fn install_venv_packages(paths: &Paths, packages: &[String]) -> Result<Vec<S
     Ok(list)
 }
 
+/// Start of herstart een lokale SearXNG-container uitsluitend gebonden op `127.0.0.1:8888`.
+/// Veilig: vaste Docker-argumenten zonder shell, nooit gebonden op `0.0.0.0`, en geblokkeerd bij noodstop.
+pub fn start_searxng_docker(paths: &Paths) -> Result<String, String> {
+    if emergency_active(paths) {
+        return Err("De noodstop staat aan: SearXNG starten is geblokkeerd".into());
+    }
+    let (docker_found, docker_running) = docker_state();
+    if !docker_found {
+        return Err("Docker is niet geïnstalleerd op deze computer. Installeer Docker Desktop om SearXNG lokaal te draaien.".into());
+    }
+    if !docker_running {
+        return Err("Docker Desktop draait nog niet. Start eerst Docker Desktop en probeer daarna opnieuw.".into());
+    }
+    if probe_http_service(DEFAULT_SEARXNG_URL, "/").unwrap_or(false) {
+        return Ok("SearXNG draait al op http://127.0.0.1:8888 en is direct klaar voor discovery.".into());
+    }
+
+    // Probeer eerst een bestaande container te herstarten
+    let mut start = proces::stil("docker");
+    start.args(["start", "arnet-searxng"]);
+    if let Ok(out) = proces::output_binnen(&mut start, Duration::from_secs(20)) {
+        if out.status.success() {
+            append_log(paths, "gebruiker", "SearXNG gestart (Docker)", "container arnet-searxng op 127.0.0.1:8888")?;
+            return Ok("Bestaande SearXNG-container gestart op http://127.0.0.1:8888.".into());
+        }
+    }
+
+    // Anders een nieuwe lokale container aanmaken (alleen localhost 127.0.0.1:8888)
+    let mut run = proces::stil("docker");
+    run.args([
+        "run",
+        "-d",
+        "--name",
+        "arnet-searxng",
+        "--restart",
+        "unless-stopped",
+        "-p",
+        "127.0.0.1:8888:8080",
+        "-e",
+        "SEARXNG_BASE_URL=http://127.0.0.1:8888/",
+        "searxng/searxng:latest",
+    ]);
+    let out = proces::output_binnen(&mut run, Duration::from_secs(180))
+        .map_err(|e| format!("Kon Docker niet uitvoeren: {e}"))?;
+    if !out.status.success() {
+        let msg = first_line(&out.stderr);
+        return Err(format!("SearXNG starten mislukt: {}", if msg.is_empty() { first_line(&out.stdout) } else { msg }));
+    }
+    append_log(paths, "gebruiker", "SearXNG geïnstalleerd & gestart (Docker)", "arnet-searxng op 127.0.0.1:8888")?;
+    Ok("SearXNG is lokaal gestart op http://127.0.0.1:8888. Wacht enkele seconden en klik op Opnieuw controleren.".into())
+}
+
+/// Maakt lokale `.srt`-ondertitels met `faster-whisper` uit `exposure-venv` (voor 9:16 promo-clips).
+pub fn transcribe_to_srt_faster_whisper(
+    paths: &Paths,
+    media_path: &Path,
+    output_srt: &Path,
+    language: &str,
+) -> Result<usize, String> {
+    if emergency_active(paths) {
+        return Err("De noodstop staat aan: ondertitels genereren is geblokkeerd".into());
+    }
+    let py = venv_python_exe(paths);
+    if !py.is_file() {
+        return Err("faster-whisper venv ontbreekt; installeer het basispakket onder Exposure → Software & Tools".into());
+    }
+    if !media_path.is_file() {
+        return Err("Mediabestand voor ondertitels niet gevonden".into());
+    }
+    let lang = if language.eq_ignore_ascii_case("en") { "en" } else { "nl" };
+    let script = r#"
+import sys
+from faster_whisper import WhisperModel
+src, dst, lang = sys.argv[1], sys.argv[2], sys.argv[3]
+model = WhisperModel("tiny", device="cpu", compute_type="int8")
+segments, _ = model.transcribe(src, language=lang, vad_filter=True)
+def fmt(t):
+    h = int(t // 3600); m = int((t % 3600) // 60); s = int(t % 60); ms = int((t - int(t)) * 1000)
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+count = 0
+with open(dst, "w", encoding="utf-8") as f:
+    for seg in segments:
+        txt = (seg.text or "").strip()
+        if not txt:
+            continue
+        count += 1
+        f.write(f"{count}\n{fmt(seg.start)} --> {fmt(seg.end)}\n{txt}\n\n")
+print(count)
+"#;
+    let mut cmd = proces::stil(&py);
+    cmd.args(["-c", script])
+        .arg(media_path)
+        .arg(output_srt)
+        .arg(lang);
+    let out = proces::output_binnen(&mut cmd, Duration::from_secs(180))
+        .map_err(|e| format!("faster-whisper kon niet draaien: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("faster-whisper fout: {}", first_line(&out.stderr)));
+    }
+    let n = String::from_utf8_lossy(&out.stdout).trim().parse::<usize>().unwrap_or(0);
+    Ok(n)
+}
+
 // --- Echte hulpprogramma's voor Discovery, Clipping & Verificatie ---
 
 /// Parset een `yt-dlp --dump-single-json` antwoord zonder ooit ontbrekende cijfers te verzinnen.

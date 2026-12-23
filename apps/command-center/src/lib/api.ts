@@ -38,6 +38,8 @@ import type {
   ExposurePlanDetail,
   ExposurePlanStep,
   ExposurePlanTickResult,
+  ExposureQuickLaunchInput,
+  ExposureQuickLaunchResult,
   ComputerFolder,
   ComputerProgram,
   ComputerOverview,
@@ -1309,6 +1311,7 @@ export interface Backend {
   exposureToolsStatus(postizUrl?: string | null): Promise<ExposureToolsReport>;
   exposureInstallTools(packages: string[]): Promise<ExposureToolsReport>;
   exposureFetchMediaMetadata(url: string): Promise<ExposureMediaMetadata>;
+  exposureStartSearxng(): Promise<string>;
   exposureListCampaigns(): Promise<ExposureCampaign[]>;
   exposureSaveCampaign(id: number | null, input: ExposureCampaignInput): Promise<ExposureCampaign>;
   exposureDeleteCampaign(id: number): Promise<void>;
@@ -1335,6 +1338,7 @@ export interface Backend {
   exposureMarkOutreachSent(outreachId: number): Promise<ExposureOutreach>;
   exposureRecordOutreachReply(outreachId: number, input: ExposureOutreachReplyInput): Promise<ExposureOutreach>;
   exposureDueFollowups(campaignId: number): Promise<ExposureOutreach[]>;
+  exposureCreateFollowupDraft(outreachId: number): Promise<ExposureOutreach>;
   exposureListDeals(campaignId: number): Promise<ExposureDeal[]>;
   exposureCreateDeal(campaignId: number, input: ExposureNewDealInput): Promise<ExposureDeal>;
   exposureProposeDealApproval(dealId: number): Promise<ExposureDeal>;
@@ -1345,15 +1349,18 @@ export interface Backend {
   exposureOwnChannels(postizUrl?: string | null): Promise<ExposureOwnChannelStatus[]>;
   exposureListPublications(campaignId: number): Promise<ExposurePublication[]>;
   exposureCreatePublication(campaignId: number, input: ExposureNewPublicationInput): Promise<ExposurePublication>;
+  exposureUpdatePublication(pubId: number, title: string, description: string, hashtags: string[], scheduledAt?: string | null): Promise<ExposurePublication>;
   exposureProposePublication(pubId: number): Promise<ExposurePublication>;
   exposureDeletePublication(pubId: number): Promise<void>;
   exposureGenerateContentPack(campaignId: number, extraNotes: string): Promise<ExposurePublication[]>;
+  exposureGenerateMultiHookPack(campaignId: number, platform: string, extraNotes: string): Promise<ExposurePublication[]>;
   exposureBuildVerticalClip(campaignId: number, input: ExposureClipBuildInput): Promise<ExposureClipBuildResult>;
   exposureExportManualPack(pubId: number): Promise<ExposureManualExportPack>;
   /** Exposure Fase 5: Groot Exposure-Plan & Autonome Uitvoering */
   exposureListPlans(campaignId: number): Promise<ExposurePlan[]>;
   exposureGetPlan(planId: number): Promise<ExposurePlanDetail>;
   exposureGeneratePlan(campaignId: number, horizonDays: number): Promise<ExposurePlanDetail>;
+  exposureQuickLaunch(input: ExposureQuickLaunchInput): Promise<ExposureQuickLaunchResult>;
   exposureApprovePlan(planId: number): Promise<ExposurePlanDetail>;
   exposureSetPlanStatus(planId: number, status: string): Promise<ExposurePlanDetail>;
   exposureExecutePlanStep(stepId: number): Promise<ExposurePlanStep>;
@@ -2083,6 +2090,7 @@ export const tauriBackend: Backend = {
   exposureToolsStatus: (postizUrl) => invoke("exposure_tools_status", { postizUrl: postizUrl ?? null }),
   exposureInstallTools: (packages) => invoke("exposure_install_tools", { packages }),
   exposureFetchMediaMetadata: (url) => invoke("exposure_fetch_media_metadata", { url }),
+  exposureStartSearxng: () => invoke("exposure_start_searxng"),
   exposureListCampaigns: () => invoke("exposure_list_campaigns"),
   exposureSaveCampaign: (id, input) => invoke("exposure_save_campaign", { id, input }),
   exposureDeleteCampaign: (id) => invoke("exposure_delete_campaign", { id }),
@@ -2110,6 +2118,7 @@ export const tauriBackend: Backend = {
   exposureMarkOutreachSent: (outreachId) => invoke("exposure_mark_outreach_sent", { outreachId }),
   exposureRecordOutreachReply: (outreachId, input) => invoke("exposure_record_outreach_reply", { outreachId, input }),
   exposureDueFollowups: (campaignId) => invoke("exposure_due_followups", { campaignId }),
+  exposureCreateFollowupDraft: (outreachId) => invoke("exposure_create_followup_draft", { outreachId }),
   exposureListDeals: (campaignId) => invoke("exposure_list_deals", { campaignId }),
   exposureCreateDeal: (campaignId, input) => invoke("exposure_create_deal", { campaignId, input }),
   exposureProposeDealApproval: (dealId) => invoke("exposure_propose_deal_approval", { dealId }),
@@ -2119,14 +2128,19 @@ export const tauriBackend: Backend = {
   exposureOwnChannels: (postizUrl) => invoke("exposure_own_channels", { postizUrl: postizUrl ?? null }),
   exposureListPublications: (campaignId) => invoke("exposure_list_publications", { campaignId }),
   exposureCreatePublication: (campaignId, input) => invoke("exposure_create_publication", { campaignId, input }),
+  exposureUpdatePublication: (pubId, title, description, hashtags, scheduledAt) =>
+    invoke("exposure_update_publication", { pubId, title, description, hashtags, scheduledAt: scheduledAt ?? null }),
   exposureProposePublication: (pubId) => invoke("exposure_propose_publication", { pubId }),
   exposureDeletePublication: (pubId) => invoke("exposure_delete_publication", { pubId }),
   exposureGenerateContentPack: (campaignId, extraNotes) => invoke("exposure_generate_content_pack", { campaignId, extraNotes }),
+  exposureGenerateMultiHookPack: (campaignId, platform, extraNotes) =>
+    invoke("exposure_generate_multi_hook_pack", { campaignId, platform, extraNotes }),
   exposureBuildVerticalClip: (campaignId, input) => invoke("exposure_build_vertical_clip", { campaignId, input }),
   exposureExportManualPack: (pubId) => invoke("exposure_export_manual_pack", { pubId }),
   exposureListPlans: (campaignId) => invoke("exposure_list_plans", { campaignId }),
   exposureGetPlan: (planId) => invoke("exposure_get_plan", { planId }),
   exposureGeneratePlan: (campaignId, horizonDays) => invoke("exposure_generate_plan", { campaignId, horizonDays }),
+  exposureQuickLaunch: (input) => invoke("exposure_quick_launch", { input }),
   exposureApprovePlan: (planId) => invoke("exposure_approve_plan", { planId }),
   exposureSetPlanStatus: (planId, status) => invoke("exposure_set_plan_status", { planId, status }),
   exposureExecutePlanStep: (stepId) => invoke("exposure_execute_plan_step", { stepId }),

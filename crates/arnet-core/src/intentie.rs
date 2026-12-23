@@ -305,6 +305,8 @@ pub fn route(text: &str) -> Route {
         "logboek"
     } else if has(&["automatiser", "automation", "routine", "voorraadsync"]) {
         "automatiseringen"
+    } else if has(&["exposure", "clipper"]) {
+        "exposure"
     } else {
         return Route::Overig;
     };

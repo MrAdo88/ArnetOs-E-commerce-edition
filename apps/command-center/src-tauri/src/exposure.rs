@@ -11,7 +11,9 @@ use arnet_core::exposure_outreach::{
     self, DraftBatchInput, DraftBatchResult, ExposureClipVerification, ExposureDeal, ExposureOutreach, NewDealInput,
     OutreachReplyInput, VerifyClipInput,
 };
-use arnet_core::exposure_plan::{self, ExposurePlan, ExposurePlanDetail, ExposurePlanStep, PlanTickResult};
+use arnet_core::exposure_plan::{
+    self, ExposurePlan, ExposurePlanDetail, ExposurePlanStep, PlanTickResult, QuickLaunchInput, QuickLaunchResult,
+};
 use arnet_core::exposure_publish::{
     self, ClipBuildInput, ClipBuildResult, ExposurePublication, ManualExportPack, NewPublicationInput, OwnChannelStatus,
 };
@@ -44,6 +46,11 @@ pub async fn exposure_install_tools(packages: Vec<String>) -> Result<ExposureToo
 #[tauri::command]
 pub async fn exposure_fetch_media_metadata(url: String) -> Result<MediaMetadata, String> {
     blocking(move || exposure_tools::fetch_media_metadata(&paths()?, &url)).await
+}
+
+#[tauri::command]
+pub async fn exposure_start_searxng() -> Result<String, String> {
+    blocking(move || exposure_tools::start_searxng_docker(&paths()?)).await
 }
 
 // --- Fase 2: Campagnes, promo-assets, media-kit & deal-calculator ---
@@ -205,6 +212,11 @@ pub fn exposure_due_followups(campaign_id: i64) -> Result<Vec<ExposureOutreach>,
 }
 
 #[tauri::command]
+pub fn exposure_create_followup_draft(outreach_id: i64) -> Result<ExposureOutreach, String> {
+    exposure_outreach::create_followup_draft(&conn()?, &paths()?, outreach_id)
+}
+
+#[tauri::command]
 pub fn exposure_list_deals(campaign_id: i64) -> Result<Vec<ExposureDeal>, String> {
     exposure_outreach::list_deals(&conn()?, campaign_id)
 }
@@ -267,6 +279,39 @@ pub fn exposure_delete_publication(pub_id: i64) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn exposure_update_publication(
+    pub_id: i64,
+    title: String,
+    description: String,
+    hashtags: Vec<String>,
+    scheduled_at: Option<String>,
+) -> Result<ExposurePublication, String> {
+    exposure_publish::update_publication_draft(
+        &conn()?,
+        &paths()?,
+        pub_id,
+        &title,
+        &description,
+        &hashtags,
+        scheduled_at.as_deref(),
+    )
+}
+
+#[tauri::command]
+pub async fn exposure_generate_multi_hook_pack(
+    campaign_id: i64,
+    platform: String,
+    extra_notes: String,
+) -> Result<Vec<ExposurePublication>, String> {
+    blocking(move || {
+        let p = paths()?;
+        let s = store::load_settings(&p)?;
+        exposure_publish::generate_multi_hook_pack(&conn()?, &p, &s, &Endpoints::default(), campaign_id, &platform, &extra_notes)
+    })
+    .await
+}
+
+#[tauri::command]
 pub fn exposure_generate_content_pack(campaign_id: i64, extra_notes: String) -> Result<Vec<ExposurePublication>, String> {
     exposure_publish::generate_content_pack(&conn()?, &paths()?, campaign_id, &extra_notes)
 }
@@ -294,8 +339,23 @@ pub fn exposure_get_plan(plan_id: i64) -> Result<ExposurePlanDetail, String> {
 }
 
 #[tauri::command]
-pub fn exposure_generate_plan(campaign_id: i64, horizon_days: i64) -> Result<ExposurePlanDetail, String> {
-    exposure_plan::generate_exposure_plan(&conn()?, &paths()?, campaign_id, horizon_days)
+pub async fn exposure_generate_plan(campaign_id: i64, horizon_days: i64) -> Result<ExposurePlanDetail, String> {
+    blocking(move || {
+        let p = paths()?;
+        let s = store::load_settings(&p)?;
+        exposure_plan::generate_exposure_plan_with_ai(&conn()?, &p, Some(&s), Some(&Endpoints::default()), campaign_id, horizon_days)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn exposure_quick_launch(input: QuickLaunchInput) -> Result<QuickLaunchResult, String> {
+    blocking(move || {
+        let p = paths()?;
+        let s = store::load_settings(&p)?;
+        exposure_plan::quick_launch_exposure(&conn()?, &p, &s, &Endpoints::default(), input)
+    })
+    .await
 }
 
 #[tauri::command]

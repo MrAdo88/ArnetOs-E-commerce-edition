@@ -58,6 +58,9 @@ pub struct DraftBatchInput {
     pub deal_offer_summary: String,
     #[serde(default = "default_followup_days")]
     pub follow_up_after_days: i64,
+    /// Optionele toonkeuze: `"dm_vlot"` | `"email_zakelijk"` | `"reddit_community"` | `None` (automatisch op kanaal).
+    #[serde(default)]
+    pub tone: Option<String>,
 }
 
 fn default_followup_days() -> i64 {
@@ -249,11 +252,20 @@ pub fn has_placeholder(text: &str) -> bool {
     false
 }
 
-/// Schrijft een natuurlijk, gepersonaliseerd tarief- & promo-verzoek op maat van het account.
+/// Schrijft een natuurlijk, gepersonaliseerd tarief- & promo-verzoek op maat van het account en de gekozen toon.
 pub fn build_personalized_message(
     campaign: &ExposureCampaign,
     prospect: &ExposureProspect,
     deal_offer_summary: &str,
+) -> (String, String) {
+    build_personalized_message_with_tone(campaign, prospect, deal_offer_summary, None)
+}
+
+pub fn build_personalized_message_with_tone(
+    campaign: &ExposureCampaign,
+    prospect: &ExposureProspect,
+    deal_offer_summary: &str,
+    tone: Option<&str>,
 ) -> (String, String) {
     let product = if campaign.product_name.trim().is_empty() {
         campaign.name.as_str()
@@ -273,6 +285,66 @@ pub fn build_personalized_message(
         exposure::deal_model_label(&campaign.preferred_deal_model).to_string()
     };
     let is_en = prospect.language.eq_ignore_ascii_case("en") || campaign.language.eq_ignore_ascii_case("en");
+    let chosen_tone = tone
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| match prospect.contact_channel.as_str() {
+            "modmail" => "reddit_community",
+            "email" => "email_zakelijk",
+            _ => "dm_vlot",
+        });
+
+    if chosen_tone == "reddit_community" {
+        let subject = if is_en {
+            format!("Mod approval / sponsor inquiry for {product} in {}", prospect.handle)
+        } else {
+            format!("Vraag aan mods over sponsor/promo voor {product} in {}", prospect.handle)
+        };
+        let body = if is_en {
+            format!(
+                "Hi {} mods,\n\n\
+                 Before posting anything, we want to respectfully check your community rules. \
+                 We run {product} ({}) and would love to know if sponsored posts, AMA's or giveaways are allowed in {} and what the guidelines/rates are.{link_line}\n\n\
+                 Thanks for your time!",
+                prospect.handle,
+                if campaign.niche.is_empty() { "our niche" } else { &campaign.niche },
+                prospect.handle
+            )
+        } else {
+            format!(
+                "Hoi moderators van {},\n\n\
+                 We willen jullie communityregels netjes respecteren voordat we iets delen. \
+                 We bouwen aan {product} en vragen ons af of een gesponsorde post, waardevolle demo of actie in {} mogelijk is, en wat jullie voorwaarden of tarieven daarvoor zijn.{link_line}\n\n\
+                 Alvast bedankt voor jullie reactie!",
+                prospect.handle, prospect.handle
+            )
+        };
+        return (subject, body);
+    }
+
+    if chosen_tone == "dm_vlot" {
+        let subject = if is_en {
+            format!("Quick collab / promo question ({product})")
+        } else {
+            format!("Korte promo / clipper vraag ({product})")
+        };
+        let body = if is_en {
+            format!(
+                "Hey {}! Love your {} clips ({}). We're promoting {product} and looking for clippers/pages to push it.{link_line}\n\n\
+                 Open to a paid promo or clipping deal ({offer})? What do you charge per clip/post?\n\
+                 (No interest? Just let me know and I won't follow up.)",
+                prospect.display_name, prospect.platform, prospect.handle
+            )
+        } else {
+            format!(
+                "Hey {}! Sterke content op {} ({}). We willen {product} hard laten groeien en zoeken clippers/pagina's voor promo.{link_line}\n\n\
+                 Sta je open voor een betaalde promo of clipper-deal ({offer})? Wat vraag jij per clip/post?\n\
+                 (Geen interesse? Zeg het gerust, dan stuur ik niets meer.)",
+                prospect.display_name, prospect.platform, prospect.handle
+            )
+        };
+        return (subject, body);
+    }
 
     if is_en {
         let subject = format!("Promo / clipping inquiry for {product} ({})", prospect.handle);
@@ -361,7 +433,12 @@ pub fn draft_batch_outreach(
         } else {
             "dm"
         };
-        let (subject, body) = build_personalized_message(&campaign, &p, &input.deal_offer_summary);
+        let (subject, body) = build_personalized_message_with_tone(
+            &campaign,
+            &p,
+            &input.deal_offer_summary,
+            input.tone.as_deref(),
+        );
         let ts = now();
         conn.execute(
             "INSERT INTO exposure_outreach
@@ -572,6 +649,60 @@ pub fn due_followups(conn: &Connection, campaign_id: i64) -> Result<Vec<Exposure
         .map_err(err)?;
     let rows = stmt.query_map(params![campaign_id, cutoff], outreach_row).map_err(err)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(err)
+}
+
+/// Zet met één klik een beleefd opvolg-concept klaar voor een eerder verzonden outreach-bericht (Follow-up Radar).
+pub fn create_followup_draft(conn: &Connection, paths: &Paths, outreach_id: i64) -> Result<ExposureOutreach, String> {
+    if emergency_active(paths) {
+        return Err("De noodstop staat aan: follow-up opstellen is geblokkeerd".into());
+    }
+    let orig = get_outreach(conn, outreach_id)?;
+    let prospect = exposure_discovery::get_prospect(conn, orig.prospect_id)?;
+    if prospect.status == "opt_out" {
+        return Err("Dit account staat op opt-out en mag geen follow-up meer ontvangen".into());
+    }
+    let campaign = exposure::get_campaign(conn, orig.campaign_id)?;
+    let product = if campaign.product_name.trim().is_empty() {
+        campaign.name.as_str()
+    } else {
+        campaign.product_name.as_str()
+    };
+    let is_en = prospect.language.eq_ignore_ascii_case("en") || campaign.language.eq_ignore_ascii_case("en");
+    let subject = if is_en {
+        format!("Re: {} (quick follow-up)", orig.subject)
+    } else {
+        format!("Re: {} (korte herinnering)", orig.subject)
+    };
+    let body = if is_en {
+        format!(
+            "Hi {},\n\n\
+             Just a quick friendly bump on my earlier message about promoting {product}. \
+             Are you open to sharing your rate for a clip/post? If not, no worries at all — just let me know and I won't follow up again.\n\n\
+             Best regards",
+            prospect.display_name
+        )
+    } else {
+        format!(
+            "Hoi {},\n\n\
+             Even een korte, vriendelijke herinnering op mijn eerdere berichtje over promo voor {product}. \
+             Mocht je nog plek hebben, dan hoor ik graag wat je tarief is. Geen interesse? Geen probleem — laat het even weten, dan stuur ik niets meer.\n\n\
+             Groeten",
+            prospect.display_name
+        )
+    };
+    let ts = now();
+    conn.execute(
+        "INSERT INTO exposure_outreach
+         (campaign_id, prospect_id, channel, subject, body, deal_offer_summary, status, follow_up_after_days, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'concept', ?7, ?8)",
+        params![orig.campaign_id, orig.prospect_id, orig.channel, subject, body, orig.deal_offer_summary, orig.follow_up_after_days, ts],
+    )
+    .map_err(err)?;
+    let new_id = conn.last_insert_rowid();
+    conn.execute("UPDATE exposure_outreach SET next_follow_up_at = NULL WHERE id = ?1", [outreach_id])
+        .map_err(err)?;
+    append_log(paths, OUTREACH_AGENT, "Exposure follow-up concept gemaakt", &format!("voor {} (opvolging van #{outreach_id})", prospect.handle))?;
+    get_outreach(conn, new_id)
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -975,6 +1106,7 @@ mod tests {
                 prospect_ids: vec![pid],
                 deal_offer_summary: "€2,50 per 1.000 views tot max €200".into(),
                 follow_up_after_days: 3,
+                tone: None,
             },
         )
         .unwrap();
@@ -997,7 +1129,7 @@ mod tests {
         let b2 = draft_batch_outreach(
             &conn,
             &paths,
-            DraftBatchInput { campaign_id: cid, prospect_ids: vec![pid], deal_offer_summary: String::new(), follow_up_after_days: 3 },
+            DraftBatchInput { campaign_id: cid, prospect_ids: vec![pid], deal_offer_summary: String::new(), follow_up_after_days: 3, tone: None },
         )
         .unwrap();
         assert!(propose_outreach_send(&conn, &paths, b2.items[0].id, Some(1)).unwrap_err().contains("Daglimiet"));
@@ -1020,7 +1152,7 @@ mod tests {
         let b3 = draft_batch_outreach(
             &conn,
             &paths,
-            DraftBatchInput { campaign_id: cid, prospect_ids: vec![pid], deal_offer_summary: String::new(), follow_up_after_days: 3 },
+            DraftBatchInput { campaign_id: cid, prospect_ids: vec![pid], deal_offer_summary: String::new(), follow_up_after_days: 3, tone: None },
         )
         .unwrap();
         assert_eq!(b3.created, 0);

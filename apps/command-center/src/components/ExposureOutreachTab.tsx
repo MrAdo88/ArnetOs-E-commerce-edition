@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Calculator, CheckCircle2, FileCheck2, Handshake, Send } from "lucide-react";
+import { BellRing, Calculator, CheckCircle2, ClipboardCopy, Edit3, ExternalLink, FileCheck2, Handshake, Save, Send, TrendingDown } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { formatCents } from "../lib/format";
@@ -31,11 +31,17 @@ interface Props {
 export function ExposureOutreachTab({ campaign, blocked, onNotify, onUpdated }: Props) {
   const { backend } = useApp();
   const [outreach, setOutreach] = useState<ExposureOutreach[]>([]);
+  const [dueFollowups, setDueFollowups] = useState<ExposureOutreach[]>([]);
   const [todayCount, setTodayCount] = useState(0);
   const [prospects, setProspects] = useState<ExposureProspect[]>([]);
   const [deals, setDeals] = useState<ExposureDeal[]>([]);
   const [verifications, setVerifications] = useState<Record<number, ExposureClipVerification[]>>({});
   const [busy, setBusy] = useState<string | null>(null);
+
+  // Inline bericht bewerken
+  const [editId, setEditId] = useState<number | null>(null);
+  const [editSubject, setEditSubject] = useState("");
+  const [editBody, setEditBody] = useState("");
 
   // Reactie & tarief vastleggen
   const [replyOpenId, setReplyOpenId] = useState<number | null>(null);
@@ -78,18 +84,21 @@ export function ExposureOutreachTab({ campaign, blocked, onNotify, onUpdated }: 
   const load = useCallback(async () => {
     if (!campaign) {
       setOutreach([]);
+      setDueFollowups([]);
       setDeals([]);
       setProspects([]);
       return;
     }
     try {
-      const [o, cnt, ps, ds] = await Promise.all([
+      const [o, due, cnt, ps, ds] = await Promise.all([
         backend.exposureListOutreach(campaign.id),
+        backend.exposureDueFollowups(campaign.id),
         backend.exposureOutreachTodayCount(campaign.id),
         backend.exposureListProspects(campaign.id),
         backend.exposureListDeals(campaign.id),
       ]);
       setOutreach(o);
+      setDueFollowups(due);
       setTodayCount(cnt);
       setProspects(ps);
       setDeals(ds);
@@ -181,17 +190,86 @@ export function ExposureOutreachTab({ campaign, blocked, onNotify, onUpdated }: 
     }
   };
 
+  const handleCopyAndOpen = (o: ExposureOutreach) => {
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(o.body);
+    }
+    const p = prospects.find((x) => x.id === o.prospect_id);
+    if (p?.profile_url) {
+      void backend.openLink(p.profile_url);
+      onNotify({ ok: true, text: `Bericht voor ${o.prospect_handle} gekopieerd en profiel geopend.` });
+    } else {
+      onNotify({ ok: true, text: `Bericht voor ${o.prospect_handle} gekopieerd naar klembord.` });
+    }
+  };
+
+  // Tarievenvergelijker (alle ontvangen tarieven gerangschikt op verwachte eCPM / prijs)
+  const quotedRates = outreach
+    .filter((o) => o.asked_rate_cents !== null && o.asked_rate_cents > 0)
+    .map((o) => {
+      const p = prospects.find((x) => x.id === o.prospect_id);
+      const rate = o.asked_rate_cents ?? 0;
+      const avgViews = p?.avg_views ?? null;
+      const estEcpm = avgViews && avgViews > 0 ? Math.round((rate * 1000) / avgViews) : null;
+      return { o, p, rate, avgViews, estEcpm };
+    })
+    .sort((a, b) => (a.estEcpm ?? a.rate) - (b.estEcpm ?? b.rate));
+
   return (
     <div className="stack">
+      {/* 0. Follow-up Radar (alleen zichtbaar als er verstreken follow-ups klaarstaan) */}
+      {campaign && dueFollowups.length > 0 && (
+        <div className="card stack" style={{ borderLeft: "3px solid #f59e0b" }}>
+          <div className="row" style={{ alignItems: "center", gap: 8 }}>
+            <BellRing size={17} aria-hidden />
+            <h3 style={{ margin: 0 }}>Follow-up Radar ({dueFollowups.length} opvolging(en) klaar)</h3>
+          </div>
+          <p className="muted small">
+            Deze clippers/accounts hebben na de ingestelde wachttijd nog niet gereageerd. Zet met 1 klik een beleefde
+            herinnering klaar als concept.
+          </p>
+          <ul className="cm-list">
+            {dueFollowups.map((f) => (
+              <li key={f.id} className="cm-item">
+                <div className="cm-item-head">
+                  <b>
+                    {f.prospect_handle} ({f.prospect_platform} · via {f.channel})
+                  </b>
+                  <button
+                    className="btn primary small"
+                    disabled={blocked || busy !== null}
+                    onClick={async () => {
+                      setBusy(`fu-${f.id}`);
+                      try {
+                        await backend.exposureCreateFollowupDraft(f.id);
+                        await load();
+                        onUpdated();
+                        onNotify({ ok: true, text: `Beleefd opvolg-concept voor ${f.prospect_handle} klaargezet.` });
+                      } catch (e) {
+                        onNotify({ ok: false, text: errorText(e) });
+                      } finally {
+                        setBusy(null);
+                      }
+                    }}
+                  >
+                    Opvolg-concept klaarzetten
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {/* 1. Outreach wachtrij & tariefaanvragen */}
       {campaign && (
         <div className="card stack">
           <div className="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
             <div>
-              <h3>Outreach &amp; Tariefaanvragen</h3>
+              <h3>Stap 3 · Outreach &amp; Tariefaanvragen</h3>
               <p className="muted small">
-                Vandaag aangevraagd/verzonden: <b>{todayCount} / 20</b> (anti-spam daglimiet). Elk bericht gaat eerst via{" "}
-                <b>Goedkeuringen</b>.
+                Vandaag aangevraagd/verzonden: <b>{todayCount} / 20</b> (anti-spam daglimiet). Pas elk conceptbericht
+                direct aan, bied aan bij <b>Goedkeuringen</b> en leg daarna ontvangen tarieven vast.
               </p>
             </div>
           </div>
@@ -212,19 +290,68 @@ export function ExposureOutreachTab({ campaign, blocked, onNotify, onUpdated }: 
                       {o.status}
                     </span>
                   </div>
-                  <p className="small">
-                    <b>{o.subject}</b>
-                  </p>
-                  <p className="muted small" style={{ whiteSpace: "pre-wrap" }}>
-                    {o.body}
-                  </p>
+
+                  {editId === o.id ? (
+                    <div className="stack" style={{ marginTop: 8 }}>
+                      <input value={editSubject} onChange={(e) => setEditSubject(e.target.value)} placeholder="Onderwerp" />
+                      <textarea rows={5} value={editBody} onChange={(e) => setEditBody(e.target.value)} />
+                      <div className="row" style={{ gap: 6 }}>
+                        <button
+                          className="btn primary small"
+                          disabled={busy !== null}
+                          onClick={async () => {
+                            setBusy(`edit-o-${o.id}`);
+                            try {
+                              await backend.exposureUpdateOutreachDraft(o.id, editSubject, editBody);
+                              setEditId(null);
+                              await load();
+                              onNotify({ ok: true, text: `Conceptbericht voor ${o.prospect_handle} opgeslagen.` });
+                            } catch (e) {
+                              onNotify({ ok: false, text: errorText(e) });
+                            } finally {
+                              setBusy(null);
+                            }
+                          }}
+                        >
+                          <Save size={13} aria-hidden /> Wijzigingen opslaan
+                        </button>
+                        <button className="btn ghost small" onClick={() => setEditId(null)}>
+                          Annuleren
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <p className="small">
+                        <b>{o.subject}</b>
+                      </p>
+                      <p className="muted small" style={{ whiteSpace: "pre-wrap" }}>
+                        {o.body}
+                      </p>
+                    </>
+                  )}
+
                   {o.reply_text && (
                     <p className="cm-ok small">
                       Reactie: &ldquo;{o.reply_text}&rdquo;
                       {o.asked_rate_cents !== null && ` · Gevraagd tarief: ${formatCents(o.asked_rate_cents)}`}
                     </p>
                   )}
+
                   <div className="row" style={{ gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+                    {o.status === "concept" && editId !== o.id && (
+                      <button
+                        className="btn ghost small"
+                        disabled={blocked || busy !== null}
+                        onClick={() => {
+                          setEditId(o.id);
+                          setEditSubject(o.subject);
+                          setEditBody(o.body);
+                        }}
+                      >
+                        <Edit3 size={13} aria-hidden /> Bewerken
+                      </button>
+                    )}
                     {o.status === "concept" && (
                       <button
                         className="btn primary small"
@@ -246,6 +373,9 @@ export function ExposureOutreachTab({ campaign, blocked, onNotify, onUpdated }: 
                         <Send size={13} aria-hidden /> Aanbieden ter goedkeuring
                       </button>
                     )}
+                    <button className="btn ghost small" onClick={() => handleCopyAndOpen(o)}>
+                      <ClipboardCopy size={13} aria-hidden /> Kopieer &amp; open profiel <ExternalLink size={12} aria-hidden />
+                    </button>
                     {o.status === "wacht_goedkeuring" && (
                       <button
                         className="btn small"
@@ -327,6 +457,37 @@ export function ExposureOutreachTab({ campaign, blocked, onNotify, onUpdated }: 
               ))}
             </ul>
           )}
+        </div>
+      )}
+
+      {/* 1b. Tarievenvergelijker (eCPM-overzicht) zodra tarieven binnen zijn */}
+      {campaign && quotedRates.length > 0 && (
+        <div className="card stack">
+          <div className="row" style={{ alignItems: "center", gap: 8 }}>
+            <TrendingDown size={17} aria-hidden />
+            <h3 style={{ margin: 0 }}>Tarievenvergelijker (beste eCPM eerst)</h3>
+          </div>
+          <p className="muted small">
+            Vergelijk direct wat clippers vragen tegenover hun gemiddelde bereik, zodat je alleen de beste deals sluit.
+          </p>
+          <ul className="cm-list">
+            {quotedRates.map(({ o, rate, avgViews, estEcpm }) => (
+              <li key={o.id} className="cm-item">
+                <div className="cm-item-head">
+                  <b>
+                    {o.prospect_handle} ({o.prospect_platform})
+                  </b>
+                  <span className="sw-st ok">
+                    Gevraagd: {formatCents(rate)}
+                    {estEcpm !== null ? ` · geschatte eCPM ${formatCents(estEcpm)}/1k` : ""}
+                  </span>
+                </div>
+                <p className="muted small">
+                  Gem. views: {avgViews ? avgViews.toLocaleString("nl-NL") : "onbekend"} · Reactie: &ldquo;{o.reply_text}&rdquo;
+                </p>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 

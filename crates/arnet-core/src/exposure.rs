@@ -138,6 +138,22 @@ pub struct CampaignCounts {
     pub publications_live: i64,
     pub plan_steps_done: i64,
     pub plan_steps_total: i64,
+    #[serde(default)]
+    pub outreach_total: i64,
+    #[serde(default)]
+    pub outreach_replied: i64,
+    #[serde(default)]
+    pub outreach_due_followups: i64,
+    #[serde(default)]
+    pub deals_total: i64,
+    #[serde(default)]
+    pub deals_committed_cents: Cents,
+    #[serde(default)]
+    pub verified_views_total: i64,
+    #[serde(default)]
+    pub verified_payout_cents: Cents,
+    #[serde(default)]
+    pub publications_total: i64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -572,9 +588,63 @@ pub fn campaign_overview(conn: &Connection, id: i64) -> Result<CampaignOverview,
         plan_steps_total: count(
             "SELECT COUNT(*) FROM exposure_plan_steps s JOIN exposure_plans p ON p.id = s.plan_id WHERE p.campaign_id = ?1",
         )?,
+        outreach_total: count("SELECT COUNT(*) FROM exposure_outreach WHERE campaign_id = ?1")?,
+        outreach_replied: count("SELECT COUNT(*) FROM exposure_outreach WHERE campaign_id = ?1 AND status = 'reactie'")?,
+        outreach_due_followups: conn
+            .query_row(
+                "SELECT COUNT(*) FROM exposure_outreach WHERE campaign_id = ?1 AND status = 'verzonden' AND next_follow_up_at IS NOT NULL AND next_follow_up_at <= ?2",
+                params![id, now()],
+                |r| r.get(0),
+            )
+            .map_err(err)?,
+        deals_total: count("SELECT COUNT(*) FROM exposure_deals WHERE campaign_id = ?1")?,
+        deals_committed_cents: count(
+            "SELECT COALESCE(SUM(CASE WHEN max_payout_cents > 0 THEN max_payout_cents ELSE base_fee_cents END), 0) FROM exposure_deals WHERE campaign_id = ?1 AND status IN ('wacht_goedkeuring', 'actief', 'geverifieerd', 'uitbetaald')",
+        )?,
+        verified_views_total: count(
+            "SELECT COALESCE(SUM(COALESCE(v.measured_views, 0)), 0) FROM exposure_clip_verifications v JOIN exposure_deals d ON d.id = v.deal_id WHERE d.campaign_id = ?1",
+        )?,
+        verified_payout_cents: count(
+            "SELECT COALESCE(SUM(v.calculated_payout_cents), 0) FROM exposure_clip_verifications v JOIN exposure_deals d ON d.id = v.deal_id WHERE d.campaign_id = ?1",
+        )?,
+        publications_total: count("SELECT COUNT(*) FROM exposure_publications WHERE campaign_id = ?1")?,
     };
     let remaining_budget_cents = (campaign.max_budget_cents - campaign.spent_cents).max(0);
     Ok(CampaignOverview { campaign, assets, counts, remaining_budget_cents })
+}
+
+/// Korte, eerlijke Nederlandse samenvatting van alle Exposure-campagnes (voor ARIA en de opdrachtbalk).
+pub fn exposure_status_summary(conn: &Connection) -> Result<String, String> {
+    let campaigns = list_campaigns(conn)?;
+    if campaigns.is_empty() {
+        return Ok("Je hebt nog geen Exposure-campagnes. Open Exposure in de zijbalk en gebruik het 1-klik Launchpad om met een product, promo-video, afbeelding of link te starten.".into());
+    }
+    let mut out = format!("Exposure-overzicht ({} campagne{}):\n", campaigns.len(), if campaigns.len() == 1 { "" } else { "s" });
+    for c in campaigns.iter().take(5) {
+        if let Ok(ov) = campaign_overview(conn, c.id) {
+            let ct = &ov.counts;
+            let views = if ct.verified_views_total > 0 {
+                format!(" · {} geverifieerde views", ct.verified_views_total)
+            } else {
+                String::new()
+            };
+            out.push_str(&format!(
+                "- {} [{}]: {} promo-assets · {} clippers/accounts · {} outreach verzonden ({} reacties) · {} deals · {}/{} planstappen klaar · budget resterend {}{}\n",
+                c.name,
+                c.status,
+                ct.assets,
+                ct.prospects,
+                ct.outreach_sent,
+                ct.outreach_replied,
+                ct.deals_active,
+                ct.plan_steps_done,
+                ct.plan_steps_total,
+                euro(ov.remaining_budget_cents),
+                views,
+            ));
+        }
+    }
+    Ok(out.trim_end().to_string())
 }
 
 // --- Deal- & CPM-calculator (gehele centen, harde cap) ---

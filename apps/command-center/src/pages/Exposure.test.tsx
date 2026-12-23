@@ -134,4 +134,32 @@ describe("Exposure menu-optie en scherm (Fase 2)", () => {
     fireEvent.click(screen.getByRole("button", { name: /Volgende stap nu uitvoeren/i }));
     await waitFor(() => expect(screen.getAllByText(/7 conceptposts aangemaakt/i).length).toBeGreaterThanOrEqual(1));
   }, 15_000);
+
+  it("Exposure 2.0: 1-Klik Launchpad, 5-stappen Roadmap, Snelgids, 3-Hook Generator en Virale Hooks werken end-to-end", async () => {
+    render(<App backend={createMockBackend()} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /^Exposure$/i }));
+    // Snelgids openen
+    fireEvent.click(await screen.findByRole("button", { name: /Hoe werkt Exposure\?/i }));
+    expect(screen.getByText(/1\. Wat is een clipper of theme page\?/i)).toBeTruthy();
+
+    // 1-Klik Launchpad invullen en starten
+    fireEvent.change(screen.getByPlaceholderText(/Bijv\. Mijn Product of Merk/i), { target: { value: "ARNET Hoodie" } });
+    fireEvent.change(screen.getByPlaceholderText(/https:\/\/mijnmerk\.nl\/product/i), { target: { value: "https://arnet.nl/hoodie" } });
+    fireEvent.click(screen.getByRole("button", { name: /Start volledige Exposure-opzet/i }));
+    await waitFor(() => expect(screen.getByText(/Exposure-machine gestart voor/i)).toBeTruthy());
+
+    // Live Exposure-Funnel zichtbaar
+    expect(screen.getByText(/Live Exposure-Funnel & Budgetbewaking/i)).toBeTruthy();
+
+    // Tab 4: 3-Hook Generator + Inline Bewerken
+    fireEvent.click(screen.getByRole("tab", { name: /Eigen Accounts & Content/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Genereer 3 virale varianten/i }));
+    await waitFor(() => expect(screen.getByText(/Eigen posts inplannen & publiceren \(10\)/i)).toBeTruthy());
+
+    // Tab 5: Virale Video-Hooks en budgetverdeling zichtbaar
+    fireEvent.click(screen.getByRole("tab", { name: /Groot Exposure-Plan/i }));
+    await waitFor(() => expect(screen.getByText(/Virale Video-Hooks & Openingszinnen/i)).toBeTruthy());
+    expect(screen.getByText(/Voorgestelde budgetverdeling/i)).toBeTruthy();
+  }, 15_000);
 });

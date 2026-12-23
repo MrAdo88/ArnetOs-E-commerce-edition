@@ -108,6 +108,9 @@ pub struct ClipBuildInput {
     /// Optioneel eerst stiltes wegknippen via `auto-editor`.
     #[serde(default)]
     pub trim_silences_auto_editor: bool,
+    /// Optioneel automatisch ondertitels genereren met `faster-whisper` en inbranden met FFmpeg.
+    #[serde(default)]
+    pub burn_subtitles: bool,
 }
 
 fn default_clip_secs() -> u32 {
@@ -436,6 +439,135 @@ pub fn delete_publication(conn: &Connection, paths: &Paths, pub_id: i64) -> Resu
     Ok(())
 }
 
+/// Werkt een eigen conceptpost bij (titel, beschrijving, hashtags en optionele planning).
+pub fn update_publication_draft(
+    conn: &Connection,
+    paths: &Paths,
+    pub_id: i64,
+    title: &str,
+    description: &str,
+    hashtags: &[String],
+    scheduled_at: Option<&str>,
+) -> Result<ExposurePublication, String> {
+    if emergency_active(paths) {
+        return Err("De noodstop staat aan: conceptpost bewerken is geblokkeerd".into());
+    }
+    let p = get_publication(conn, pub_id)?;
+    if p.status != "concept" {
+        return Err("Alleen een conceptpost kan nog worden bewerkt".into());
+    }
+    let desc = description.trim();
+    if desc.is_empty() || desc.chars().count() > 4000 {
+        return Err("Schrijf een beschrijving van 1 tot 4000 tekens".into());
+    }
+    let clean_title: String = title.trim().chars().take(160).collect();
+    let tags_json = serde_json::to_string(&clean_tags(hashtags)).unwrap_or_else(|_| "[]".into());
+    let sched = scheduled_at.map(str::trim).filter(|s| !s.is_empty());
+    conn.execute(
+        "UPDATE exposure_publications SET title = ?1, description = ?2, hashtags_json = ?3, scheduled_at = ?4 WHERE id = ?5",
+        params![clean_title, desc, tags_json, sched, pub_id],
+    )
+    .map_err(err)?;
+    append_log(paths, "gebruiker", "Exposure conceptpost bewerkt", &format!("post #{pub_id} ({})", p.platform))?;
+    get_publication(conn, pub_id)
+}
+
+/// Maakt 3 verschillende virale invalshoeken (Probleem→Oplossing, Resultaat/Bewijs, Nieuwsgierigheid/Hook)
+/// voor één gekozen platform — met ARNET Brain AI indien beschikbaar, anders sterke offline sjablonen.
+pub fn generate_multi_hook_pack(
+    conn: &Connection,
+    paths: &Paths,
+    settings: &Settings,
+    endpoints: &crate::ai::Endpoints,
+    campaign_id: i64,
+    platform: &str,
+    extra_notes: &str,
+) -> Result<Vec<ExposurePublication>, String> {
+    if emergency_active(paths) {
+        return Err("De noodstop staat aan: multi-hook content maken is geblokkeerd".into());
+    }
+    let plat = platform.trim().to_ascii_lowercase();
+    if !OWN_PLATFORMS.contains(&plat.as_str()) {
+        return Err(format!("Onbekend platform '{platform}'"));
+    }
+    let c = exposure::get_campaign(conn, campaign_id)?;
+    let product = if c.product_name.trim().is_empty() { c.name.as_str() } else { c.product_name.as_str() };
+    let niche = if c.niche.trim().is_empty() { "online groei" } else { c.niche.as_str() };
+    let audience = if c.target_audience.trim().is_empty() { "jouw doelgroep" } else { c.target_audience.as_str() };
+    let extra = extra_notes.trim();
+    let first_asset_id = exposure::list_assets(conn, c.id)?.first().map(|a| a.id);
+
+    // Probeer optioneel 3 op maat gemaakte hooks via ARNET Brain AI (faalt stil terug op offline sjablonen)
+    let ai_hooks: Option<Vec<(String, String)>> = {
+        let sys = "Je bent een Nederlandse short-form video & social-media copywriter. \
+                   Antwoord UITSLUITEND met geldig JSON: {\"varianten\":[{\"titel\":\"...\",\"tekst\":\"...\"}]} met exact 3 varianten: \
+                   1) Probleem->Oplossing, 2) Resultaat/Bewijs, 3) Nieuwsgierigheid/Hook. \
+                   Verzin NOOIT prijzen, kortingspercentages of neppe reviews.";
+        let prompt = format!(
+            "Platform: {plat}\nProduct: {product}\nNiche: {niche}\nDoelgroep: {audience}\nDoel: {}\nExtra context: {}",
+            c.goal,
+            if extra.is_empty() { "geen" } else { extra }
+        );
+        crate::agentconfig::generate_json(conn, settings, endpoints, PUBLISH_AGENT, sys, &prompt)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+            .and_then(|v| {
+                let arr = v["varianten"].as_array()?;
+                let list: Vec<(String, String)> = arr
+                    .iter()
+                    .filter_map(|x| {
+                        let t = x["titel"].as_str()?.trim();
+                        let b = x["tekst"].as_str()?.trim();
+                        if t.is_empty() || b.is_empty() { None } else { Some((t.to_string(), b.to_string())) }
+                    })
+                    .take(3)
+                    .collect();
+                if list.len() == 3 { Some(list) } else { None }
+            })
+    };
+
+    let variants: Vec<(String, String)> = ai_hooks.unwrap_or_else(|| {
+        let note_line = if extra.is_empty() { String::new() } else { format!("\n{extra}") };
+        vec![
+            (
+                format!("[Hoek 1 · Probleem] Waarom {audience} vastloopt in {niche}"),
+                format!("Herken je dit in {niche}? De meeste mensen verliezen hier elke week tijd op. Met {product} los je precies dat op — direct en zonder gedoe.{note_line}\n\nCheck de link in bio/beschrijving."),
+            ),
+            (
+                format!("[Hoek 2 · Bewijs] Zo werkt {product} in de praktijk (30s)"),
+                format!("Geen praatjes, gewoon laten zien hoe {product} werkt voor {audience}.{note_line}\n\nReageer 'INFO' of bekijk direct de link."),
+            ),
+            (
+                format!("[Hoek 3 · Hook] Dit had ik eerder willen weten over {product}"),
+                format!("Stop even met scrollen als je bezig bent met {niche}: {product} pakt het compleet anders aan.{note_line}\n\nBewaar deze video en test het zelf via de link."),
+            ),
+        ]
+    });
+
+    let base_tags = vec![slug_tag(product), slug_tag(niche), format!("#{plat}"), "#exposure".into()];
+    let mut created = Vec::with_capacity(variants.len());
+    for (title, desc) in variants {
+        let clean_title = title.replace(['[', ']'], "");
+        let p = create_publication_draft(
+            conn,
+            paths,
+            c.id,
+            NewPublicationInput {
+                asset_id: first_asset_id,
+                platform: plat.clone(),
+                route: None,
+                title: clean_title,
+                description: desc,
+                hashtags: base_tags.clone(),
+                scheduled_at: None,
+            },
+        )?;
+        created.push(p);
+    }
+    append_log(paths, PUBLISH_AGENT, "Exposure 3-hook varianten gemaakt", &format!("campagne #{}, platform {plat}", c.id))?;
+    Ok(created)
+}
+
 /// Stuurt een goedgekeurde post naar een lokale of eigen Postiz-instantie (`/public/v1/posts`).
 pub fn publish_via_postiz(
     conn: &Connection,
@@ -694,13 +826,42 @@ pub fn build_vertical_promo_clip(
         auto_edited = true;
     }
 
-    // Stap 2: FFmpeg 9:16 vertical render (1080×1920, H.264/AAC, faststart)
+    // Stap 2 (optioneel): lokale ondertitels genereren via faster-whisper (exposure-venv)
+    let temp_srt = out_dir.join(format!("{stem}-subs-tmp.srt"));
+    let mut burned_subs = false;
+    if input.burn_subtitles {
+        match exposure_tools::transcribe_to_srt_faster_whisper(paths, &work_src, &temp_srt, &campaign.language) {
+            Ok(n) if n > 0 && temp_srt.is_file() => {
+                burned_subs = true;
+            }
+            Ok(_) => {
+                let _ = std::fs::remove_file(&temp_srt);
+            }
+            Err(e) => {
+                if temp_trimmed.exists() {
+                    let _ = std::fs::remove_file(&temp_trimmed);
+                }
+                return Err(e);
+            }
+        }
+    }
+
+    // Stap 3: FFmpeg 9:16 vertical render (1080×1920, H.264/AAC, faststart + optionele ondertitels)
     let out_path = video::free_path(&out_dir, &format!("{stem}-9x16"), "mp4");
     let max_secs = input.max_seconds.clamp(5, 60);
-    let vf = if input.crop_mode == "blur_pad" {
-        "[0:v]split=2[bg][fg];[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=20:5[bgb];[fg]scale=1080:1920:force_original_aspect_ratio=decrease[fgs];[bgb][fgs]overlay=(W-w)/2:(H-h)/2"
+    let sub_filter = if burned_subs {
+        // Escape Windows-pad voor FFmpeg subtitles-filter (C:\a\b.srt -> C\:/a/b.srt)
+        let esc = temp_srt
+            .display()
+            .to_string()
+            .replace('\\', "/")
+            .replace(':', "\\:")
+            .replace('\'', "\\'");
+        Some(format!(
+            "subtitles='{esc}':force_style='FontSize=18,PrimaryColour=&H0000FFFF,OutlineColour=&H00000000,Outline=2,Shadow=1,Alignment=2,MarginV=120'"
+        ))
     } else {
-        "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920"
+        None
     };
 
     let mut cmd = proces::stil(video::FFMPEG);
@@ -708,9 +869,19 @@ pub fn build_vertical_promo_clip(
         .arg(&work_src)
         .args(["-t", &max_secs.to_string()]);
     if input.crop_mode == "blur_pad" {
-        cmd.args(["-filter_complex", vf]);
+        let base_fc = "[0:v]split=2[bg][fg];[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=20:5[bgb];[fg]scale=1080:1920:force_original_aspect_ratio=decrease[fgs];[bgb][fgs]overlay=(W-w)/2:(H-h)/2";
+        let fc = match &sub_filter {
+            Some(sf) => format!("{base_fc}[ov];[ov]{sf}"),
+            None => base_fc.to_string(),
+        };
+        cmd.args(["-filter_complex", &fc]);
     } else {
-        cmd.args(["-vf", vf]);
+        let base_vf = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920";
+        let vf = match &sub_filter {
+            Some(sf) => format!("{base_vf},{sf}"),
+            None => base_vf.to_string(),
+        };
+        cmd.args(["-vf", &vf]);
     }
     cmd.args([
         "-c:v",
@@ -733,6 +904,9 @@ pub fn build_vertical_promo_clip(
     if temp_trimmed.exists() {
         let _ = std::fs::remove_file(&temp_trimmed);
     }
+    if temp_srt.exists() {
+        let _ = std::fs::remove_file(&temp_srt);
+    }
     if !out.status.success() || !out_path.is_file() {
         let stderr = String::from_utf8_lossy(&out.stderr);
         let tail = stderr.lines().rev().take(3).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join(" / ");
@@ -752,7 +926,11 @@ pub fn build_vertical_promo_clip(
             kind: "generated_clip".into(),
             source_path_or_url: out_path.display().to_string(),
             title: clip_title,
-            caption: format!("Automatisch gemaakte 9:16 clip ({max_secs}s{})", if auto_edited { ", stiltes geknipt" } else { "" }),
+            caption: format!(
+                "Automatisch gemaakte 9:16 clip ({max_secs}s{}{})",
+                if auto_edited { ", stiltes geknipt" } else { "" },
+                if burned_subs { ", ondertitels ingebrand" } else { "" },
+            ),
             hashtags: vec![slug_tag(&campaign.product_name), "#shorts".into(), "#reels".into()],
             duration_secs: Some(max_secs as f64),
         },
@@ -763,7 +941,10 @@ pub fn build_vertical_promo_clip(
         asset,
         output_path: out_path.display().to_string(),
         auto_edited,
-        detail: format!("9:16 MP4 (1080×1920, max {max_secs}s) klaar voor TikTok, Reels, Shorts en Snapchat."),
+        detail: format!(
+            "9:16 MP4 (1080×1920, max {max_secs}s{}) klaar voor TikTok, Reels, Shorts en Snapchat.",
+            if burned_subs { ", incl. faster-whisper ondertitels" } else { "" }
+        ),
     })
 }
 

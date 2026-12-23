@@ -248,12 +248,13 @@ pub(crate) fn answer_question(conn: &Connection, paths: &Paths, settings: &Setti
             Ok(format!("Vandaag {} regel(s) in het actielogboek. Laatste: {}{}.", today.len(), items.join("; "), more(today.len(), 5)))
         }
         "automatiseringen" | "automatisering" | "routines" | "routine" | "voorraadsync" => automations_answer(conn),
+        "exposure" | "clippers" | "clipper" => crate::exposure::exposure_status_summary(conn),
         _ => Err(format!("Over dat onderwerp kan ik nog geen vraag beantwoorden. {KAN_NU}")),
     }
 }
 
 /// De onderwerpen waar `answer_question` antwoord op heeft (de eerste naam per groep).
-const TOPICS: [&str; 7] = ["verkoop", "bestverkocht", "facturen", "goedkeuringen", "taken", "logboek", "automatiseringen"];
+const TOPICS: [&str; 8] = ["verkoop", "bestverkocht", "facturen", "goedkeuringen", "taken", "logboek", "automatiseringen", "exposure"];
 
 /// Het onderwerp zoals een mens of een (klein) AI-model het schrijft, terug naar één bekend onderwerp:
 /// "Facturen", "open facturen" of "aantal open facturen" → "facturen". Alleen als precies één soort
@@ -270,6 +271,7 @@ fn canonical_topic(raw: &str) -> Option<&'static str> {
             "taken" | "taak" => "taken",
             "logboek" | "actielogboek" => "logboek",
             "automatiseringen" | "automatisering" | "routines" | "routine" | "voorraadsync" => "automatiseringen",
+            "exposure" | "clippers" | "clipper" => "exposure",
             _ => return None,
         })
     };

@@ -64,6 +64,11 @@ export interface Settings {
   shopify_shop: string;
   shopify_client_id: string;
   whatsapp_phone: string;
+  whatsapp_twoway_enabled?: boolean;
+  whatsapp_allowed_numbers?: string;
+  whatsapp_public_url?: string;
+  whatsapp_webhook_port?: number;
+  aria_confirmation_ttl_secs?: number;
   notify_desktop: boolean;
   quiet_from: number;
   quiet_until: number;
@@ -222,6 +227,10 @@ export type SecretName =
   | "shopify_client_secret"
   | "shopify_access_token"
   | "callmebot_api_key"
+  | "whatsapp_access_token"
+  | "whatsapp_phone_number_id"
+  | "whatsapp_verify_token"
+  | "whatsapp_app_secret"
   | "smtp_password"
   | "meta_access_token"
   | "obs_password"
@@ -4939,6 +4948,14 @@ export interface ExposureCampaignCounts {
   publications_live: number;
   plan_steps_done: number;
   plan_steps_total: number;
+  outreach_total?: number;
+  outreach_replied?: number;
+  outreach_due_followups?: number;
+  deals_total?: number;
+  deals_committed_cents?: number;
+  verified_views_total?: number;
+  verified_payout_cents?: number;
+  publications_total?: number;
 }
 
 export interface ExposureCampaignOverview {
@@ -5053,6 +5070,7 @@ export interface ExposureDraftBatchInput {
   prospect_ids: number[];
   deal_offer_summary?: string;
   follow_up_after_days?: number;
+  tone?: "dm_vlot" | "email_zakelijk" | "reddit_community" | "";
 }
 
 export interface ExposureDraftBatchResult {
@@ -5172,6 +5190,7 @@ export interface ExposureClipBuildInput {
   max_seconds?: number;
   crop_mode?: "center_crop" | "blur_pad";
   trim_silences_auto_editor?: boolean;
+  burn_subtitles?: boolean;
 }
 
 export interface ExposureClipBuildResult {
@@ -5225,4 +5244,26 @@ export interface ExposurePlanTickResult {
   executed: boolean;
   step: ExposurePlanStep | null;
   message: string;
+}
+
+export interface ExposureQuickLaunchInput {
+  name: string;
+  product_name?: string;
+  website_url?: string;
+  niche?: string;
+  target_audience?: string;
+  goal?: string;
+  preferred_deal_model?: ExposureDealModel | string;
+  max_budget_cents?: number;
+  promo_media_kind?: "video" | "image" | "link" | null;
+  promo_media_path_or_url?: string;
+  extra_notes?: string;
+  horizon_days?: number;
+}
+
+export interface ExposureQuickLaunchResult {
+  campaign: ExposureCampaign;
+  assets_created: number;
+  posts_created: number;
+  plan: ExposurePlanDetail;
 }

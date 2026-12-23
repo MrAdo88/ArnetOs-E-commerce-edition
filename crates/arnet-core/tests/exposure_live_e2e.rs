@@ -176,6 +176,7 @@ fn live_e2e_alle_vijf_fasen_met_echte_tools_en_runtime() {
             prospect_ids: vec![clipper.id],
             deal_offer_summary: "€2,00 per 1.000 views tot max €250".into(),
             follow_up_after_days: 3,
+            tone: Some("dm_vlot".into()),
         },
     )
     .unwrap();
@@ -275,6 +276,7 @@ fn live_e2e_alle_vijf_fasen_met_echte_tools_en_runtime() {
             max_seconds: 10,
             crop_mode: "center_crop".into(),
             trim_silences_auto_editor: true,
+            burn_subtitles: false,
         },
     )
     .unwrap();
@@ -315,6 +317,40 @@ fn live_e2e_alle_vijf_fasen_met_echte_tools_en_runtime() {
     assert_eq!(opt_done.status, "klaar");
     assert!(growth_memory::lessons(&conn, None).unwrap().iter().any(|l| l.title.contains("Live Test Campagne 2026")));
     println!("[FASE 5] Groeigeheugen bijgewerkt: {}", opt_done.outcome);
+
+    // --- EXPOSURE 2.0 LIVE CHECKS: ARIA-route, Launchpad, Multi-Hook, Inline Post Edit & Follow-up ---
+    let offline_settings = Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+    assert_eq!(
+        arnet_core::intentie::route("Hoe staat mijn exposure ervoor?"),
+        arnet_core::intentie::Route::DataVraag { onderwerp: "exposure", periode: "week" }
+    );
+    let aria_summary = exposure::exposure_status_summary(&conn).unwrap();
+    assert!(aria_summary.contains("Live Test Campagne 2026"));
+    let hooks3 = exposure_publish::generate_multi_hook_pack(&conn, &paths, &offline_settings, &Endpoints::default(), campaign.id, "tiktok", "Snel & lokaal").unwrap();
+    assert_eq!(hooks3.len(), 3);
+    let edited_post = exposure_publish::update_publication_draft(&conn, &paths, hooks3[0].id, "Aangepaste Hook", "Aangepaste beschrijving", &["#arnet".into()], None).unwrap();
+    assert_eq!(edited_post.title, "Aangepaste Hook");
+    let fu = exposure_outreach::create_followup_draft(&conn, &paths, out_id).unwrap();
+    assert!(fu.subject.contains("Re:"));
+    let ql = exposure_plan::quick_launch_exposure(
+        &conn,
+        &paths,
+        &offline_settings,
+        &Endpoints::default(),
+        exposure_plan::QuickLaunchInput {
+            name: "Quick Launch Live".into(),
+            product_name: "ARNET Pro".into(),
+            website_url: "https://arnet-os.nl/pro".into(),
+            niche: "ai".into(),
+            max_budget_cents: 30_000,
+            horizon_days: 30,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(ql.posts_created, 7);
+    assert!(ql.plan.plan.kpi_targets["virale_hooks"].as_array().is_some_and(|a| !a.is_empty()));
+    println!("[EXPOSURE 2.0] ARIA-route, 1-Klik Launchpad, 3-Hook Generator, Inline Editor & Follow-up Radar live geverifieerd!");
 
     // Noodstop aan -> moet direct elke Exposure-actie én runtime::tick pauzeren!
     set_emergency_stop(&paths, true, "Live E2E veiligheidstest").unwrap();

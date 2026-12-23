@@ -145,6 +145,136 @@ pub fn generate_exposure_plan(
     campaign_id: i64,
     horizon_days: i64,
 ) -> Result<ExposurePlanDetail, String> {
+    generate_exposure_plan_with_ai(conn, paths, None, None, campaign_id, horizon_days)
+}
+
+#[derive(Clone, Debug, Deserialize, Default)]
+pub struct QuickLaunchInput {
+    pub name: String,
+    #[serde(default)]
+    pub product_name: String,
+    #[serde(default)]
+    pub website_url: String,
+    #[serde(default)]
+    pub niche: String,
+    #[serde(default)]
+    pub target_audience: String,
+    #[serde(default)]
+    pub goal: String,
+    #[serde(default)]
+    pub preferred_deal_model: String,
+    #[serde(default)]
+    pub max_budget_cents: i64,
+    #[serde(default)]
+    pub promo_media_kind: Option<String>,
+    #[serde(default)]
+    pub promo_media_path_or_url: String,
+    #[serde(default)]
+    pub extra_notes: String,
+    #[serde(default)]
+    pub horizon_days: i64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct QuickLaunchResult {
+    pub campaign: ExposureCampaign,
+    pub assets_created: usize,
+    pub posts_created: usize,
+    pub plan: ExposurePlanDetail,
+}
+
+/// 1-Klik Exposure Launchpad: maakt campagne + promo-asset + 7-platform contentpakket + Groot Exposure-Plan in één keer klaar.
+pub fn quick_launch_exposure(
+    conn: &Connection,
+    paths: &Paths,
+    settings: &Settings,
+    endpoints: &Endpoints,
+    input: QuickLaunchInput,
+) -> Result<QuickLaunchResult, String> {
+    if emergency_active(paths) {
+        return Err("De noodstop staat aan: Launchpad starten is geblokkeerd".into());
+    }
+    let campaign = exposure::save_campaign(
+        conn,
+        paths,
+        None,
+        exposure::CampaignInput {
+            name: input.name.clone(),
+            product_name: input.product_name.clone(),
+            website_url: input.website_url.clone(),
+            niche: input.niche.clone(),
+            target_audience: input.target_audience.clone(),
+            goal: if input.goal.trim().is_empty() { "bereik".into() } else { input.goal.clone() },
+            preferred_deal_model: if input.preferred_deal_model.trim().is_empty() { "cpm".into() } else { input.preferred_deal_model.clone() },
+            max_budget_cents: input.max_budget_cents.max(0),
+            autonomy_mode: "batch".into(),
+            status: Some("actief".into()),
+            ..Default::default()
+        },
+    )?;
+
+    let mut assets_created = 0usize;
+    let media_src = input.promo_media_path_or_url.trim();
+    if !media_src.is_empty() {
+        let kind = input
+            .promo_media_kind
+            .as_deref()
+            .filter(|k| ["video", "image", "link"].contains(k))
+            .unwrap_or_else(|| {
+                let lower = media_src.to_ascii_lowercase();
+                if lower.starts_with("http://") || lower.starts_with("https://") {
+                    "link"
+                } else if lower.ends_with(".png") || lower.ends_with(".jpg") || lower.ends_with(".jpeg") || lower.ends_with(".webp") {
+                    "image"
+                } else {
+                    "video"
+                }
+            });
+        exposure::add_asset(
+            conn,
+            paths,
+            campaign.id,
+            exposure::AssetInput {
+                kind: kind.into(),
+                source_path_or_url: media_src.into(),
+                title: format!("Hoofd-promo — {}", if campaign.product_name.is_empty() { &campaign.name } else { &campaign.product_name }),
+                caption: input.extra_notes.trim().to_string(),
+                hashtags: vec![],
+                duration_secs: None,
+            },
+        )?;
+        assets_created += 1;
+    }
+
+    let posts = exposure_publish::generate_content_pack(conn, paths, campaign.id, &input.extra_notes)?;
+    let days = if input.horizon_days > 0 && input.horizon_days <= 14 { 14 } else { 30 };
+    let plan = generate_exposure_plan_with_ai(conn, paths, Some(settings), Some(endpoints), campaign.id, days)?;
+    let fresh_campaign = exposure::get_campaign(conn, campaign.id)?;
+
+    append_log(
+        paths,
+        PLAN_AGENT,
+        "Exposure Launchpad afgerond",
+        &format!("campagne #{} met {} asset(s), {} posts en {}-dagen plan", fresh_campaign.id, assets_created, posts.len(), days),
+    )?;
+    Ok(QuickLaunchResult {
+        campaign: fresh_campaign,
+        assets_created,
+        posts_created: posts.len(),
+        plan,
+    })
+}
+
+/// Genereert een rijk 14- of 30-dagen Groot Exposure-Plan met virale hooks, budgetverdeling,
+/// kanaalfocus en optionele ARNET Brain AI-verrijking (automatische eerlijke offline fallback).
+pub fn generate_exposure_plan_with_ai(
+    conn: &Connection,
+    paths: &Paths,
+    settings: Option<&Settings>,
+    endpoints: Option<&Endpoints>,
+    campaign_id: i64,
+    horizon_days: i64,
+) -> Result<ExposurePlanDetail, String> {
     if emergency_active(paths) {
         return Err("De noodstop staat aan: Exposure-plan genereren is geblokkeerd".into());
     }
@@ -152,6 +282,7 @@ pub fn generate_exposure_plan(
     let days = if horizon_days <= 14 { 14 } else { 30 };
     let product = if c.product_name.trim().is_empty() { c.name.as_str() } else { c.product_name.as_str() };
     let niche = if c.niche.trim().is_empty() { "jouw niche" } else { c.niche.as_str() };
+    let audience = if c.target_audience.trim().is_empty() { "jouw doelgroep" } else { c.target_audience.as_str() };
     let lessons = growth_memory::lessons(conn, None).unwrap_or_default();
     let lesson_block = if lessons.is_empty() {
         "- Nog geen eerdere lessen in het groeigeheugen; dit plan legt automatisch de eerste metingen vast.\n".to_string()
@@ -163,27 +294,104 @@ pub fn generate_exposure_plan(
             .collect::<String>()
     };
 
+    // Optioneel echte AI-verrijking via ARNET Brain (virale hooks + pijnpunten + invalshoeken)
+    let ai_strategy: Option<Value> = match (settings, endpoints) {
+        (Some(s), Some(ep)) => {
+            let sys = "Je bent een ervaren Nederlandse social-growth & clipper-campagne strateeg. \
+                       Antwoord UITSLUITEND met geldig JSON met exact deze velden: \
+                       {\"pijnpunten\":[\"...\",\"...\",\"...\"],\"virale_hooks\":[\"...\",\"...\",\"...\",\"...\",\"...\"],\"strategie_kern\":\"...\"}. \
+                       Verzin NOOIT prijzen, neppe cijfers of valse beloftes.";
+            let prompt = format!(
+                "Product/Merk: {product}\nCampagne: {}\nNiche: {niche}\nDoelgroep: {audience}\nDoel: {}\nDealmodel: {}\nHorizon: {days} dagen",
+                c.name, c.goal, c.preferred_deal_model
+            );
+            crate::agentconfig::generate_json(conn, s, ep, PLAN_AGENT, sys, &prompt)
+                .ok()
+                .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+                .filter(|v| v["virale_hooks"].as_array().is_some_and(|a| !a.is_empty()))
+        }
+        _ => None,
+    };
+
+    let ai_generated = ai_strategy.is_some();
+    let viral_hooks: Vec<String> = ai_strategy
+        .as_ref()
+        .and_then(|v| v["virale_hooks"].as_array())
+        .map(|arr| arr.iter().filter_map(|x| x.as_str().map(str::trim).filter(|s| !s.is_empty()).map(ToString::to_string)).take(6).collect())
+        .filter(|v: &Vec<String>| !v.is_empty())
+        .unwrap_or_else(|| {
+            vec![
+                format!("Stop met scrollen als je met {niche} bezig bent — kijk hoe {product} dit oplost"),
+                format!("Waarom bijna iedereen in {niche} dezelfde fout maakt (en de snellere manier met {product})"),
+                format!("30 seconden demo van {product} voor {audience}: geen praatjes, direct resultaat"),
+                format!("Dit had ik maanden eerder willen weten over {product}"),
+                format!("Eerlijk getest: wat doet {product} echt in de praktijk?"),
+            ]
+        });
+    let pain_points: Vec<String> = ai_strategy
+        .as_ref()
+        .and_then(|v| v["pijnpunten"].as_array())
+        .map(|arr| arr.iter().filter_map(|x| x.as_str().map(str::trim).filter(|s| !s.is_empty()).map(ToString::to_string)).take(4).collect())
+        .filter(|v: &Vec<String>| !v.is_empty())
+        .unwrap_or_else(|| {
+            vec![
+                format!("Weinig organisch bereik in {niche} zonder groot eigen publiek"),
+                format!("Te veel tijd kwijt aan losse promo zonder meetbare UTM-link"),
+                format!("Onzekerheid over wat clippers/accounts vragen en wat echt views oplevert"),
+            ]
+        });
+    let strategy_core: String = ai_strategy
+        .as_ref()
+        .and_then(|v| v["strategie_kern"].as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .unwrap_or_else(|| {
+            format!(
+                "Combineer eigen dagelijkse 9:16 korte video's voor {product} met een brede golf clippers en niche-pagina's onder een strikt budgetplafond."
+            )
+        });
+
     let target_prospects = if days == 30 { 40 } else { 20 };
     let target_posts = if days == 30 { 28 } else { 14 };
+    let budget_split = vec![
+        json!({"label": "CPM / Clipper-deals (prestatiegericht)", "pct": 60, "cents": (c.max_budget_cents * 60) / 100}),
+        json!({"label": "Theme pages & niche-shoutouts", "pct": 25, "cents": (c.max_budget_cents * 25) / 100}),
+        json!({"label": "Reserve voor winnende opschaling (golf 2)", "pct": 15, "cents": c.max_budget_cents - ((c.max_budget_cents * 85) / 100)}),
+    ];
     let kpis = json!({
         "doel_gevonden_clippers": target_prospects,
         "doel_eigen_posts": target_posts,
         "voorkeur_dealmodel": c.preferred_deal_model,
         "budgetplafond_centen": c.max_budget_cents,
         "horizon_dagen": days,
-        "let_op": "Dit zijn vooraf gekozen streefdoelen, geen behaalde resultaten."
+        "ai_generated": ai_generated,
+        "strategie_kern": strategy_core,
+        "pijnpunten": pain_points,
+        "virale_hooks": viral_hooks,
+        "budget_verdeling": budget_split,
+        "let_op": "Dit zijn vooraf gekozen streefdoelen en strategie-voorstellen, geen behaalde resultaten."
     });
+
+    let hooks_md = viral_hooks
+        .iter()
+        .enumerate()
+        .map(|(i, h)| format!("{}. \"{h}\"\n", i + 1))
+        .collect::<String>();
 
     let summary = format!(
         "# Groot Exposure-Plan ({days} dagen) — {product}\n\n\
+         **Kernstrategie:** {strategy_core}\n\n\
          ## 1. Positionering & Aanpak\n\
          - **Campagne:** {} ({niche}, doel: {})\n\
          - **Eigen kanalen:** TikTok, Instagram, Facebook, YouTube Shorts, X, Reddit en Snapchat (export)\n\
          - **Externe bereikmotor:** Clippers, theme pages, creators en communities met dealmodel **{}**\n\
          - **Hard budgetplafond:** {}\n\n\
-         ## 2. Meegewogen leerpunten uit het ARNET Groeigeheugen\n\
+         ## 2. Virale Video-Hooks ({})\n\
+         {hooks_md}\n\
+         ## 3. Meegewogen leerpunten uit het ARNET Groeigeheugen\n\
          {lesson_block}\n\
-         ## 3. Uitvoeringsfasen\n\
+         ## 4. Uitvoeringsfasen\n\
          1. **Content & Media-Kit klaarzetten:** 7-platform contentpakket + 9:16 promo-clips.\n\
          2. **Discovery-golf:** doelgericht {target_prospects} clippers en niche-accounts opsporen over alle 6 platforms.\n\
          3. **Gecontroleerde Outreach:** gepersonaliseerde tariefaanvragen opstellen en via Goedkeuringen versturen binnen daglimieten.\n\
@@ -193,6 +401,7 @@ pub fn generate_exposure_plan(
         c.goal,
         exposure::deal_model_label(&c.preferred_deal_model),
         if c.max_budget_cents > 0 { euro(c.max_budget_cents) } else { "€0,00 (organisch / in overleg)".into() },
+        if ai_generated { "opgesteld door ARNET Brain AI" } else { "offline niche-sjabloon" },
     );
 
     let title = format!("{days}-dagen Exposure-plan voor {product}");
@@ -355,6 +564,7 @@ pub fn execute_plan_step(
                         prospect_ids: target_ids,
                         deal_offer_summary: exposure::deal_model_label(&campaign.preferred_deal_model).into(),
                         follow_up_after_days: 4,
+                        tone: None,
                     },
                 )?;
                 (

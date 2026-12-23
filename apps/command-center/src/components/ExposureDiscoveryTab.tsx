@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Download, Mail, Plus, RefreshCw, Search, Send, Trash2, UserPlus } from "lucide-react";
+import { Download, ExternalLink, Mail, Plus, RefreshCw, Search, Send, Sparkles, Trash2, UserPlus, Wrench } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import type { ExposureCampaign, ExposurePlatform, ExposureProspect, ExposureProspectCategory } from "../lib/types";
@@ -13,15 +13,33 @@ const ALL_PLATFORMS: { id: ExposurePlatform; label: string }[] = [
   { id: "reddit", label: "Reddit" },
 ];
 
+const DISCOVERY_PRESETS: { label: string; platforms: ExposurePlatform[]; suffix: string }[] = [
+  { label: "TikTok Clippers", platforms: ["tiktok"], suffix: "clips edits promo" },
+  { label: "YouTube Shorts Pages", platforms: ["youtube"], suffix: "shorts clips highlights" },
+  { label: "Instagram Reels Theme Pages", platforms: ["instagram"], suffix: "reels theme page daily" },
+  { label: "X Promo Accounts", platforms: ["x"], suffix: "promo viral threads" },
+  { label: "Reddit Niche Communities", platforms: ["reddit"], suffix: "" },
+];
+
 interface Props {
   campaign: ExposureCampaign | null;
   blocked: boolean;
+  searxngReady?: boolean;
   onNotify: (msg: { ok: boolean; text: string }) => void;
   onUpdated: () => void;
   onJumpOutreach: () => void;
+  onJumpTools?: () => void;
 }
 
-export function ExposureDiscoveryTab({ campaign, blocked, onNotify, onUpdated, onJumpOutreach }: Props) {
+export function ExposureDiscoveryTab({
+  campaign,
+  blocked,
+  searxngReady = false,
+  onNotify,
+  onUpdated,
+  onJumpOutreach,
+  onJumpTools,
+}: Props) {
   const { backend } = useApp();
   const [prospects, setProspects] = useState<ExposureProspect[]>([]);
   const [selectedPlatforms, setSelectedPlatforms] = useState<ExposurePlatform[]>([
@@ -37,6 +55,7 @@ export function ExposureDiscoveryTab({ campaign, blocked, onNotify, onUpdated, o
   const [filterStatus, setFilterStatus] = useState("");
   const [pickedIds, setPickedIds] = useState<number[]>([]);
   const [offerSummary, setOfferSummary] = useState("");
+  const [outreachTone, setOutreachTone] = useState<"" | "dm_vlot" | "email_zakelijk" | "reddit_community">("");
   const [busy, setBusy] = useState<string | null>(null);
 
   // Handmatig account toevoegen
@@ -67,7 +86,9 @@ export function ExposureDiscoveryTab({ campaign, blocked, onNotify, onUpdated, o
   if (!campaign) {
     return (
       <div className="card">
-        <p className="muted">Maak eerst een Exposure-campagne aan onder <b>Overzicht &amp; Campagnes</b> om clippers en accounts te zoeken.</p>
+        <p className="muted">
+          Maak eerst een Exposure-campagne aan onder <b>Overzicht &amp; Campagnes</b> om clippers en accounts te zoeken.
+        </p>
       </div>
     );
   }
@@ -80,14 +101,13 @@ export function ExposureDiscoveryTab({ campaign, blocked, onNotify, onUpdated, o
     setPickedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
-  const handleDiscover = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const runDiscovery = async (platforms: ExposurePlatform[], customQuery: string) => {
     setBusy("discover");
     try {
       const report = await backend.exposureDiscoverProspects({
         campaign_id: campaign.id,
-        platforms: selectedPlatforms,
-        query: query.trim() || campaign.niche || campaign.product_name || campaign.name,
+        platforms,
+        query: customQuery.trim() || campaign.niche || campaign.product_name || campaign.name,
         max_per_platform: 8,
       });
       await load();
@@ -102,6 +122,19 @@ export function ExposureDiscoveryTab({ campaign, blocked, onNotify, onUpdated, o
     } finally {
       setBusy(null);
     }
+  };
+
+  const handleDiscover = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await runDiscovery(selectedPlatforms, query);
+  };
+
+  const handlePreset = (preset: (typeof DISCOVERY_PRESETS)[number]) => {
+    const base = campaign.niche || campaign.product_name || campaign.name;
+    const q = preset.suffix ? `${base} ${preset.suffix}`.trim() : base;
+    setSelectedPlatforms(preset.platforms);
+    setQuery(q);
+    void runDiscovery(preset.platforms, q);
   };
 
   const handleAddManual = async (e: React.FormEvent) => {
@@ -145,6 +178,7 @@ export function ExposureDiscoveryTab({ campaign, blocked, onNotify, onUpdated, o
         prospect_ids: ids,
         deal_offer_summary: offerSummary,
         follow_up_after_days: 4,
+        tone: outreachTone,
       });
       setPickedIds([]);
       await load();
@@ -175,9 +209,47 @@ export function ExposureDiscoveryTab({ campaign, blocked, onNotify, onUpdated, o
 
   return (
     <div className="stack">
-      {/* Zoekpaneel */}
+      {/* Tip als SearXNG nog uitstaat */}
+      {!searxngReady && onJumpTools && (
+        <div className="card row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+          <span className="muted small">
+            <b>Tip voor meer live zoekresultaten:</b> lokale <b>SearXNG</b> staat nog uit. Start SearXNG in 1 klik via
+            Docker onder Software &amp; Tools voor gratis en privé zoeken over alle 6 platformen.
+          </span>
+          <button className="btn ghost small" onClick={onJumpTools}>
+            <Wrench size={14} aria-hidden /> Naar Software &amp; Tools
+          </button>
+        </div>
+      )}
+
+      {/* Zoekpaneel + 1-Klik Presets */}
       <div className="card stack">
-        <h3>Clippers, Grote Accounts &amp; Communities zoeken</h3>
+        <div>
+          <h3>Stap 2 · Clippers, Grote Accounts &amp; Communities zoeken</h3>
+          <p className="muted small">
+            Kies een 1-klik zoek-preset of selecteer zelf platformen en een niche. Daarna zet je voor alle goede
+            matches direct persoonlijke tariefaanvragen klaar.
+          </p>
+        </div>
+
+        {/* 1-Klik Zoek-Presets */}
+        <div className="row" style={{ flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+          <span className="muted small">
+            <Sparkles size={13} aria-hidden /> Snel zoeken:
+          </span>
+          {DISCOVERY_PRESETS.map((pr) => (
+            <button
+              key={pr.label}
+              type="button"
+              className="btn ghost small"
+              disabled={blocked || busy === "discover"}
+              onClick={() => handlePreset(pr)}
+            >
+              {pr.label}
+            </button>
+          ))}
+        </div>
+
         <form onSubmit={handleDiscover} className="stack">
           <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
             {ALL_PLATFORMS.map((p) => (
@@ -272,11 +344,21 @@ export function ExposureDiscoveryTab({ campaign, blocked, onNotify, onUpdated, o
             </button>
           </div>
           <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <select
+              value={outreachTone}
+              onChange={(e) => setOutreachTone(e.target.value as "" | "dm_vlot" | "email_zakelijk" | "reddit_community")}
+              aria-label="Toon van tariefaanvraag"
+            >
+              <option value="">Toon: Automatisch per kanaal</option>
+              <option value="dm_vlot">Toon: Vlot &amp; kort (TikTok/IG DM)</option>
+              <option value="email_zakelijk">Toon: Zakelijk &amp; netjes (E-mail)</option>
+              <option value="reddit_community">Toon: Community-vriendelijk (Reddit)</option>
+            </select>
             <input
               value={offerSummary}
               onChange={(e) => setOfferSummary(e.target.value)}
               placeholder="Optioneel dealvoorstel (bijv. €2,50/1k views tot €250)"
-              style={{ minWidth: 230 }}
+              style={{ minWidth: 210 }}
             />
             <button
               className="btn primary small"
@@ -293,8 +375,8 @@ export function ExposureDiscoveryTab({ campaign, blocked, onNotify, onUpdated, o
 
         {prospects.length === 0 ? (
           <p className="muted small">
-            Nog geen clippers of accounts gevonden voor deze campagne. Klik op <b>Zoek clippers &amp; accounts</b> om te
-            starten.
+            Nog geen clippers of accounts gevonden voor deze campagne. Klik op één van de <b>Snel zoeken</b>-presets of
+            op <b>Zoek clippers &amp; accounts</b> om te starten.
           </p>
         ) : (
           <ul className="cm-list">
@@ -311,7 +393,9 @@ export function ExposureDiscoveryTab({ campaign, blocked, onNotify, onUpdated, o
                     <b>
                       [{p.platform.toUpperCase()}] {p.handle}
                     </b>
-                    <span className="muted small">({p.category} · score {p.relevance_score}/100)</span>
+                    <span className="muted small">
+                      ({p.category} · score {p.relevance_score}/100)
+                    </span>
                   </label>
                   <span className={`sw-st ${p.status === "opt_out" ? "off" : p.status === "geverifieerd" || p.status === "akkoord" ? "ok" : "via"}`}>
                     {p.status}
@@ -323,7 +407,16 @@ export function ExposureDiscoveryTab({ campaign, blocked, onNotify, onUpdated, o
                   <b>{p.contact_channel}</b> ({p.contact_value || "onbekend"})
                   {p.subreddit_rules_ok === false && " · ⚠️ Let op: subreddit beperkt zelfpromotie"}
                 </p>
+                {p.reason && <p className="muted small">Waarom passend: {p.reason}</p>}
                 <div className="row" style={{ gap: 6, flexWrap: "wrap", marginTop: 4 }}>
+                  {p.profile_url && (
+                    <button
+                      className="btn ghost small"
+                      onClick={() => void backend.openLink(p.profile_url)}
+                    >
+                      <ExternalLink size={13} aria-hidden /> Open profiel
+                    </button>
+                  )}
                   <button
                     className="btn ghost small"
                     disabled={blocked || busy !== null}
@@ -350,7 +443,7 @@ export function ExposureDiscoveryTab({ campaign, blocked, onNotify, onUpdated, o
                       try {
                         await backend.exposureSyncProspectRelation(p.id);
                         await load();
-                        onNotify({ ok: true, text: `${p.handle} opgeslagen in Relaties (CRM).` });
+                        onNotify({ ok: true, text: `${p.handle} toegevoegd aan Relaties.` });
                       } catch (e) {
                         onNotify({ ok: false, text: errorText(e) });
                       } finally {

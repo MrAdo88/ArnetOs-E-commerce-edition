@@ -278,6 +278,10 @@ const SECRET_LABELS: Record<SecretName, string> = {
   shopify_client_secret: "Shopify Client-secret",
   shopify_access_token: "Shopify Admin API-sleutel (oude custom app)",
   callmebot_api_key: "CallMeBot API-sleutel (WhatsApp)",
+  whatsapp_access_token: "WhatsApp Business Cloud API token",
+  whatsapp_phone_number_id: "WhatsApp Business telefoonnummer-ID",
+  whatsapp_verify_token: "WhatsApp webhook verify-token (Meta Cloud API)",
+  whatsapp_app_secret: "WhatsApp app-secret voor webhook HMAC-validatie",
   smtp_password: "Wachtwoord e-mail",
   obs_password: "OBS WebSocket-wachtwoord",
   meta_access_token: "Meta-toegangssleutel (alleen lezen)",
@@ -2054,6 +2058,11 @@ export function createMockBackend(
     shopify_shop: "",
     shopify_client_id: "",
     whatsapp_phone: "",
+    whatsapp_twoway_enabled: false,
+    whatsapp_allowed_numbers: "",
+    whatsapp_public_url: "",
+    whatsapp_webhook_port: 8766,
+    aria_confirmation_ttl_secs: 300,
     notify_desktop: true,
     quiet_from: 22,
     quiet_until: 8,
@@ -4238,6 +4247,23 @@ export function createMockBackend(
       }
       if (next.whatsapp_phone && !/^\+\d{8,15}$/.test(next.whatsapp_phone.replace(/[\s()-]/g, ""))) {
         throw "WhatsApp-nummer moet beginnen met + en de landcode, bijv. +31612345678";
+      }
+      if (next.whatsapp_allowed_numbers && next.whatsapp_allowed_numbers.trim()) {
+        for (const raw of next.whatsapp_allowed_numbers.split(/[,;\n]/)) {
+          const item = raw.trim();
+          if (item && !/^\+\d{8,15}$/.test(item.replace(/[\s()-]/g, ""))) {
+            throw `Ongeldig toegestaan WhatsApp-nummer (${item}): gebruik + en landcode, bijv. +31612345678`;
+          }
+        }
+      }
+      if (next.whatsapp_public_url && next.whatsapp_public_url.trim()) {
+        const cleanUrl = next.whatsapp_public_url.trim().replace(/\/+$/, "");
+        if (!/^https:\/\/[A-Za-z0-9.-]+(:\d+)?$/.test(cleanUrl)) {
+          throw "Publieke WhatsApp webhook-URL moet een geldig https://-adres zijn";
+        }
+      }
+      if (next.aria_confirmation_ttl_secs !== undefined && (next.aria_confirmation_ttl_secs < 30 || next.aria_confirmation_ttl_secs > 3600)) {
+        throw "Bevestigingstijd WhatsApp moet tussen 30 en 3600 seconden liggen";
       }
       // Zelfde regel als Settings::validate (modelkeuze::geldige_rolnaam).
       if ([next.ai_rol_klein, next.ai_rol_midden, next.ai_rol_groot].some((m) => (m ?? "").length > 100 || /\s/.test(m ?? ""))) {
@@ -12706,6 +12732,14 @@ Map: ${folder ?? "~"}
           publications_live: exposurePubs.filter((p) => p.campaign_id === id && ["geplaatst", "prive_sandbox"].includes(p.status)).length,
           plan_steps_done: exposurePlanSteps.filter((s) => exposurePlans.some((pl) => pl.id === s.plan_id && pl.campaign_id === id) && s.status === "klaar").length,
           plan_steps_total: exposurePlanSteps.filter((s) => exposurePlans.some((pl) => pl.id === s.plan_id && pl.campaign_id === id)).length,
+          outreach_total: exposureOutreach.filter((o) => o.campaign_id === id).length,
+          outreach_replied: exposureOutreach.filter((o) => o.campaign_id === id && o.status === "reactie").length,
+          outreach_due_followups: exposureOutreach.filter((o) => o.campaign_id === id && o.status === "verzonden" && o.next_follow_up_at && o.next_follow_up_at <= new Date().toISOString()).length,
+          deals_total: exposureDeals.filter((d) => d.campaign_id === id).length,
+          deals_committed_cents: exposureDeals.filter((d) => d.campaign_id === id && ["wacht_goedkeuring", "actief", "geverifieerd", "uitbetaald"].includes(d.status)).reduce((sum, d) => sum + (d.max_payout_cents > 0 ? d.max_payout_cents : d.base_fee_cents), 0),
+          verified_views_total: exposureVerifications.filter((v) => exposureDeals.some((d) => d.id === v.deal_id && d.campaign_id === id)).reduce((sum, v) => sum + (v.measured_views ?? 0), 0),
+          verified_payout_cents: exposureVerifications.filter((v) => exposureDeals.some((d) => d.id === v.deal_id && d.campaign_id === id)).reduce((sum, v) => sum + v.calculated_payout_cents, 0),
+          publications_total: exposurePubs.filter((p) => p.campaign_id === id).length,
         },
         remaining_budget_cents: Math.max(0, campaign.max_budget_cents - campaign.spent_cents),
       };
@@ -13176,7 +13210,28 @@ Map: ${folder ?? "~"}
         title: `${days}-dagen Exposure-plan voor ${product}`,
         horizon_days: days,
         summary_markdown: `# Groot Exposure-Plan (${days} dagen) — ${product}\n\n- Eigen kanalen: TikTok, Instagram, Facebook, YouTube, X, Reddit, Snapchat\n- Clippers & accounts met dealmodel **${c.preferred_deal_model}**\n- Budgetplafond: ${formatCents(c.max_budget_cents)}`,
-        kpi_targets: { doel_gevonden_clippers: days === 30 ? 40 : 20, doel_eigen_posts: days === 30 ? 28 : 14 },
+        kpi_targets: {
+          doel_gevonden_clippers: days === 30 ? 40 : 20,
+          doel_eigen_posts: days === 30 ? 28 : 14,
+          ai_generated: false,
+          strategie_kern: `Combineer eigen dagelijkse 9:16 video's voor ${product} met clippers en niche-pagina's onder een hard budgetplafond van ${formatCents(c.max_budget_cents)}.`,
+          pijnpunten: [
+            `Weinig organisch bereik in ${c.niche || "deze niche"} zonder groot eigen kanaal`,
+            "Tijdverlies door losse promo zonder meetbare UTM-link",
+            "Onzekerheid over echte views en tarieven bij clippers",
+          ],
+          virale_hooks: [
+            `Stop met scrollen: kijk hoe ${product} dit probleem in 15 seconden oplost`,
+            `Waarom bijna iedereen in ${c.niche || "deze niche"} deze fout maakt (en de snellere manier)`,
+            `Eerlijke 30-seconden demo van ${product} — geen praatjes, gewoon resultaat`,
+            `Dit had ik maanden eerder willen weten over ${product}`,
+          ],
+          budget_verdeling: [
+            { label: "CPM / Clipper-deals (prestatiegericht)", pct: 60, cents: Math.round(c.max_budget_cents * 0.6) },
+            { label: "Theme pages & niche-shoutouts", pct: 25, cents: Math.round(c.max_budget_cents * 0.25) },
+            { label: "Reserve voor opschaling (golf 2)", pct: 15, cents: c.max_budget_cents - Math.round(c.max_budget_cents * 0.85) },
+          ],
+        },
         status: "concept",
         approved_at: null,
         created_at: ts,
@@ -13253,6 +13308,81 @@ Map: ${folder ?? "~"}
       if (!next) return { executed: false, step: null, message: "Alle geplande stappen zijn al uitgevoerd." };
       const done = await api.exposureExecutePlanStep(next.id);
       return { executed: true, step: done, message: `Stap '${done.title}' uitgevoerd: ${done.outcome}` };
+    },
+    async exposureStartSearxng() {
+      if (stop.active) throw "De noodstop staat aan: SearXNG starten is geblokkeerd";
+      return "SearXNG demo-status: start in de echte desktop-app via Docker op http://127.0.0.1:8888.";
+    },
+    async exposureCreateFollowupDraft(outreachId) {
+      const orig = exposureOutreach.find((o) => o.id === outreachId);
+      if (!orig) throw `Outreach-bericht #${outreachId} niet gevonden`;
+      const item: ExposureOutreach = {
+        ...orig,
+        id: exposureOutreachId++,
+        subject: `Re: ${orig.subject} (korte herinnering)`,
+        body: `Hoi ${orig.prospect_handle},\n\nEven een vriendelijke herinnering op mijn eerdere berichtje. Hoor graag of je openstaat voor een promo en wat je tarief is!\n\nGroeten`,
+        status: "concept",
+        approval_id: null,
+        sent_at: null,
+        next_follow_up_at: null,
+        reply_text: "",
+        asked_rate_cents: null,
+        created_at: new Date().toISOString(),
+      };
+      orig.next_follow_up_at = null;
+      exposureOutreach.unshift(item);
+      return { ...item };
+    },
+    async exposureUpdatePublication(pubId, title, description, hashtags, scheduledAt) {
+      const p = exposurePubs.find((x) => x.id === pubId);
+      if (!p) throw `Publicatie #${pubId} niet gevonden`;
+      p.title = title.trim();
+      p.description = description.trim();
+      p.hashtags = hashtags;
+      p.scheduled_at = scheduledAt ?? null;
+      return { ...p };
+    },
+    async exposureGenerateMultiHookPack(campaignId, platform, extraNotes) {
+      const c = exposureCampaigns.find((x) => x.id === campaignId);
+      if (!c) throw `Exposure-campagne #${campaignId} niet gevonden`;
+      const product = c.product_name || c.name;
+      const hooks = [
+        [`Hoek 1 · Probleem: waarom iedereen vastloopt zonder ${product}`, `Herken je dit probleem? Met ${product} los je het direct op.${extraNotes ? `\n${extraNotes}` : ""}`],
+        [`Hoek 2 · Bewijs: ${product} in 30 seconden`, `Geen praatjes, gewoon direct zien wat ${product} doet.${extraNotes ? `\n${extraNotes}` : ""}`],
+        [`Hoek 3 · Hook: dit had ik eerder willen weten over ${product}`, `Stop even met scrollen en bekijk ${product} zelf via de link.${extraNotes ? `\n${extraNotes}` : ""}`],
+      ];
+      const out: ExposurePublication[] = [];
+      for (const [title, desc] of hooks) {
+        out.push(await api.exposureCreatePublication(campaignId, { platform, title, description: desc, hashtags: [`#${platform}`, "#exposure"] }));
+      }
+      return out;
+    },
+    async exposureQuickLaunch(input) {
+      const campaign = await api.exposureSaveCampaign(null, {
+        name: input.name,
+        product_name: input.product_name,
+        website_url: input.website_url,
+        niche: input.niche,
+        target_audience: input.target_audience,
+        goal: input.goal ?? "bereik",
+        preferred_deal_model: input.preferred_deal_model ?? "cpm",
+        max_budget_cents: input.max_budget_cents ?? 0,
+        autonomy_mode: "batch",
+        status: "actief",
+      });
+      let assets_created = 0;
+      if (input.promo_media_path_or_url?.trim()) {
+        await api.exposureAddAsset(campaign.id, {
+          kind: input.promo_media_kind ?? "link",
+          source_path_or_url: input.promo_media_path_or_url.trim(),
+          title: `Hoofd-promo — ${campaign.product_name || campaign.name}`,
+          caption: input.extra_notes ?? "",
+        });
+        assets_created = 1;
+      }
+      const posts = await api.exposureGenerateContentPack(campaign.id, input.extra_notes ?? "");
+      const plan = await api.exposureGeneratePlan(campaign.id, input.horizon_days ?? 30);
+      return { campaign, assets_created, posts_created: posts.length, plan };
     },
   };
   return api;
