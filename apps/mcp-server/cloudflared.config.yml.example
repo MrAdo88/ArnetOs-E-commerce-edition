@@ -1,0 +1,17 @@
+# Voorbeeldconfiguratie voor een vaste Cloudflare Tunnel (zero-cost met eigen domein)
+# Publiceert zowel Remote MCP (/mcp) als de WhatsApp Cloud API webhook (/webhooks/whatsapp).
+# 1. cloudflared tunnel login
+# 2. cloudflared tunnel create arnetos-mcp
+# 3. cloudflared tunnel route dns arnetos-mcp mcp.jouw-domein.nl
+# 4. Kopieer dit bestand naar cloudflared.config.yml en vul je Tunnel ID + pad in.
+# 5. Webhook-URL in Meta Developer Portal: https://mcp.jouw-domein.nl/webhooks/whatsapp
+
+tunnel: <JOUW-TUNNEL-UUID>
+credentials-file: C:\Users\<JOUW-GEBRUIKER>\.cloudflared\<JOUW-TUNNEL-UUID>.json
+
+ingress:
+  - hostname: mcp.jouw-domein.nl
+    service: http://127.0.0.1:8787
+    originRequest:
+      noTLSVerify: false
+  - service: http_status:404

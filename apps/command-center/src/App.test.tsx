@@ -6575,3 +6575,39 @@ describe("Webshop productafbeeldingen (Shopify & WooCommerce + eigen lokale foto
     await waitFor(() => expect(screen.queryByRole("button", { name: "Eigen foto verwijderen voor Bamboe telefoonhoes" })).toBeNull());
   });
 });
+
+describe("API-sleutel uitleg, links en WhatsApp tweerichtings-hulp in Instellingen", () => {
+  it("toont duidelijke uitleg, 1-klik links, voortgangsbadge en Verify-token generator bij WhatsApp", async () => {
+    const backend = createMockBackend();
+    const opened: string[] = [];
+    backend.openLink = async (url: string) => {
+      opened.push(url);
+    };
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("Algemeen");
+    const card = within(await screen.findByRole("region", { name: "WhatsApp tweerichtings-chat met ARIA" }));
+    expect(card.getByText("0/4 Meta-sleutels opgeslagen")).toBeTruthy();
+
+    fireEvent.click(card.getByRole("button", { name: /1\. Meta Apps openen/ }));
+    expect(opened).toContain("https://developers.facebook.com/apps/");
+
+    // SecretField toont per sleutel uitleg + 1-klik link
+    fireEvent.click(card.getByRole("button", { name: /Meta App-instellingen/ }));
+    expect(opened.filter((u) => u === "https://developers.facebook.com/apps/").length).toBeGreaterThanOrEqual(2);
+
+    // 1-klik Verify-token genereren slaat direct op in keyring en verhoogt de teller naar 1/4
+    fireEvent.click(card.getByRole("button", { name: /Verify-token genereren/ }));
+    await waitFor(async () => {
+      const st = await backend.secretStatus();
+      expect(st.find((s) => s.name === "whatsapp_verify_token")?.stored).toBe(true);
+    });
+    expect(await card.findByText("1/4 Meta-sleutels opgeslagen")).toBeTruthy();
+
+    // Publieke tunnel-URL invullen toont de Callback-URL + Kopiëren knop
+    const urlInput = card.getByPlaceholderText("https://jouw-domein.nl");
+    fireEvent.change(urlInput, { target: { value: "https://voorbeeld.trycloudflare.com" } });
+    expect(await card.findByText("https://voorbeeld.trycloudflare.com/webhooks/whatsapp")).toBeTruthy();
+    expect(card.getByRole("button", { name: /Kopiëren/ })).toBeTruthy();
+  });
+});
