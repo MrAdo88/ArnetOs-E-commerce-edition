@@ -5373,3 +5373,29 @@ html[data-kleur="licht"][data-chat-kleur="rustig"] .rt-question {
   margin: 6px 0 0;
   padding-left: 20px;
 }
+
+/* Fase 3: +-knop uit AriaComposerControls in de ARIA-chat */
+.aria-composer-tools { display: flex; align-items: flex-end; gap: 4px; }
+.aria-tool-anchor { position: relative; display: flex; align-items: flex-end; }
+.aria-plus-btn, .aria-model-btn { display: inline-flex; align-items: center; gap: 5px; border: 1px solid transparent; border-radius: 999px; background: none; color: var(--text); font: inherit; cursor: pointer; }
+.aria-plus-btn { width: 32px; height: 32px; justify-content: center; }
+.aria-model-btn { height: 32px; padding: 0 10px; font-size: 0.85em; }
+.aria-plus-btn:hover:not(:disabled), .aria-plus-btn.active, .aria-model-btn:hover:not(:disabled), .aria-model-btn.active { background: rgba(var(--act-rgb), 0.14); color: var(--act); }
+.aria-plus-btn:disabled, .aria-model-btn:disabled { opacity: 0.45; cursor: default; }
+.aria-popover { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 30; min-width: 260px; max-width: 340px; display: flex; flex-direction: column; gap: 2px; padding: 6px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35); }
+.aria-popover button { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 0; border-radius: 10px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.aria-popover button:hover:not(:disabled), .aria-popover button:focus-visible { background: rgba(var(--act-rgb), 0.1); }
+.aria-popover button:disabled { opacity: 0.45; cursor: default; }
+.aria-popover button svg { margin-top: 2px; color: var(--act); flex: none; }
+.aria-pop-group-btn { align-items: center !important; }
+.aria-pop-label { flex: 1; }
+.aria-pop-badge { color: var(--muted); font-size: 0.8em; }
+.aria-pop-sub { display: flex; flex-direction: column; padding-left: 14px; }
+.aria-pop-item span { display: flex; flex-direction: column; }
+.aria-pop-item small { color: var(--muted); font-size: 0.8em; }
+.aria-pop-divider { height: 1px; margin: 4px 6px; background: var(--border); }
+.aria-pop-head, .aria-pop-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 6px; }
+.aria-pop-note { margin: 0; padding: 4px 8px; color: var(--muted); font-size: 0.85em; }
+.aria-model-pop { min-width: 300px; max-height: 380px; }
+.aria-model-pop .aria-model-list { overflow-y: auto; }
+.chat.in-rail .aria-popover { min-width: 230px; }

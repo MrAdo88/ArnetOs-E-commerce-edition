@@ -25,9 +25,12 @@ function shortModelName(model: string, providerId: string): string {
 export function AriaComposerControls({
   disabled,
   onInsertBrain,
+  showModelPicker = true,
 }: {
   disabled: boolean;
   onInsertBrain: () => void;
+  /** Toon ook de modelkiezer. Uit als de chat al een eigen modelkiezer (AriaModelMenu) heeft. */
+  showModelPicker?: boolean;
 }) {
   const { backend, settings, reloadSettings, navigate } = useApp();
   const [openMenu, setOpenMenu] = useState<"plus" | "model" | null>(null);
@@ -296,6 +299,7 @@ export function AriaComposerControls({
       </div>
 
       {/* Modelkiezer (zoals bij Claude en ChatGPT) */}
+      {showModelPicker && (
       <div className="aria-tool-anchor">
         <button
           type="button"
@@ -393,6 +397,7 @@ export function AriaComposerControls({
           </div>
         )}
       </div>
+      )}
     </div>
   );
 }

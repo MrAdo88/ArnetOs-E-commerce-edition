@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { ArrowDown, Check, ChevronDown, ChevronRight, Copy, FileText, FileUp, Image as ImageIcon, MessageSquarePlus, Mic, Paperclip, Pencil, Plug, Plus, Puzzle, RotateCcw, SendHorizontal, Settings2, Square, Trash2, X } from "lucide-react";
 import { useApp } from "../App";
 import { AriaModelMenu } from "./AriaModelMenu";
+import { AriaComposerControls } from "./AriaComposerTools";
 import { errorText, type Backend } from "../lib/api";
 import type { AriaTargets, AssistantAttachment, AssistantConversation, AssistantMessage, AssistantTeamTask, AssistantView, SessieOverzicht } from "../lib/types";
 import { classifyReply, refersBack } from "../lib/ariaIntent";
@@ -2039,6 +2040,14 @@ export function Chat({
                 </div>
               )}
             </div>
+            {agent === "aria" && (
+              /* Fase 3: +-knop uit AriaComposerControls (Connectors, MCP-instellingen, /brain). De modelkiezer blijft AriaModelMenu (per gesprek). */
+              <AriaComposerControls
+                disabled={!!pending || attaching}
+                showModelPicker={false}
+                onInsertBrain={() => setText((current) => (/^\/brain(?:\s|$)/.test(current) ? current : "/brain " + current))}
+              />
+            )}
             {agent === "aria" && (
               <AriaModelMenu
                 disabled={!!pending}
