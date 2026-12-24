@@ -18,6 +18,41 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Kwaliteitscontrole ARNET Desktop, fase 3 (24-12)
+
+Windows-laptop, Rust-toolchain `stable-x86_64-pc-windows-gnu` (MSVC kan niet: `link.exe` ontbreekt). Niets gepusht, geen release. Akkoord van de founder: de +-knop inbouwen en fase 3 starten inclusief het opruimen van de ~7,3 GB aan `.bak`/`.kapot`-back-ups.
+
+Gedaan:
+- **+-knop in de ARIA-chat** (commit `04c1c2ae`): `AriaComposerControls` (Connectors, MCP-instellingen, "Algemene vraag aan Brain") staat nu naast de bestaande Toevoegen-knop in `Chat.tsx`. De modelkiezer van dat onderdeel blijft uit, omdat de chat al de modelkiezer per gesprek (`AriaModelMenu`) heeft.
+- **Workflows opgeschoond** (commit `5491f90c`): zeven eenmalige PR-acceptatieworkflows van al samengevoegde branches verwijderd (`arnet-092-native-ui-uat`, `arnet-092-uat-browser`, `arnet-092-windows-webview2-keyboard`, `arnet-multi-agent-desktop-smoke`, `arnet-multi-agent-native-gate`, `finops-c6-native-acceptance`, `pr112-native-acceptance`). Van 34 naar 27 workflows in `.github/workflows/`.
+- **Versienummers**: gecontroleerd. De Rust-crates, `package.json` en `tauri.conf.json` staan op `1.0.0`; de uitgebrachte desktopversie staat apart in `tauri.desktop.conf.json` (`0.24.54`). In fase 3 is geen versiebestand gewijzigd. Er is niets gelijkgetrokken, omdat een versiewijziging een releasebesluit van de founder is.
+- **Grote bestanden opgesplitst** (alleen verplaatst, gedrag ongewijzigd):
+
+| Bestand | Regels voor | Regels na | Nieuwe delen |
+|---|---|---|---|
+| `apps/command-center/src/lib/mock.ts` | 14.417 | 50 | `mock/backend.ts` 12.871 · `mock/gedeeld.ts` 1.634 · `mock/catalogus.ts` 10 (`mock.ts` blijft het toegangspunt en geeft dezelfde namen door) |
+| `crates/arnet-core/src/assistent.rs` | 8.791 | 2.962 | `assistent/deel_1.rs` 1.638 · `deel_2.rs` 1.520 · `deel_3.rs` 2.464 · `deel_4.rs` 214 (via `include!`) |
+| `crates/arnet-core/src/werk.rs` | 7.631 | 3.531 | `werk/deel_1.rs` 1.494 · `deel_2.rs` 1.531 · `deel_3.rs` 1.081 (via `include!`) |
+| `apps/command-center/src-tauri/src/lib.rs` | 4.090 | 828 | `opdrachten_deel_1.rs` 1.496 · `opdrachten_deel_2.rs` 1.511 · `opdrachten_deel_3.rs` 261 (via `include!`) |
+
+  Tests die de broncode van deze bestanden lezen (`include_str!`/`?raw`), lezen nu ook de nieuwe delen: `brain_core.rs`, `leerbank_versturen.rs`, `aria_meting.rs`, `tauri-mock-sync.test.ts`, en na de eerste testronde ook `arnet_llm_catalog.rs` en `ollama_beheer.rs` (die twee faalden eerst omdat ze alleen `mock.ts` lazen).
+- **Back-ups opgeruimd**: in `%LOCALAPPDATA%\ARNET Desktop\` 82 bestanden `arnet-command-center.exe.bak-*` (7.231,2 MB) en 3 bestanden `arnet-command-center.exe.kapot-*` (245,3 MB) verwijderd: samen 85 bestanden, 7.839.684.055 bytes (7,30 GiB). Geen enkele verwijdering mislukte. De actieve `arnet-command-center.exe`, `uninstall.exe`, `WebView2Loader.dll` en de mappen `whisper` en `ARNET-VoiceOrb-Test` zijn niet aangeraakt. `arnet-command-center.exe.v91-removed-021632` (88,6 MB) is blijven staan, omdat het geen `.bak`- of `.kapot`-bestand is. Vrije ruimte op C: van 89,25 GB naar 96,55 GB.
+  Bewust laten staan in `%APPDATA%\arnet-os\`: 6 databaseback-ups `arnet.db.bak-*` (samen ±43,9 MB), `inloggegevens.json.bak-voor-herkenning` (back-up van inloggegevens) en 26 kleine mappen `arnet-code-backups\arnet-bak-*` (samen 1,5 MB). Dit zijn geen programmaback-ups en databaseback-ups kunnen nodig zijn om gegevens terug te zetten; verwijderen alleen na een apart besluit van de founder. De live `arnet.db` is niet aangeraakt.
+
+| Controle | Uitslag |
+|---|---|
+| `npm run typecheck` | ✅ |
+| `npx vitest run --maxWorkers=1 --testTimeout=30000` | 🔄 913 geslaagd, 1 mislukt (914). `AriaComposerTools.test.tsx` (de +-knop) en `tauri-mock-sync.test.ts` slagen nu. Mislukt: `VoiceStream.test.tsx` "aan: echo van ARIA onderbreekt niet …". Bij los draaien van `VoiceStream.test.tsx` faalden 2 tot 3 spraaktests (onderbreken op stem/spraakdetectie, B183/B377), maar één losse test slaagde wel. Dezelfde fouten traden ook op vóór het opsplitsen (commit `5491f90c`, zonder de fase 3-wijzigingen in de werkmap): dit is een bestaande, tijdgevoelige fout en geen gevolg van fase 3. Niet opgelost in deze fase |
+| `npm run build` | ✅ (alleen de bekende waarschuwing over grote bundels) |
+| `cargo clippy --all-targets -- -D warnings` arnet-core | ✅ geen waarschuwingen |
+| `cargo test` arnet-core | ✅ lib: 1.829 geslaagd, 0 mislukt, 45 overgeslagen; integratietests: 8 geslaagd, 0 mislukt, 15 overgeslagen. Eerste ronde: 2 mislukt (`demo_backend_has_the_same_catalogue`, `eigen_model_alleen_met_het_juiste_controlegetal`), daarna hersteld en opnieuw gedraaid |
+| `cargo clippy --all-targets -- -D warnings` src-tauri | ✅ geen waarschuwingen (met `CARGO_TARGET_DIR=C:\Users\Noah\arnet-fase3-tauri-target`, zie hieronder) |
+| `cargo test` src-tauri | ❌ niet uitgevoerd: het programma compileert, maar het testprogramma start niet op Windows-GNU (`0xC0000139 STATUS_ENTRYPOINT_NOT_FOUND`), net als in fase 2 |
+| `cargo clippy --all-targets -- -D warnings` runtime | ✅ geen waarschuwingen |
+| `cargo test` runtime (arnet-agentd) | ✅ compileert en draait; 0 tests aanwezig |
+
+Let op bij bouwen van src-tauri op deze laptop: in de gewone build-map faalde `windres` met `cc1.exe: fatal error: Gemini\apps\...: No such file or directory`, omdat de spatie in `Arnetos Gemini` het pad afkapt. Met een build-map zonder spatie (`CARGO_TARGET_DIR`) lukt het wel.
+
 ## Kwaliteitscontrole ARNET Desktop, fase 2 (24-12)
 
 Windows-laptop, Rust-toolchain `stable-x86_64-pc-windows-gnu` (MSVC kan niet: `link.exe` ontbreekt). Niets gepusht, geen release.
