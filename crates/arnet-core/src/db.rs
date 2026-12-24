@@ -2191,8 +2191,57 @@ CREATE TABLE IF NOT EXISTS exposure_plan_steps (
 CREATE INDEX IF NOT EXISTS idx_exposure_plan_steps_plan ON exposure_plan_steps(plan_id, day_number);
 ";
 
+/// V97 (WhatsApp tweerichtingskoppeling met ARIA):
+/// - `whatsapp_messages`: lokaal overzicht inkomende/uitgaande WhatsApp-berichten.
+/// - `whatsapp_sessions`: koppelt goedgekeurde E.164-nummers aan ARIA's eigen `conversations`.
+/// - `whatsapp_dedup`: deduplicatie van inkomende `message_id`'s (24 uur).
+/// - `whatsapp_pending_actions`: wachtende uitvoerende opdrachten met vervaltijd (TTL).
+/// - `whatsapp_rate_limits`: schuivend venster voor rate-limiting per afzender.
+pub const SCHEMA_V97: &str = "
+CREATE TABLE IF NOT EXISTS whatsapp_messages (
+    id              INTEGER PRIMARY KEY,
+    phone           TEXT NOT NULL,
+    customer_name   TEXT NOT NULL DEFAULT '',
+    direction       TEXT NOT NULL,
+    body            TEXT NOT NULL,
+    template_name   TEXT NOT NULL DEFAULT '',
+    status          TEXT NOT NULL DEFAULT 'nieuw',
+    injection_flag  INTEGER NOT NULL DEFAULT 0,
+    external_id     TEXT NOT NULL DEFAULT '',
+    created_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS whatsapp_messages_status ON whatsapp_messages (status, created_at);
+CREATE TABLE IF NOT EXISTS whatsapp_sessions (
+    phone           TEXT PRIMARY KEY,
+    conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    display_name    TEXT NOT NULL DEFAULT '',
+    updated_at      TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS whatsapp_dedup (
+    message_id      TEXT PRIMARY KEY,
+    phone           TEXT NOT NULL DEFAULT '',
+    received_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_whatsapp_dedup_received ON whatsapp_dedup(received_at);
+CREATE TABLE IF NOT EXISTS whatsapp_pending_actions (
+    phone           TEXT PRIMARY KEY,
+    conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    action_kind     TEXT NOT NULL,
+    summary         TEXT NOT NULL,
+    payload_json    TEXT NOT NULL,
+    expires_at      TEXT NOT NULL,
+    created_at      TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS whatsapp_rate_limits (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    phone           TEXT NOT NULL,
+    created_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_whatsapp_rate_phone_ts ON whatsapp_rate_limits(phone, created_at);
+";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 96;
+pub const LATEST: i64 = 97;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2241,6 +2290,22 @@ pub fn open(paths: &Paths) -> Result<Connection, String> {
     let conn = prepare(conn)?;
     crate::backup::recover_pending_log(paths)?;
     Ok(conn)
+}
+
+/// Opent `arnet.db` voor de WhatsApp-webhook (met voorwaartse compatibiliteit voor nieuwere databases).
+pub fn open_compat_for_whatsapp(paths: &Paths) -> Result<Connection, String> {
+    match open(paths) {
+        Ok(conn) => Ok(conn),
+        Err(e) if e.contains("nieuwere ARNET-versie") => {
+            let conn = Connection::open(paths.db_file()).map_err(|err_db| format!("Kan de database niet openen: {err_db}"))?;
+            conn.busy_timeout(Duration::from_secs(5)).map_err(err)?;
+            conn.pragma_update(None, "journal_mode", "WAL").map_err(err)?;
+            conn.pragma_update(None, "foreign_keys", "ON").map_err(err)?;
+            conn.execute_batch(SCHEMA_V97).map_err(err)?;
+            Ok(conn)
+        }
+        Err(e) => Err(e),
+    }
 }
 
 /// Database in het geheugen, voor tests.
@@ -2661,6 +2726,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     }
     if version < 96 {
         conn.execute_batch(&format!("{SCHEMA_V96} PRAGMA user_version = 96;")).map_err(err)?;
+    }
+    if version < 97 {
+        conn.execute_batch(&format!("{SCHEMA_V97} PRAGMA user_version = 97;")).map_err(err)?;
     }
     Ok(())
 }

@@ -44,6 +44,8 @@ pub const SALES_MIN_AVG: Cents = 1_000;
 #[derive(Clone, Debug, Default)]
 pub struct Channels {
     pub whatsapp: Option<WhatsApp>,
+    /// Meta WhatsApp Business Cloud API (tweerichtingskoppeling, heeft voorrang boven CallMeBot).
+    pub meta_whatsapp: Option<MetaWhatsApp>,
     /// Programma voor bureaubladmeldingen (normaal `DESKTOP_PROGRAM`).
     pub desktop: Option<String>,
 }
@@ -55,15 +57,40 @@ pub struct WhatsApp {
     pub api_key: String,
 }
 
+#[derive(Clone, Debug)]
+pub struct MetaWhatsApp {
+    pub endpoints: crate::whatsapp::WhatsAppEndpoints,
+    pub phone_number_id: String,
+    pub access_token: String,
+    pub to_phone: String,
+}
+
 impl Channels {
     pub fn any(&self) -> bool {
-        self.whatsapp.is_some() || self.desktop.is_some()
+        self.whatsapp.is_some() || self.meta_whatsapp.is_some() || self.desktop.is_some()
     }
 }
 
-/// Kanalen volgens de instellingen. WhatsApp alleen met nummer én sleutel in de keyring.
+/// Kanalen volgens de instellingen. Ondersteunt zowel Meta WhatsApp Cloud API (tweerichting)
+/// als CallMeBot (bestaande eenrichtingsmeldingen) en bureaubladmeldingen.
 pub fn channels(settings: &Settings, callmebot_base: &str, desktop_program: &str) -> Result<Channels, String> {
-    let whatsapp = if settings.whatsapp_phone.is_empty() {
+    let wa_cfg = crate::whatsapp_aria::WhatsAppAriaConfig::from_settings_env_and_keyring(settings);
+    let target_phone = if !settings.whatsapp_phone.is_empty() {
+        normalize_phone(&settings.whatsapp_phone).ok()
+    } else {
+        wa_cfg.allowed_numbers.iter().next().cloned()
+    };
+    let meta_whatsapp = if wa_cfg.has_cloud_api_credentials() {
+        target_phone.clone().map(|to_phone| MetaWhatsApp {
+            endpoints: wa_cfg.endpoints.clone(),
+            phone_number_id: wa_cfg.phone_number_id.clone(),
+            access_token: wa_cfg.access_token.clone(),
+            to_phone,
+        })
+    } else {
+        None
+    };
+    let whatsapp = if meta_whatsapp.is_some() || settings.whatsapp_phone.is_empty() {
         None
     } else {
         secrets::get("callmebot_api_key")?.map(|api_key| WhatsApp {
@@ -73,7 +100,7 @@ pub fn channels(settings: &Settings, callmebot_base: &str, desktop_program: &str
         })
     };
     let desktop = settings.notify_desktop.then(|| desktop_program.to_string());
-    Ok(Channels { whatsapp, desktop })
+    Ok(Channels { whatsapp, meta_whatsapp, desktop })
 }
 
 /// "+31 6 1234 5678" → "+31612345678". Landcode verplicht.
@@ -500,7 +527,7 @@ pub fn deliver_at(conn: &Connection, paths: &Paths, settings: &Settings, ch: &Ch
     let body = compose(&batch, rest);
     let title = if batch.len() == 1 { "ARNET OS".to_string() } else { format!("ARNET OS — {} meldingen", batch.len()) };
 
-    let results = send(ch, &title, &body);
+    let results = send(paths, ch, &title, &body);
     let ok: Vec<&str> = results.iter().filter(|r| r.ok).map(|r| r.channel).collect();
     let errors: Vec<String> = results.iter().filter(|r| !r.ok).map(|r| format!("{}: {}", r.channel, r.message)).collect();
     let error = (!errors.is_empty()).then(|| errors.join("; "));
@@ -531,6 +558,21 @@ pub fn deliver_at(conn: &Connection, paths: &Paths, settings: &Settings, ch: &Ch
     let mut detail = format!("{} melding(en) via {via}", ids.len());
     if let Some(e) = &error {
         detail.push_str(&format!(" (mislukt: {e})"));
+    }
+    if ok.contains(&"WhatsApp") {
+        let recipient = ch
+            .meta_whatsapp
+            .as_ref()
+            .map(|m| m.to_phone.as_str())
+            .or_else(|| ch.whatsapp.as_ref().map(|w| w.phone.as_str()));
+        if let Some(phone) = recipient {
+            let _ = crate::whatsapp_aria::record_outbound_notification(
+                conn,
+                paths,
+                phone,
+                &format!("{title}\n{body}"),
+            );
+        }
     }
     append_log(paths, ASSISTANT, "Melding verstuurd", &detail)?;
     Ok(Delivery { sent: ids.len(), waiting: None })
@@ -607,9 +649,19 @@ pub struct ChannelResult {
     pub message: String,
 }
 
-fn send(ch: &Channels, title: &str, body: &str) -> Vec<ChannelResult> {
+fn send(paths: &Paths, ch: &Channels, title: &str, body: &str) -> Vec<ChannelResult> {
     let mut results = Vec::new();
-    if let Some(w) = &ch.whatsapp {
+    if let Some(m) = &ch.meta_whatsapp {
+        let r = crate::whatsapp::send_whatsapp_text(
+            paths,
+            &m.endpoints,
+            &m.phone_number_id,
+            &m.access_token,
+            &m.to_phone,
+            &format!("**{title}**\n{body}"),
+        );
+        results.push(ChannelResult { channel: "WhatsApp", ok: r.is_ok(), message: r.err().unwrap_or_else(|| "Verstuurd".into()) });
+    } else if let Some(w) = &ch.whatsapp {
         let r = send_whatsapp(w, &format!("*{title}*\n{body}"));
         results.push(ChannelResult { channel: "WhatsApp", ok: r.is_ok(), message: r.err().unwrap_or_else(|| "Verstuurd".into()) });
     }
@@ -625,7 +677,7 @@ pub fn send_test(paths: &Paths, ch: &Channels) -> Result<Vec<ChannelResult>, Str
     if !ch.any() {
         return Err("Er is geen kanaal ingesteld: vul je WhatsApp-nummer en CallMeBot-sleutel in, of zet bureaubladmeldingen aan".into());
     }
-    let results = send(ch, "ARNET OS", "Testbericht: meldingen van de Executive Assistant werken.");
+    let results = send(paths, ch, "ARNET OS", "Testbericht: meldingen van de Executive Assistant werken.");
     let summary: Vec<String> = results.iter().map(|r| format!("{}: {}", r.channel, if r.ok { "gelukt" } else { &r.message })).collect();
     append_log(paths, "gebruiker", "Testmelding verstuurd", &summary.join("; "))?;
     Ok(results)
@@ -737,8 +789,23 @@ pub fn send_briefing_now(
         return Err("Er is geen kanaal ingesteld: vul je WhatsApp-nummer en CallMeBot-sleutel in, of zet bureaubladmeldingen aan".into());
     }
     let briefing = ceo::refresh_briefing(conn, paths, settings, endpoints)?;
-    let results = send(ch, "ARNET OS — Dagelijkse briefing", &briefing.text);
+    let results = send(paths, ch, "ARNET OS — Dagelijkse briefing", &briefing.text);
     let ok: Vec<&str> = results.iter().filter(|r| r.ok).map(|r| r.channel).collect();
+    if ok.contains(&"WhatsApp") {
+        let recipient = ch
+            .meta_whatsapp
+            .as_ref()
+            .map(|m| m.to_phone.as_str())
+            .or_else(|| ch.whatsapp.as_ref().map(|w| w.phone.as_str()));
+        if let Some(phone) = recipient {
+            let _ = crate::whatsapp_aria::record_outbound_notification(
+                conn,
+                paths,
+                phone,
+                &format!("ARNET OS — Dagelijkse briefing\n{}", briefing.text),
+            );
+        }
+    }
     let errors: Vec<String> = results.iter().filter(|r| !r.ok).map(|r| format!("{}: {}", r.channel, r.message)).collect();
     let error = (!errors.is_empty()).then(|| errors.join("; "));
     let sent_at = now();

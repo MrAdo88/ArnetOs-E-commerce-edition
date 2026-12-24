@@ -162,6 +162,8 @@ pub mod stille_week;
 pub mod shopify_schrijven;
 pub mod product_images;
 pub mod store;
+pub mod whatsapp;
+pub mod whatsapp_aria;
 pub mod stream;
 pub mod spraak;
 pub mod stembibliotheek;

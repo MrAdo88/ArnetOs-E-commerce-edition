@@ -2781,6 +2781,117 @@ export function SettingsPage() {
         </button>
         <Message feedback={notifyResult} />
       </section>
+
+      <section className="card" aria-label="WhatsApp tweerichtings-chat met ARIA">
+        <h2>WhatsApp tweerichtings-chat met ARIA (Meta Cloud API)</h2>
+        <p className="muted">
+          Chat via WhatsApp rechtstreeks met ARIA, stel vervolgvragen over proactieve meldingen en laat
+          ArnetOS-opdrachten uitvoeren. Leesvragen worden direct beantwoord; uitvoerende of wijzigende opdrachten
+          vragen altijd eerst om jouw expliciete <strong>JA</strong>-bevestiging.
+        </p>
+
+        <label className="toggle">
+          <input
+            type="checkbox"
+            checked={Boolean(form.whatsapp_twoway_enabled)}
+            onChange={(e) => choose("whatsapp_twoway_enabled", e.target.checked)}
+          />
+          <span>
+            <strong>Tweerichtings-WhatsApp met ARIA inschakelen</strong>
+            <span className="muted block">
+              Start de lokale Meta-webhook op <code>/webhooks/whatsapp</code>. Onbekende nummers en groepschats worden
+              altijd stilzwijgend genegeerd.
+            </span>
+          </span>
+        </label>
+
+        <div className="form-grid">
+          <label className="field">
+            <span>Toegestane nummers (whitelist, E.164, komma-gescheiden)</span>
+            <input
+              placeholder="+31612345678, +31687654321"
+              autoComplete="off"
+              value={form.whatsapp_allowed_numbers ?? ""}
+              onChange={(e) => update("whatsapp_allowed_numbers", e.target.value)}
+            />
+            <span className="muted">Leeg = alleen je eigen WhatsApp-nummer hierboven is toegestaan.</span>
+          </label>
+          <label className="field">
+            <span>Publieke tunnel-URL (Cloudflare Tunnel)</span>
+            <input
+              placeholder="https://jouw-domein.nl"
+              autoComplete="off"
+              value={form.whatsapp_public_url ?? ""}
+              onChange={(e) => update("whatsapp_public_url", e.target.value.trim())}
+            />
+            {(form.whatsapp_public_url ?? "").trim() && (
+              <span className="muted">
+                Meta Callback-URL:{" "}
+                <code>{`${(form.whatsapp_public_url ?? "").trim().replace(/\/+$/, "")}/webhooks/whatsapp`}</code>
+              </span>
+            )}
+          </label>
+          <label className="field">
+            <span>Lokale webhook-poort</span>
+            <input
+              type="number"
+              min={1024}
+              max={65535}
+              value={form.whatsapp_webhook_port ?? 8766}
+              onChange={(e) => update("whatsapp_webhook_port", Number(e.target.value))}
+            />
+          </label>
+          <label className="field">
+            <span>Bevestigingstijd bij uitvoerende opdrachten (seconden)</span>
+            <input
+              type="number"
+              min={30}
+              max={3600}
+              value={form.aria_confirmation_ttl_secs ?? 300}
+              onChange={(e) => update("aria_confirmation_ttl_secs", Number(e.target.value))}
+            />
+          </label>
+        </div>
+
+        <div className="stack">
+          {secret("whatsapp_phone_number_id") && (
+            <SecretField status={secret("whatsapp_phone_number_id")!} onChanged={loadSecrets} />
+          )}
+          {secret("whatsapp_access_token") && (
+            <SecretField status={secret("whatsapp_access_token")!} onChanged={loadSecrets} />
+          )}
+          {secret("whatsapp_app_secret") && (
+            <SecretField status={secret("whatsapp_app_secret")!} onChanged={loadSecrets} />
+          )}
+          {secret("whatsapp_verify_token") && (
+            <SecretField status={secret("whatsapp_verify_token")!} onChanged={loadSecrets} />
+          )}
+        </div>
+
+        <details>
+          <summary className="muted">Hoe koppel ik Meta WhatsApp Business Cloud API + Cloudflare Tunnel?</summary>
+          <ol className="steps">
+            <li>
+              Vul hierboven je <strong>Phone Number ID</strong>, <strong>Access Token</strong>,{" "}
+              <strong>App Secret</strong> (voor HMAC-handtekening) en een eigen <strong>Verify Token</strong> in. Alle
+              sleutels staan veilig in de systeem-keyring.
+            </li>
+            <li>
+              Publiceer je lokale server via Cloudflare Tunnel (<code>apps/mcp-server/scripts/start-tunnel.ps1</code>)
+              en vul de <code>https://…</code>-URL hierboven in.
+            </li>
+            <li>
+              Plak de getoonde <strong>Callback-URL</strong> (<code>…/webhooks/whatsapp</code>) en je{" "}
+              <strong>Verify Token</strong> in het Meta Developer Portal onder{" "}
+              <em>WhatsApp → Configuratie → Webhook</em> en abonneer op het veld <code>messages</code>.
+            </li>
+            <li>
+              Snelle WhatsApp-commando's: <code>/status</code> (systeem &amp; taken), <code>/nieuw</code> of{" "}
+              <code>/reset</code> (schone sessie), <code>/annuleer</code> (wachtende bevestiging afbreken).
+            </li>
+          </ol>
+        </details>
+      </section>
       </Sec>
 
       <Sec id="facturen">

@@ -375,19 +375,22 @@ export const INTEGRATIONS: IntegrationManifest[] = [
   },
   {
     id: "whatsapp",
-    name: "WhatsApp-meldingen",
+    name: "WhatsApp (Meldingen & ARIA-chat)",
     brands: ["whatsapp"],
     category: "account",
-    lead: "Meldingen van ARNET op je telefoon via CallMeBot (gratis). Antwoorden via WhatsApp kan niet.",
+    lead: "Ontvang proactieve meldingen via CallMeBot of chat tweerichtings met ARIA via Meta WhatsApp Business Cloud API.",
     method: "sleutel",
     theme: T.whatsapp,
-    can: ["Meldingen sturen: goedkeuringen, budget, briefing"],
-    rights: [["Berichten naar jouw eigen nummer", "CallMeBot"], ["Berichten naar anderen", "nooit"]],
-    prepare: [{ text: "Stuur het activeringsbericht naar CallMeBot en kopieer de sleutel.", link: { label: "Uitleg van CallMeBot", url: "https://www.callmebot.com/blog/free-api-whatsapp-messages/" } }],
+    can: ["Meldingen sturen: goedkeuringen, budget, briefing", "Tweerichtings chatten met ARIA & opdrachten na JA-bevestiging"],
+    rights: [["Berichten naar toegestane nummers (whitelist)", "Meta Cloud API / CallMeBot"], ["Onbekende nummers & groepschats", "stilzwijgend genegeerd"]],
+    prepare: [
+      { text: "Voor alleen meldingen: vraag een gratis CallMeBot-sleutel aan.", link: { label: "Uitleg van CallMeBot", url: "https://www.callmebot.com/blog/free-api-whatsapp-messages/" } },
+      { text: "Voor tweerichtings-chat met ARIA: vul bij Instellingen → Meldingen je Meta Cloud API sleutels, whitelist en webhook-URL in." },
+    ],
     setup: { page: "settings", focus: "meldingen", label: "Instellingen → Meldingen" },
     test: "melding",
-    tip: "Tip: stel stille uren in, dan stoort ARNET je 's nachts niet.",
-    next: "Kies bij Meldingen welke berichten je wilt.",
+    tip: "Tip: uitvoerende opdrachten via WhatsApp worden pas gestart nadat jij expliciet JA antwoordt.",
+    next: "Stel je WhatsApp-koppeling en stille uren in bij Meldingen.",
   },
   {
     id: "supabase",
@@ -515,8 +518,14 @@ export function statusOf(m: IntegrationManifest, src: StatusSources): { status: 
       return s?.obs_enabled ? { status: "ingesteld", account: s.obs_url } : { status: "niet" };
     case "email":
       return s?.smtp_host && stored(src.secrets, "smtp_password") ? { status: "ingesteld", account: s.company_email || s.smtp_username } : { status: "niet" };
-    case "whatsapp":
-      return s?.whatsapp_phone && stored(src.secrets, "callmebot_api_key") ? { status: "ingesteld", account: s.whatsapp_phone.replace(/\d(?=\d{3})/g, "•") } : { status: "niet" };
+    case "whatsapp": {
+      const hasMeta = stored(src.secrets, "whatsapp_access_token") && stored(src.secrets, "whatsapp_phone_number_id");
+      const hasCallMeBot = Boolean(s?.whatsapp_phone) && stored(src.secrets, "callmebot_api_key");
+      const masked = s?.whatsapp_phone ? s.whatsapp_phone.replace(/\d(?=\d{3})/g, "•") : undefined;
+      if (hasMeta) return { status: "ingesteld", account: masked ? `Tweerichting · ${masked}` : "Meta Cloud API" };
+      if (hasCallMeBot) return { status: "ingesteld", account: masked };
+      return { status: "niet" };
+    }
     case "supabase":
       return stored(src.secrets, "supabase_refresh_token") ? { status: "verbonden" } : s?.supabase_url ? { status: "ingesteld" } : { status: "niet" };
     case "ollama":
