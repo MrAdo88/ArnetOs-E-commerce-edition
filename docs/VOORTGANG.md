@@ -56,6 +56,12 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - ✅ **Live verificatie & installatie:** 19/19 Rust Exposure-tests, V1→V96 upgrade-test, live E2E-acceptatietest ([exposure_live_e2e.rs](crates/arnet-core/tests/exposure_live_e2e.rs)) tegen echte tools en `runtime::tick`, 5/5 `Exposure.test.tsx` Vitest-tests, visuele browsercontrole (`0` console-errors), en officiële standalone `npx tauri build --no-bundle` (`95,7 MB`) live geïnstalleerd in `ARNET Desktop` op `arnet.db` (`V96`, 166 tabellen).
 - ⏳ **Open voor de founder:** optioneel `SearXNG` / `Postiz` containers starten via Docker voor gratis multi-platform webdiscovery (publieke ongeauthenticeerde Reddit `.json` geeft 403 zonder eigen API/zoekmachine); eigen social-accounts/API-sleutels koppelen voor live plaatsen en outreach.
 
+## Meldingen-scherm overzichtelijker: lange teksten (> 500 tekens) uitklapbaar (B575) (21-12)
+
+✅ Gebouwd en getest:
+- Elke tekst langer dan 500 tekens op **Vandaag → Meldingen** (zowel de bovenste briefingkaart als lange tabelrijen) wordt nu automatisch ingekort tot een nette voorvertoning met uitklapbaar venster (*Volledige tekst openen ▾* / *Inklappen ▴*).
+- Briefings en meldingen worden opgemaakt via `RichText`, zodat losse `**`-sterretjes verdwijnen en koppen/alinea's schoon leesbaar zijn.
+
 ## Leesbaarheid, lettertypes, chat-kleurrollen en compacte schermen (B574) (20-12)
 
 ✅ Gebouwd en getest (Pakket 1 + 2, met behoud van de neongroene ARNET-huisstijl):
