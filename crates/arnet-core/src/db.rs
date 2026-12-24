@@ -2291,8 +2291,66 @@ CREATE TABLE IF NOT EXISTS event_rule_runs (
 CREATE INDEX IF NOT EXISTS idx_event_rule_runs_rule ON event_rule_runs(rule_id, fired_at DESC);
 ";
 
+/// V100 (Concurrentie-radar, Herinneringen-keten & Terugkerende Facturen / Retainers).
+pub const SCHEMA_V100: &str = "
+CREATE TABLE IF NOT EXISTS competitor_watches (
+    id                INTEGER PRIMARY KEY,
+    name              TEXT NOT NULL,
+    url               TEXT NOT NULL,
+    our_price_cents   INTEGER CHECK (our_price_cents IS NULL OR our_price_cents >= 0),
+    last_price_cents  INTEGER,
+    prev_price_cents  INTEGER,
+    last_stock_status TEXT NOT NULL DEFAULT '',
+    last_checked_at   TEXT,
+    last_error        TEXT NOT NULL DEFAULT '',
+    active            INTEGER NOT NULL DEFAULT 1,
+    notes             TEXT NOT NULL DEFAULT '',
+    created_at        TEXT NOT NULL,
+    updated_at        TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS competitor_snapshots (
+    id             INTEGER PRIMARY KEY,
+    watch_id       INTEGER NOT NULL REFERENCES competitor_watches(id) ON DELETE CASCADE,
+    price_cents    INTEGER,
+    stock_status   TEXT NOT NULL DEFAULT '',
+    title_snippet  TEXT NOT NULL DEFAULT '',
+    checked_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_competitor_snapshots_watch ON competitor_snapshots(watch_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS reminder_log (
+    id          INTEGER PRIMARY KEY,
+    invoice_id  INTEGER NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+    stage       INTEGER NOT NULL CHECK (stage IN (1, 2, 3)),
+    approval_id INTEGER,
+    status      TEXT NOT NULL DEFAULT 'voorgesteld',
+    created_at  TEXT NOT NULL,
+    UNIQUE(invoice_id, stage)
+);
+CREATE INDEX IF NOT EXISTS idx_reminder_log_invoice ON reminder_log(invoice_id, stage);
+
+CREATE TABLE IF NOT EXISTS recurring_invoices (
+    id                INTEGER PRIMARY KEY,
+    relation_id       INTEGER NOT NULL REFERENCES relations(id) ON DELETE CASCADE,
+    title             TEXT NOT NULL,
+    description       TEXT NOT NULL DEFAULT '',
+    amount_cents      INTEGER NOT NULL CHECK (amount_cents > 0),
+    vat_code          TEXT NOT NULL DEFAULT 'hoog',
+    frequency         TEXT NOT NULL DEFAULT 'maandelijks' CHECK (frequency IN ('maandelijks', 'kwartaal', 'jaarlijks')),
+    day_of_month      INTEGER NOT NULL DEFAULT 1 CHECK (day_of_month >= 1 AND day_of_month <= 28),
+    next_run_date     TEXT NOT NULL,
+    last_generated_at TEXT,
+    active            INTEGER NOT NULL DEFAULT 1,
+    notes             TEXT NOT NULL DEFAULT '',
+    created_at        TEXT NOT NULL,
+    updated_at        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_recurring_invoices_due ON recurring_invoices(active, next_run_date);
+";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 99;
+pub const LATEST: i64 = 100;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2787,6 +2845,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     if version < 99 {
         conn.execute_batch(&format!("{SCHEMA_V99} PRAGMA user_version = 99;")).map_err(err)?;
     }
+    if version < 100 {
+        conn.execute_batch(&format!("{SCHEMA_V100} PRAGMA user_version = 100;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -3160,6 +3221,12 @@ mod tests {
         let er_count: i64 = conn.query_row("SELECT COUNT(*) FROM event_rules", [], |r| r.get(0)).unwrap();
         let err_count: i64 = conn.query_row("SELECT COUNT(*) FROM event_rule_runs", [], |r| r.get(0)).unwrap();
         assert_eq!((cf_count, er_count, err_count), (0, 0, 0), "V98/V99 tabellen aanwezig na upgrade");
+        // V100 (Concurrentie-radar, Herinneringen-keten & Abonnementen/Retainers)
+        let cw_count: i64 = conn.query_row("SELECT COUNT(*) FROM competitor_watches", [], |r| r.get(0)).unwrap();
+        let cs_count: i64 = conn.query_row("SELECT COUNT(*) FROM competitor_snapshots", [], |r| r.get(0)).unwrap();
+        let rl_count: i64 = conn.query_row("SELECT COUNT(*) FROM reminder_log", [], |r| r.get(0)).unwrap();
+        let ri_count: i64 = conn.query_row("SELECT COUNT(*) FROM recurring_invoices", [], |r| r.get(0)).unwrap();
+        assert_eq!((cw_count, cs_count, rl_count, ri_count), (0, 0, 0, 0), "V100 tabellen aanwezig na upgrade");
         let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
         assert_eq!(v, LATEST);
     }

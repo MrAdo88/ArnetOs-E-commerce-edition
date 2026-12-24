@@ -5501,3 +5501,133 @@ export interface ExposureQuickLaunchResult {
   posts_created: number;
   plan: ExposurePlanDetail;
 }
+
+// --- Concurrentie- & Prijsbewaker ---
+export interface NewCompetitorWatch {
+  name: string;
+  url: string;
+  our_price_cents: number | null;
+  notes?: string;
+}
+
+export interface CompetitorWatch {
+  id: number;
+  name: string;
+  url: string;
+  our_price_cents: number | null;
+  last_price_cents: number | null;
+  prev_price_cents: number | null;
+  price_delta_cents: number | null;
+  gap_vs_us_cents: number | null;
+  last_stock_status: string;
+  last_checked_at: string | null;
+  last_error: string;
+  active: boolean;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CompetitorSnapshot {
+  id: number;
+  watch_id: number;
+  price_cents: number | null;
+  stock_status: string;
+  title_snippet: string;
+  checked_at: string;
+}
+
+// --- Slimme Betalingsherinneringen-keten ---
+export interface ReminderCandidate {
+  invoice_id: number;
+  invoice_number: string;
+  customer_name: string;
+  customer_email: string;
+  due_date: string;
+  days_overdue: number;
+  total_cents: number;
+  last_stage: number;
+  next_stage: number | null;
+  next_stage_label: string;
+}
+
+export interface ReminderHistoryRow {
+  id: number;
+  invoice_id: number;
+  invoice_number: string;
+  customer_name: string;
+  stage: number;
+  approval_id: number | null;
+  status: string;
+  created_at: string;
+}
+
+export interface ReminderChainOverview {
+  generated_date: string;
+  overdue_count: number;
+  overdue_total_cents: number;
+  actionable_count: number;
+  candidates: ReminderCandidate[];
+  history: ReminderHistoryRow[];
+}
+
+// --- Wekelijkse CEO-Scorecard ---
+export interface ScorecardPillar {
+  id: string;
+  label: string;
+  score: number | null;
+  tone: "goed" | "let_op" | "actie" | "onbekend" | string;
+  summary: string;
+  target_page: string;
+}
+
+export interface TopAction {
+  priority: number;
+  title: string;
+  detail: string;
+  target_page: string;
+}
+
+export interface CeoScorecard {
+  generated_date: string;
+  overall_score: number | null;
+  overall_label: string;
+  measured_pillars: number;
+  total_pillars: number;
+  pillars: ScorecardPillar[];
+  top_actions: TopAction[];
+  whatsapp_text: string;
+}
+
+// --- Terugkerende Facturen / Abonnementen (Retainers) ---
+export interface NewRetainer {
+  relation_id: number;
+  title: string;
+  description?: string;
+  amount_cents: number;
+  vat_code: "hoog" | "laag" | "nul" | "verlegd" | "geen";
+  frequency: "maandelijks" | "kwartaal" | "jaarlijks";
+  day_of_month: number;
+  next_run_date?: string;
+  notes?: string;
+}
+
+export interface Retainer {
+  id: number;
+  relation_id: number;
+  relation_name: string;
+  relation_email: string;
+  title: string;
+  description: string;
+  amount_cents: number;
+  monthly_cents: number;
+  vat_code: string;
+  frequency: string;
+  day_of_month: number;
+  next_run_date: string;
+  last_generated_at: string | null;
+  active: boolean;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+}

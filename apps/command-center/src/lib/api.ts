@@ -6,6 +6,13 @@ import { createMockBackend } from "./mock";
 import { announceSecretsChanged } from "./events";
 import type {
   BrowserDownload,
+  CompetitorSnapshot,
+  CompetitorWatch,
+  NewCompetitorWatch,
+  ReminderChainOverview,
+  CeoScorecard,
+  Retainer,
+  NewRetainer,
   ComputerBackup,
   ExposureToolsReport,
   ExposureMediaMetadata,
@@ -1038,6 +1045,22 @@ export interface Backend {
   eventRulesEvaluate(): Promise<RuleEvalReport>;
   customerRfmOverview(): Promise<CustomerRadarOverview>;
   customerRfmPropose(customerName: string, segment: string, note?: string): Promise<Approval>;
+  competitorList(): Promise<CompetitorWatch[]>;
+  competitorCreate(watch: NewCompetitorWatch): Promise<CompetitorWatch>;
+  competitorDelete(id: number): Promise<void>;
+  competitorCheck(id: number): Promise<CompetitorWatch>;
+  competitorSnapshots(watchId: number, limit?: number): Promise<CompetitorSnapshot[]>;
+  competitorPropose(id: number, note?: string): Promise<Approval>;
+  reminderChainOverview(): Promise<ReminderChainOverview>;
+  reminderChainPropose(invoiceId: number, stage: number): Promise<Approval>;
+  ceoScorecardGet(): Promise<CeoScorecard>;
+  ceoScorecardNotify(): Promise<CeoScorecard>;
+  retainersList(): Promise<Retainer[]>;
+  retainerCreate(retainer: NewRetainer): Promise<Retainer>;
+  retainerToggle(id: number, active: boolean): Promise<Retainer>;
+  retainerDelete(id: number): Promise<void>;
+  retainerGenerateNow(id: number): Promise<[Retainer, Invoice]>;
+  retainersGenerateDue(): Promise<number>;
   bookkeepingMeta(): Promise<BookkeepingMeta>;
   bookkeepingOverview(quarter: string): Promise<VatOverview>;
   bookkeepingTransactions(quarter: string): Promise<Transaction[]>;
@@ -1900,6 +1923,22 @@ export const tauriBackend: Backend = {
   eventRulesEvaluate: () => invoke("event_rules_evaluate"),
   customerRfmOverview: () => invoke("customer_rfm_overview"),
   customerRfmPropose: (customerName, segment, note) => invoke("customer_rfm_propose", { customerName, segment, note }),
+  competitorList: () => invoke("competitor_list"),
+  competitorCreate: (watch) => invoke("competitor_create", { watch }),
+  competitorDelete: (id) => invoke("competitor_delete", { id }),
+  competitorCheck: (id) => invoke("competitor_check", { id }),
+  competitorSnapshots: (watchId, limit) => invoke("competitor_snapshots", { watchId, limit: limit ?? null }),
+  competitorPropose: (id, note) => invoke("competitor_propose", { id, note: note ?? null }),
+  reminderChainOverview: () => invoke("reminder_chain_overview"),
+  reminderChainPropose: (invoiceId, stage) => invoke("reminder_chain_propose", { invoiceId, stage }),
+  ceoScorecardGet: () => invoke("ceo_scorecard_get"),
+  ceoScorecardNotify: () => invoke("ceo_scorecard_notify"),
+  retainersList: () => invoke("retainers_list"),
+  retainerCreate: (retainer) => invoke("retainer_create", { retainer }),
+  retainerToggle: (id, active) => invoke("retainer_toggle", { id, active }),
+  retainerDelete: (id) => invoke("retainer_delete", { id }),
+  retainerGenerateNow: (id) => invoke("retainer_generate_now", { id }),
+  retainersGenerateDue: () => invoke("retainers_generate_due"),
   bookkeepingMeta: () => invoke("bookkeeping_meta"),
   bookkeepingOverview: (quarter) => invoke("bookkeeping_overview", { quarter }),
   bookkeepingTransactions: (quarter) => invoke("bookkeeping_transactions", { quarter }),

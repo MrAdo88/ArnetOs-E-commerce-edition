@@ -138,7 +138,7 @@ pub fn tool_profiles() -> Vec<ToolProfile> {
     TOOLS.iter().map(profile).collect()
 }
 
-pub const TOOLS: [Tool; 104] = [
+pub const TOOLS: [Tool; 108] = [
     Tool {
         id: "financien.cashflow",
         category: "administratie",
@@ -158,6 +158,34 @@ pub const TOOLS: [Tool; 104] = [
         category: "administratie",
         op: "lezen",
         description: "Klant-RFM & Win-Back radar lezen: VIP-klanten, herhaalaankopen, concentratierisico en klanten die dreigen weg te vallen",
+        input: "{}",
+    },
+    Tool {
+        id: "markt.concurrenten",
+        category: "administratie",
+        op: "lezen",
+        description: "Concurrentie- & Prijsbewaker lezen: gevolgde concurrent-pagina's, laatste prijzen, voorraadstatus en prijsverschil met onze eigen prijs",
+        input: "{}",
+    },
+    Tool {
+        id: "facturen.herinneringen",
+        category: "administratie",
+        op: "lezen",
+        description: "Betalingsherinneringen-keten lezen: vervallen onbetaalde facturen (7/14/21+ dagen) en welke herinneringstrede aan de beurt is",
+        input: "{}",
+    },
+    Tool {
+        id: "ceo.scorecard",
+        category: "administratie",
+        op: "lezen",
+        description: "Wekelijkse CEO-Scorecard en Bedrijfsgezondheidsscore (0-100) lezen op 5 pijlers met Top 3 acties voor deze week",
+        input: "{}",
+    },
+    Tool {
+        id: "facturen.retainers",
+        category: "administratie",
+        op: "lezen",
+        description: "Terugkerende facturen (abonnementen/retainers) bekijken: maandelijks verwachte vaste omzet (MRR) en eerstvolgende conceptfacturen",
         input: "{}",
     },
     Tool {
@@ -3502,6 +3530,10 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
         "financien.cashflow" => crate::cashflow::summary_text(conn, input["dagen"].as_i64().unwrap_or(60)),
         "regels.overzicht" => crate::regels::summary_text(conn),
         "klanten.rfm" => crate::klant_rfm::summary_text(conn),
+        "markt.concurrenten" => crate::concurrent::summary_text(conn),
+        "facturen.herinneringen" => crate::herinneringen::summary_text(conn),
+        "ceo.scorecard" => crate::scorecard::summary_text(conn),
+        "facturen.retainers" => crate::retainers::summary_text(conn),
         "rekenen.zakelijk" => crate::rekenen::bereken(input),
         "agents.lijst" => Ok(agents::list(conn)?.into_iter().filter(|a| crate::edition::current().shows(a)).map(|a| format!("{}: {} — {}", a.id, a.name, a.role)).collect::<Vec<_>>().join("\n")),
         "web.lezen" => web.unwrap_or_else(|| read_web(input["url"].as_str().unwrap_or(""), false)),

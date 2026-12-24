@@ -61,6 +61,14 @@ import { vraagtEigenKlik } from "./terminalKlik";
 import type { EigenModel, SessieStatus } from "./types";
 import type {
   AssistantTurn,
+  CompetitorSnapshot,
+  CompetitorWatch,
+  ReminderChainOverview,
+  ReminderHistoryRow,
+  CeoScorecard,
+  ScorecardPillar,
+  TopAction,
+  Retainer,
   MessageSources,
   ComputerBackup,
   ExposureToolsReport,
@@ -2360,6 +2368,14 @@ export function createMockBackend(
   let nextEventRuleId = 1;
   let nextEventRunId = 1;
   let nextRuleEntityId = 90_000;
+  let competitorWatches: CompetitorWatch[] = [];
+  let competitorSnapshots: CompetitorSnapshot[] = [];
+  let nextCompetitorId = 1;
+  let nextSnapshotId = 1;
+  let reminderHistory: ReminderHistoryRow[] = [];
+  let nextReminderId = 1;
+  let retainers: Retainer[] = [];
+  let nextRetainerId = 1;
   const describeRuleCondition = (kind: string, threshold: number) => {
     switch (kind) {
       case "voorraad_laag":
@@ -9571,6 +9587,319 @@ Map: ${folder ?? "~"}
       approvals.unshift(ap);
       append("Klantactie voorgesteld", `${title} (goedkeuring #${ap.id})`, "Klant-RFM Radar");
       return { ...ap };
+    },
+    async competitorList() {
+      return competitorWatches.map((w) => ({ ...w }));
+    },
+    async competitorCreate(watch) {
+      const name = watch.name.trim();
+      const url = watch.url.trim();
+      if (!name) throw "Vul een naam in";
+      if (!/^https?:\/\/[^/\s]+/i.test(url) || /localhost|127\.0\.0\.1|192\.168\.|10\.|169\.254\./i.test(url)) {
+        throw "Alleen openbare http(s)-adressen zijn toegestaan (lokale/privé adressen zijn geblokkeerd)";
+      }
+      const ts = now();
+      const created: CompetitorWatch = {
+        id: nextCompetitorId++,
+        name,
+        url,
+        our_price_cents: watch.our_price_cents,
+        last_price_cents: null,
+        prev_price_cents: null,
+        price_delta_cents: null,
+        gap_vs_us_cents: null,
+        last_stock_status: "",
+        last_checked_at: null,
+        last_error: "",
+        active: true,
+        notes: watch.notes?.trim() ?? "",
+        created_at: ts,
+        updated_at: ts,
+      };
+      competitorWatches.unshift(created);
+      append("Concurrent toegevoegd", `${name} (${url})`, "Concurrentie-radar");
+      return { ...created };
+    },
+    async competitorDelete(id) {
+      competitorWatches = competitorWatches.filter((w) => w.id !== id);
+      competitorSnapshots = competitorSnapshots.filter((s) => s.watch_id !== id);
+    },
+    async competitorCheck(id) {
+      const w = competitorWatches.find((x) => x.id === id);
+      if (!w) throw `Concurrent #${id} bestaat niet`;
+      const ts = now();
+      const prev = w.last_price_cents;
+      const simulatedPrice = prev !== null ? Math.max(100, prev - 200) : w.our_price_cents ? Math.max(100, w.our_price_cents - 300) : 2995;
+      w.prev_price_cents = prev;
+      w.last_price_cents = simulatedPrice;
+      w.price_delta_cents = prev !== null ? simulatedPrice - prev : null;
+      w.gap_vs_us_cents = w.our_price_cents !== null ? w.our_price_cents - simulatedPrice : null;
+      w.last_stock_status = "op_voorraad";
+      w.last_checked_at = ts;
+      w.last_error = "";
+      w.updated_at = ts;
+      competitorSnapshots.unshift({
+        id: nextSnapshotId++,
+        watch_id: id,
+        price_cents: simulatedPrice,
+        stock_status: "op_voorraad",
+        title_snippet: `${w.name} — live pagina (demo)`,
+        checked_at: ts,
+      });
+      return { ...w };
+    },
+    async competitorSnapshots(watchId, limit) {
+      return competitorSnapshots.filter((s) => s.watch_id === watchId).slice(0, limit ?? 15);
+    },
+    async competitorPropose(id, note) {
+      const w = competitorWatches.find((x) => x.id === id);
+      if (!w) throw `Concurrent #${id} bestaat niet`;
+      const ts = now();
+      const title = `Prijs-/actievoorstel t.o.v. ${w.name}`;
+      const ap: Approval = {
+        id: nextRuleEntityId++,
+        task_id: 0,
+        agent_id: "marketing",
+        agent_name: "Marketing",
+        kind: "actie",
+        title,
+        detail: `Concurrent: ${w.name} (${w.url})\nVoorstel: ${note?.trim() || "Beoordeel of we onze prijs of bundel aanpassen."}`,
+        amount_cents: null,
+        platform: null,
+        platform_label: null,
+        status: "wacht",
+        reason: "",
+        demo: false,
+        created_at: ts,
+        decided_at: null,
+        decided_by: null,
+        executed_at: null,
+      };
+      approvals.unshift(ap);
+      append("Tegenvoorstel klaargezet", title, "Concurrentie-radar");
+      return { ...ap };
+    },
+    async reminderChainOverview(): Promise<ReminderChainOverview> {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const todayMs = Date.parse(`${todayIso}T00:00:00Z`);
+      const stageLabels: Record<number, string> = {
+        1: "Trede 1 — Vriendelijke herinnering (7+ dagen)",
+        2: "Trede 2 — Zakelijke 2e herinnering (14+ dagen)",
+        3: "Trede 3 — Laatste aanmaning (21+ dagen)",
+      };
+      const candidates = invoices
+        .filter((inv) => inv.status === "verstuurd" && inv.due_date && inv.due_date < todayIso)
+        .map((inv) => {
+          const days = Math.max(1, Math.floor((todayMs - Date.parse(`${inv.due_date}T00:00:00Z`)) / 86_400_000));
+          const maxSt = reminderHistory.filter((h) => h.invoice_id === inv.id).reduce((m, h) => Math.max(m, h.stage), 0);
+          const eligible = days >= 21 ? 3 : days >= 14 ? 2 : days >= 7 ? 1 : 0;
+          const nextStage = eligible > maxSt ? maxSt + 1 : null;
+          return {
+            invoice_id: inv.id,
+            invoice_number: inv.number ?? `#${inv.id}`,
+            customer_name: inv.customer_name,
+            customer_email: inv.customer_email,
+            due_date: inv.due_date!,
+            days_overdue: days,
+            total_cents: inv.totals.total_cents,
+            last_stage: maxSt,
+            next_stage: nextStage,
+            next_stage_label: nextStage ? stageLabels[nextStage] : maxSt >= 3 ? "Alle 3 treden voorgesteld" : `Wacht op trede ${maxSt + 1}`,
+          };
+        })
+        .sort((a, b) => b.days_overdue - a.days_overdue);
+      return {
+        generated_date: todayIso,
+        overdue_count: candidates.length,
+        overdue_total_cents: candidates.reduce((s, c) => s + c.total_cents, 0),
+        actionable_count: candidates.filter((c) => c.next_stage !== null).length,
+        candidates,
+        history: reminderHistory.slice(0, 50),
+      };
+    },
+    async reminderChainPropose(invoiceId, stage) {
+      if (stage < 1 || stage > 3) throw "Kies trede 1, 2 of 3";
+      const inv = invoices.find((i) => i.id === invoiceId);
+      if (!inv || inv.status !== "verstuurd") throw "Alleen verstuurde onbetaalde facturen krijgen een herinnering";
+      if (reminderHistory.some((h) => h.invoice_id === invoiceId && h.stage === stage)) {
+        throw `Trede ${stage} is al voorgesteld voor deze factuur`;
+      }
+      const ts = now();
+      const nr = inv.number ?? `#${inv.id}`;
+      const title = `Betalingsherinnering trede ${stage}: factuur ${nr} (${inv.customer_name})`;
+      const ap: Approval = {
+        id: nextRuleEntityId++,
+        task_id: 0,
+        agent_id: "facturatie",
+        agent_name: "Facturatie",
+        kind: "actie",
+        title,
+        detail: `Aan: ${inv.customer_name} <${inv.customer_email}>\nBedrag: ${formatCents(inv.totals.total_cents)}\n\nConcept (wordt pas verstuurd na jouw akkoord).`,
+        amount_cents: null,
+        platform: null,
+        platform_label: null,
+        status: "wacht",
+        reason: "",
+        demo: false,
+        created_at: ts,
+        decided_at: null,
+        decided_by: null,
+        executed_at: null,
+      };
+      approvals.unshift(ap);
+      reminderHistory.unshift({
+        id: nextReminderId++,
+        invoice_id: invoiceId,
+        invoice_number: nr,
+        customer_name: inv.customer_name,
+        stage,
+        approval_id: ap.id,
+        status: "voorgesteld",
+        created_at: ts,
+      });
+      append(`Herinnering trede ${stage} voorgesteld`, title, "Herinneringen-keten");
+      return { ...ap };
+    },
+    async ceoScorecardGet(): Promise<CeoScorecard> {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const cf = buildCashflowOverview(60);
+      const toneOf = (s: number | null) => (s === null ? "onbekend" : s >= 75 ? "goed" : s >= 50 ? "let_op" : "actie");
+      const cfScore = cf.free_cash_cents === null ? null : cf.free_cash_cents < 100_000 ? 65 : 90;
+      const overdue = invoices.filter((i) => i.status === "verstuurd" && i.due_date && i.due_date < todayIso);
+      const invScore = Math.max(0, 100 - overdue.length * 15);
+      const shopScore = shopSynced ? 85 : null;
+      const teamScore = Math.max(0, 90 - approvals.filter((a) => a.status === "wacht").length * 5);
+      const pillars: ScorecardPillar[] = [
+        {
+          id: "cashflow",
+          label: "Liquiditeit & Cashflow",
+          score: cfScore,
+          tone: toneOf(cfScore),
+          summary: cf.free_cash_cents === null ? "Nog geen bankafschrift ingelezen." : `Vrij saldo: ${formatCents(cf.free_cash_cents)}`,
+          target_page: "finance",
+        },
+        {
+          id: "facturen",
+          label: "Debiteuren & Betalingen",
+          score: invScore,
+          tone: toneOf(invScore),
+          summary: overdue.length === 0 ? "Geen vervallen facturen." : `${overdue.length} vervallen factu(u)r(en).`,
+          target_page: "invoices",
+        },
+        {
+          id: "voorraad",
+          label: "Voorraad & Webshop",
+          score: shopScore,
+          tone: toneOf(shopScore),
+          summary: shopSynced ? "Webshop gesynchroniseerd en op voorraad." : "Nog geen webshop gekoppeld.",
+          target_page: "webshop",
+        },
+        {
+          id: "retentie",
+          label: "Klantretentie (RFM)",
+          score: null,
+          tone: "onbekend",
+          summary: "Nog onvoldoende klanttransacties voor RFM-score.",
+          target_page: "relations",
+        },
+        {
+          id: "team",
+          label: "Team & Automatisering",
+          score: teamScore,
+          tone: toneOf(teamScore),
+          summary: `${eventRules.filter((r) => r.active).length} actieve Als-Dan regel(s), ${approvals.filter((a) => a.status === "wacht").length} wachtende goedkeuring(en).`,
+          target_page: "automations",
+        },
+      ];
+      const measured = pillars.filter((p) => p.score !== null).map((p) => p.score!);
+      const overall = measured.length ? Math.round(measured.reduce((a, b) => a + b, 0) / measured.length) : null;
+      const top_actions: TopAction[] = [];
+      if (overdue.length > 0) {
+        top_actions.push({ priority: 1, title: `Volg ${overdue.length} vervallen factu(u)r(en) op`, detail: "Zet herinneringen klaar via de herinneringen-keten.", target_page: "invoices" });
+      }
+      if (eventRules.filter((r) => r.active).length === 0) {
+        top_actions.push({ priority: top_actions.length + 1, title: "Zet een Als-Dan bedrijfsregel aan", detail: "Laat ARNET automatisch signaleren bij vervallen facturen of lage buffer.", target_page: "automations" });
+      }
+      const label = overall === null ? "Nog te weinig gegevens" : overall >= 80 ? "Sterk gezond bedrijf" : overall >= 65 ? "Stabiel — enkele aandachtspunten" : "Actie vereist";
+      const whatsapp_text = `*ARNET CEO-Scorecard (${todayIso})*\nScore: ${overall !== null ? `${overall}/100` : "onbekend"} (${label} — ${measured.length}/5 pijlers gemeten)`;
+      return { generated_date: todayIso, overall_score: overall, overall_label: label, measured_pillars: measured.length, total_pillars: 5, pillars, top_actions, whatsapp_text };
+    },
+    async ceoScorecardNotify() {
+      const sc = await this.ceoScorecardGet();
+      append("CEO-Scorecard klaargezet als melding", `Score: ${sc.overall_score ?? "onbekend"}/100`, "CEO-Scorecard");
+      return sc;
+    },
+    async retainersList() {
+      return retainers.map((r) => ({ ...r }));
+    },
+    async retainerCreate(input) {
+      const rel = relations.find((r) => r.id === input.relation_id);
+      if (!rel) throw "Klant bestaat niet";
+      if (rel.kind === "leverancier") throw `'${rel.name}' is een leverancier, geen klant`;
+      if (!input.title.trim()) throw "Vul een omschrijving in";
+      if (input.amount_cents <= 0) throw "Bedrag moet groter dan €0,00 zijn";
+      const ts = now();
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const created: Retainer = {
+        id: nextRetainerId++,
+        relation_id: rel.id,
+        relation_name: rel.name,
+        relation_email: rel.email,
+        title: input.title.trim(),
+        description: input.description?.trim() || input.title.trim(),
+        amount_cents: input.amount_cents,
+        monthly_cents: monthlyEq(input.amount_cents, input.frequency),
+        vat_code: input.vat_code || "hoog",
+        frequency: input.frequency || "maandelijks",
+        day_of_month: Math.min(28, Math.max(1, input.day_of_month || 1)),
+        next_run_date: input.next_run_date?.trim() || todayIso,
+        last_generated_at: null,
+        active: true,
+        notes: input.notes?.trim() ?? "",
+        created_at: ts,
+        updated_at: ts,
+      };
+      retainers.unshift(created);
+      append("Terugkerende factuur aangemaakt", `${rel.name} — ${created.title}`, "Abonnementen");
+      return { ...created };
+    },
+    async retainerToggle(id, active) {
+      const r = retainers.find((x) => x.id === id);
+      if (!r) throw `Abonnement #${id} bestaat niet`;
+      r.active = active;
+      r.updated_at = now();
+      return { ...r };
+    },
+    async retainerDelete(id) {
+      retainers = retainers.filter((x) => x.id !== id);
+    },
+    async retainerGenerateNow(id) {
+      const r = retainers.find((x) => x.id === id);
+      if (!r) throw `Abonnement #${id} bestaat niet`;
+      const inv = await this.invoiceCreate({
+        customer_name: r.relation_name,
+        customer_email: r.relation_email,
+        customer_address: "",
+        customer_vat_id: "",
+        notes: r.notes || `Terugkerende factuur: ${r.title}`,
+        lines: [{ description: r.description, quantity: 1, unit_cents: r.amount_cents, vat_code: r.vat_code as "hoog" | "laag" | "nul" | "verlegd" | "geen" }],
+      });
+      const ts = now();
+      r.last_generated_at = ts;
+      const d = new Date(`${r.next_run_date}T12:00:00Z`);
+      d.setUTCMonth(d.getUTCMonth() + (r.frequency === "kwartaal" ? 3 : r.frequency === "jaarlijks" ? 12 : 1));
+      r.next_run_date = d.toISOString().slice(0, 10);
+      r.updated_at = ts;
+      return [{ ...r }, inv];
+    },
+    async retainersGenerateDue() {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      let count = 0;
+      for (const r of retainers.filter((x) => x.active && x.next_run_date <= todayIso)) {
+        await this.retainerGenerateNow(r.id);
+        count += 1;
+      }
+      return count;
     },
     async bookkeepingMeta() {
       const quarters: string[] = [];

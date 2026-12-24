@@ -43,8 +43,12 @@ use arnet_core::approvals::{self, Approval};
 use arnet_core::auditfile;
 use arnet_core::btwaangifte::{self, VatReturn};
 use arnet_core::cashflow::{self, CashflowOverview, NewRecurringItem, RecurringItem, WhatIfInput, WhatIfResult};
+use arnet_core::concurrent::{self, CompetitorSnapshot, CompetitorWatch, NewCompetitorWatch};
+use arnet_core::herinneringen::{self, ReminderChainOverview};
 use arnet_core::klant_rfm::{self, CustomerRadarOverview};
 use arnet_core::regels::{self, EventRule, EventRuleRun, NewEventRule, RuleEvalReport};
+use arnet_core::retainers::{self, NewRetainer, Retainer};
+use arnet_core::scorecard::{self, CeoScorecard};
 use arnet_core::bank::{self, BankTx, ImportReport, Summary as BankSummary};
 use arnet_core::grootboek::{self, BalanceSheet, BankCheck, Card, Entry as LedgerEntry, NewJournal, ProfitLoss};
 use arnet_core::boekhouding::{self, Manual, Transaction, VatOverview};
@@ -1799,6 +1803,94 @@ fn customer_rfm_overview() -> Result<CustomerRadarOverview, String> {
 #[tauri::command]
 fn customer_rfm_propose(customer_name: String, segment: String, note: Option<String>) -> Result<Approval, String> {
     klant_rfm::propose_action(&conn()?, &paths()?, &customer_name, &segment, note.as_deref().unwrap_or(""))
+}
+
+// --- Concurrentie- & Prijsbewaker (Markt-radar) ---
+
+#[tauri::command]
+fn competitor_list() -> Result<Vec<CompetitorWatch>, String> {
+    concurrent::list(&conn()?)
+}
+
+#[tauri::command]
+fn competitor_create(watch: NewCompetitorWatch) -> Result<CompetitorWatch, String> {
+    concurrent::create(&conn()?, &paths()?, &watch)
+}
+
+#[tauri::command]
+fn competitor_delete(id: i64) -> Result<(), String> {
+    concurrent::delete(&conn()?, &paths()?, id)
+}
+
+#[tauri::command]
+async fn competitor_check(id: i64) -> Result<CompetitorWatch, String> {
+    blocking(move || concurrent::check_now(&conn()?, &paths()?, id)).await
+}
+
+#[tauri::command]
+fn competitor_snapshots(watch_id: i64, limit: Option<usize>) -> Result<Vec<CompetitorSnapshot>, String> {
+    concurrent::snapshots(&conn()?, watch_id, limit.unwrap_or(15))
+}
+
+#[tauri::command]
+fn competitor_propose(id: i64, note: Option<String>) -> Result<Approval, String> {
+    concurrent::propose_counter_action(&conn()?, &paths()?, id, note.as_deref().unwrap_or(""))
+}
+
+// --- Slimme Betalingsherinneringen-keten ---
+
+#[tauri::command]
+fn reminder_chain_overview() -> Result<ReminderChainOverview, String> {
+    herinneringen::overview(&conn()?)
+}
+
+#[tauri::command]
+fn reminder_chain_propose(invoice_id: i64, stage: i64) -> Result<Approval, String> {
+    herinneringen::propose_stage(&conn()?, &paths()?, invoice_id, stage)
+}
+
+// --- Wekelijkse CEO-Scorecard & Gezondheidsscore ---
+
+#[tauri::command]
+fn ceo_scorecard_get() -> Result<CeoScorecard, String> {
+    scorecard::build(&conn()?)
+}
+
+#[tauri::command]
+fn ceo_scorecard_notify() -> Result<CeoScorecard, String> {
+    scorecard::enqueue_notification(&conn()?, &paths()?)
+}
+
+// --- Terugkerende Facturen / Abonnementen (Retainers) ---
+
+#[tauri::command]
+fn retainers_list() -> Result<Vec<Retainer>, String> {
+    retainers::list(&conn()?)
+}
+
+#[tauri::command]
+fn retainer_create(retainer: NewRetainer) -> Result<Retainer, String> {
+    retainers::create(&conn()?, &paths()?, &retainer)
+}
+
+#[tauri::command]
+fn retainer_toggle(id: i64, active: bool) -> Result<Retainer, String> {
+    retainers::toggle(&conn()?, &paths()?, id, active)
+}
+
+#[tauri::command]
+fn retainer_delete(id: i64) -> Result<(), String> {
+    retainers::delete(&conn()?, &paths()?, id)
+}
+
+#[tauri::command]
+fn retainer_generate_now(id: i64) -> Result<(Retainer, Invoice), String> {
+    retainers::generate_now(&conn()?, &paths()?, id)
+}
+
+#[tauri::command]
+fn retainers_generate_due() -> Result<usize, String> {
+    retainers::generate_due(&conn()?, &paths()?)
 }
 
 // --- Boekhouding-agent (Fase 6) ---
@@ -3817,6 +3909,22 @@ pub fn run() {
             event_rules_evaluate,
             customer_rfm_overview,
             customer_rfm_propose,
+            competitor_list,
+            competitor_create,
+            competitor_delete,
+            competitor_check,
+            competitor_snapshots,
+            competitor_propose,
+            reminder_chain_overview,
+            reminder_chain_propose,
+            ceo_scorecard_get,
+            ceo_scorecard_notify,
+            retainers_list,
+            retainer_create,
+            retainer_toggle,
+            retainer_delete,
+            retainer_generate_now,
+            retainers_generate_due,
             bookkeeping_meta,
             bookkeeping_overview,
             bookkeeping_transactions,

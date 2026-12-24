@@ -1,6 +1,7 @@
-import { useCallback, useState } from "react";
-import { ChevronDown, Copy, Link2, Mail, MessageSquare, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { ChevronDown, Copy, Link2, Mail, Megaphone, MessageSquare, Radar, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { useApp } from "../App";
+import { CompetitorRadarTab } from "../components/CompetitorRadarTab";
 import { errorText } from "../lib/api";
 import { formatDateTime, formatMoney } from "../lib/format";
 import { usePolled } from "../lib/hooks";
@@ -388,11 +389,46 @@ export function UtmBuilder() {
 }
 
 export function Marketing() {
-  const { edition, settings } = useApp();
+  const { edition, settings, focus } = useApp();
+  const [tab, setTab] = useState<"overzicht" | "radar">(focus === "radar" ? "radar" : "overzicht");
+  useEffect(() => {
+    if (focus === "radar") setTab("radar");
+  }, [focus]);
   // SEO-controle en concepten gaan over webshopproducten: alleen tonen als die er (kunnen) zijn
   const hasShop = (edition?.pages.includes("webshop") ?? true) || !!settings?.shopify_shop;
+  const tabBar = (
+    <div className="row" role="tablist" aria-label="Marketing onderdelen" style={{ flexWrap: "wrap", gap: 8 }}>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={tab === "overzicht"}
+        className={tab === "overzicht" ? "btn primary small" : "btn ghost small"}
+        onClick={() => setTab("overzicht")}
+      >
+        <Megaphone size={14} aria-hidden /> Overzicht &amp; Campagnes
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={tab === "radar"}
+        className={tab === "radar" ? "btn primary small" : "btn ghost small"}
+        onClick={() => setTab("radar")}
+      >
+        <Radar size={14} aria-hidden /> Concurrentie-radar
+      </button>
+    </div>
+  );
+  if (tab === "radar") {
+    return (
+      <div className="stack">
+        {tabBar}
+        <CompetitorRadarTab />
+      </div>
+    );
+  }
   return (
     <div className="stack">
+      {tabBar}
       <p className="lead">
         <ShieldCheck size={16} aria-hidden className="inline-icon" /> De Marketing-agent <strong>leest</strong> je
         advertentiecijfers en geeft advies{hasShop ? ", controleert je productpagina's en schrijft concepten" : ""}. Hij kan{" "}

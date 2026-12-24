@@ -362,6 +362,10 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     guard(paths)?;
     let _ = crate::regels::tick(conn, paths)?;
 
+    // 1a1c. Terugkerende Facturen (Retainers): maakt alleen conceptfacturen aan op de geplande datum, verstuurt nooit zelf.
+    guard(paths)?;
+    let _ = crate::retainers::generate_due(conn, paths)?;
+
     // 1a2. Takenmotor (B61): werkstromen die agents zelf plannen en uitvoeren.
     // Neural FastPath fase 1: in de geheugennoodstand wacht werk dat een lokaal model moet laden (instelling,
     // standaard uit). Het blijft in de wachtrij en gaat verder zodra er weer ruimte is. Goedgekeurde acties gaan door.

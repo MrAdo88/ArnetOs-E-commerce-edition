@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Landmark, ShieldCheck, Store, TrendingDown, TrendingUp } from "lucide-react";
+import { Gauge, Landmark, ShieldCheck, Store, TrendingDown, TrendingUp } from "lucide-react";
 import { useApp } from "../App";
 import { CashflowRadar } from "../components/CashflowRadar";
+import { CeoScorecardTab } from "../components/CeoScorecardTab";
 import { errorText } from "../lib/api";
 import { centsToInput, formatCents, formatDateTime, formatMoney, parseEuroInput } from "../lib/format";
 import { usePolled } from "../lib/hooks";
@@ -60,13 +61,16 @@ function CostInput({ product, onSaved }: { product: ProductProfit; onSaved: () =
 
 export function Finance() {
   const { backend, settings, navigate, focus } = useApp();
-  const [tab, setTab] = useState<"winst" | "cashflow">(focus === "cashflow" ? "cashflow" : "winst");
+  const [tab, setTab] = useState<"winst" | "cashflow" | "scorecard">(
+    focus === "cashflow" ? "cashflow" : focus === "scorecard" ? "scorecard" : "winst",
+  );
   const overview = usePolled(useCallback(() => backend.financeOverview(), [backend]), 30000);
   const report = usePolled(useCallback(() => backend.financeLatestReport(), [backend]), 60000);
   const o = overview.data;
 
   useEffect(() => {
     if (focus === "cashflow") setTab("cashflow");
+    else if (focus === "scorecard") setTab("scorecard");
   }, [focus]);
 
   const tabBar = (
@@ -89,6 +93,15 @@ export function Finance() {
       >
         <Landmark size={14} aria-hidden /> Cashflow &amp; Liquiditeit
       </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={tab === "scorecard"}
+        className={tab === "scorecard" ? "btn primary small" : "btn ghost small"}
+        onClick={() => setTab("scorecard")}
+      >
+        <Gauge size={14} aria-hidden /> CEO-Scorecard
+      </button>
     </div>
   );
 
@@ -97,6 +110,14 @@ export function Finance() {
       <div className="stack">
         {tabBar}
         <CashflowRadar />
+      </div>
+    );
+  }
+  if (tab === "scorecard") {
+    return (
+      <div className="stack">
+        {tabBar}
+        <CeoScorecardTab />
       </div>
     );
   }
