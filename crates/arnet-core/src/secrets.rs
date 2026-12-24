@@ -38,7 +38,7 @@ fn service(name: &str) -> String {
 }
 
 /// Toegestane sleutels met hun naam voor het actielogboek.
-pub const SECRETS: [(&str, &str); 59] = [
+pub const SECRETS: [(&str, &str); 63] = [
     ("openai_api_key", "OpenAI API-sleutel"),
     ("openai_admin_api_key", "OpenAI organisatiekosten — aparte admin-API-sleutel"),
     ("anthropic_api_key", "Claude (Anthropic) API-sleutel"),
@@ -98,6 +98,10 @@ pub const SECRETS: [(&str, &str); 59] = [
     ("amazon_refresh_token", "Amazon (SP-API) vernieuwingssleutel"),
     ("amazon_seller_id", "Amazon Verkopers-ID (Merchant Token)"),
     ("amazon_marketplace", "Amazon marktplaats-ID (standaard Nederland)"),
+    ("whatsapp_access_token", "WhatsApp Business Cloud API token"),
+    ("whatsapp_phone_number_id", "WhatsApp Business telefoonnummer-ID"),
+    ("whatsapp_verify_token", "WhatsApp webhook verify-token (Meta Cloud API)"),
+    ("whatsapp_app_secret", "WhatsApp app-secret voor webhook HMAC-validatie"),
 ];
 
 pub fn label(name: &str) -> Result<&'static str, String> {

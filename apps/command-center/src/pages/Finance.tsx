@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ShieldCheck, TrendingDown, TrendingUp } from "lucide-react";
+import { Gauge, Landmark, ShieldCheck, Store, TrendingDown, TrendingUp } from "lucide-react";
 import { useApp } from "../App";
+import { CashflowRadar } from "../components/CashflowRadar";
+import { CeoScorecardTab } from "../components/CeoScorecardTab";
 import { errorText } from "../lib/api";
 import { centsToInput, formatCents, formatDateTime, formatMoney, parseEuroInput } from "../lib/format";
 import { usePolled } from "../lib/hooks";
@@ -58,19 +60,83 @@ function CostInput({ product, onSaved }: { product: ProductProfit; onSaved: () =
 }
 
 export function Finance() {
-  const { backend, settings, navigate } = useApp();
+  const { backend, settings, navigate, focus } = useApp();
+  const [tab, setTab] = useState<"winst" | "cashflow" | "scorecard">(
+    focus === "cashflow" ? "cashflow" : focus === "scorecard" ? "scorecard" : "winst",
+  );
   const overview = usePolled(useCallback(() => backend.financeOverview(), [backend]), 30000);
   const report = usePolled(useCallback(() => backend.financeLatestReport(), [backend]), 60000);
   const o = overview.data;
 
+  useEffect(() => {
+    if (focus === "cashflow") setTab("cashflow");
+    else if (focus === "scorecard") setTab("scorecard");
+  }, [focus]);
+
+  const tabBar = (
+    <div className="row" role="tablist" aria-label="Financiën onderdelen" style={{ flexWrap: "wrap", gap: 8 }}>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={tab === "winst"}
+        className={tab === "winst" ? "btn primary small" : "btn ghost small"}
+        onClick={() => setTab("winst")}
+      >
+        <Store size={14} aria-hidden /> Winst &amp; Webshop
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={tab === "cashflow"}
+        className={tab === "cashflow" ? "btn primary small" : "btn ghost small"}
+        onClick={() => setTab("cashflow")}
+      >
+        <Landmark size={14} aria-hidden /> Cashflow &amp; Liquiditeit
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={tab === "scorecard"}
+        className={tab === "scorecard" ? "btn primary small" : "btn ghost small"}
+        onClick={() => setTab("scorecard")}
+      >
+        <Gauge size={14} aria-hidden /> CEO-Scorecard
+      </button>
+    </div>
+  );
+
+  if (tab === "cashflow") {
+    return (
+      <div className="stack">
+        {tabBar}
+        <CashflowRadar />
+      </div>
+    );
+  }
+  if (tab === "scorecard") {
+    return (
+      <div className="stack">
+        {tabBar}
+        <CeoScorecardTab />
+      </div>
+    );
+  }
+
   if (!settings?.shopify_shop || (o && !o.last_sync)) {
     return (
       <div className="stack">
+        {tabBar}
         <div className="card empty">
           <p>
             Het financiën-hulpje rekent met je winkelgegevens. {settings?.shopify_shop ? "Die zijn nog niet gelezen." : "Er is nog geen winkel gekoppeld."}{" "}
             <button className="link" onClick={() => navigate(settings?.shopify_shop ? "webshop" : "settings")}>
               {settings?.shopify_shop ? "Ga naar Webshop" : "Koppel je winkel bij Instellingen"}
+            </button>
+          </p>
+          <p className="card-note" style={{ marginTop: 8 }}>
+            Ook zonder webshop kun je direct je{" "}
+            <button type="button" className="link" onClick={() => setTab("cashflow")}>
+              Cashflow &amp; Liquiditeitsradar openen →
             </button>
           </p>
         </div>
@@ -87,6 +153,7 @@ export function Finance() {
 
   return (
     <div className="stack">
+      {tabBar}
       <p className="lead">
         <ShieldCheck size={16} aria-hidden className="inline-icon" /> Het financiën-hulpje <strong>rekent alleen</strong>: het
         gebruikt je winkelgegevens van de laatste 30 dagen en de inkoopprijzen die je hieronder invult. Het doet geen

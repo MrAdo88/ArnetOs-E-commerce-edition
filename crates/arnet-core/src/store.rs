@@ -77,6 +77,14 @@ impl Paths {
     }
 }
 
+fn default_whatsapp_webhook_port() -> u16 {
+    8766
+}
+
+fn default_aria_confirmation_ttl_secs() -> u32 {
+    300
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -167,6 +175,21 @@ pub struct Settings {
     pub shopify_client_id: String,
     /// Eigen WhatsApp-nummer met landcode, bijv. "+31612345678" (leeg = geen WhatsApp).
     pub whatsapp_phone: String,
+    /// Tweerichtings-chat met ARIA via Meta WhatsApp Business Cloud API inschakelen.
+    #[serde(default)]
+    pub whatsapp_twoway_enabled: bool,
+    /// Strikte afzender-whitelist voor tweerichtings-WhatsApp (komma-gescheiden E.164-nummers; leeg = alleen `whatsapp_phone`).
+    #[serde(default)]
+    pub whatsapp_allowed_numbers: String,
+    /// Publieke HTTPS-basis-URL voor de Meta webhook (bijv. Cloudflare Tunnel `https://...`).
+    #[serde(default)]
+    pub whatsapp_public_url: String,
+    /// Lokale poort voor de WhatsApp-webhook (standaard 8766; 1024–65535).
+    #[serde(default = "default_whatsapp_webhook_port")]
+    pub whatsapp_webhook_port: u16,
+    /// Vervaltijd (seconden) voor bevestiging van uitvoerende/wijzigende opdrachten via WhatsApp (standaard 300s).
+    #[serde(default = "default_aria_confirmation_ttl_secs")]
+    pub aria_confirmation_ttl_secs: u32,
     pub notify_desktop: bool,
     /// Stille uren (lokale tijd): van `quiet_from` tot `quiet_until` geen meldingen.
     /// Gelijk = geen stille uren.
@@ -371,6 +394,11 @@ impl Default for Settings {
             shopify_shop: String::new(),
             shopify_client_id: String::new(),
             whatsapp_phone: String::new(),
+            whatsapp_twoway_enabled: false,
+            whatsapp_allowed_numbers: String::new(),
+            whatsapp_public_url: String::new(),
+            whatsapp_webhook_port: default_whatsapp_webhook_port(),
+            aria_confirmation_ttl_secs: default_aria_confirmation_ttl_secs(),
             notify_desktop: true,
             quiet_from: 22,
             quiet_until: 8,
@@ -533,6 +561,24 @@ impl Settings {
         }
         if !self.whatsapp_phone.is_empty() {
             crate::notify::normalize_phone(&self.whatsapp_phone)?;
+        }
+        if !self.whatsapp_allowed_numbers.trim().is_empty() {
+            for raw in self.whatsapp_allowed_numbers.split([',', ';', '\n']) {
+                let item = raw.trim();
+                if !item.is_empty() {
+                    crate::notify::normalize_phone(item)
+                        .map_err(|_| format!("Ongeldig toegestaan WhatsApp-nummer ({item}): gebruik + en landcode, bijv. +31612345678"))?;
+                }
+            }
+        }
+        if !self.whatsapp_public_url.trim().is_empty() && !valid_public_url(self.whatsapp_public_url.trim().trim_end_matches('/')) {
+            return Err("Publieke WhatsApp webhook-URL moet een geldig https://-adres zijn".into());
+        }
+        if self.whatsapp_webhook_port < 1024 {
+            return Err("Kies voor de WhatsApp-webhook een poort van 1024 of hoger".into());
+        }
+        if !(30..=3600).contains(&self.aria_confirmation_ttl_secs) {
+            return Err("Bevestigingstijd WhatsApp moet tussen 30 en 3600 seconden liggen".into());
         }
         if !self.company_email.is_empty() && !valid_email(&self.company_email) {
             return Err("Ongeldig e-mailadres van het bedrijf".into());
@@ -739,6 +785,17 @@ impl Settings {
             mask(&self.whatsapp_phone), mask(&new.whatsapp_phone),
         );
         cmp("WhatsApp-nummer", old, new_phone);
+        cmp("WhatsApp tweerichting met ARIA", onoff(self.whatsapp_twoway_enabled), onoff(new.whatsapp_twoway_enabled));
+        let (old_wl, new_wl) = redacted_change(
+            &self.whatsapp_allowed_numbers,
+            &new.whatsapp_allowed_numbers,
+            format!("{} nummer(s)", crate::whatsapp_aria::parse_allowed_numbers(&self.whatsapp_allowed_numbers).len()),
+            format!("{} nummer(s)", crate::whatsapp_aria::parse_allowed_numbers(&new.whatsapp_allowed_numbers).len()),
+        );
+        cmp("WhatsApp whitelist", old_wl, new_wl);
+        cmp("WhatsApp publieke webhook-URL", self.whatsapp_public_url.clone(), new.whatsapp_public_url.clone());
+        cmp("WhatsApp webhook-poort", self.whatsapp_webhook_port.to_string(), new.whatsapp_webhook_port.to_string());
+        cmp("WhatsApp bevestigingstijd (s)", self.aria_confirmation_ttl_secs.to_string(), new.aria_confirmation_ttl_secs.to_string());
         cmp("Bureaubladmeldingen", onoff(self.notify_desktop), onoff(new.notify_desktop));
         cmp("Stille uren", quiet(self), quiet(new));
         cmp("Melding: goedkeuringen", onoff(self.notify_approvals), onoff(new.notify_approvals));

@@ -6,7 +6,47 @@ import { createMockBackend } from "./mock";
 import { announceSecretsChanged } from "./events";
 import type {
   BrowserDownload,
+  CompetitorSnapshot,
+  CompetitorWatch,
+  NewCompetitorWatch,
+  ReminderChainOverview,
+  CeoScorecard,
+  Retainer,
+  NewRetainer,
   ComputerBackup,
+  ExposureToolsReport,
+  ExposureMediaMetadata,
+  ExposureCampaign,
+  ExposureCampaignInput,
+  ExposureAsset,
+  ExposureAssetInput,
+  ExposureCampaignOverview,
+  ExposureDealCalcInput,
+  ExposureDealCalcResult,
+  ExposureProspect,
+  ExposureNewProspectInput,
+  ExposureDiscoverRequest,
+  ExposureDiscoverReport,
+  ExposureOutreach,
+  ExposureDraftBatchInput,
+  ExposureDraftBatchResult,
+  ExposureOutreachReplyInput,
+  ExposureDeal,
+  ExposureNewDealInput,
+  ExposureClipVerification,
+  ExposureVerifyClipInput,
+  ExposureOwnChannelStatus,
+  ExposurePublication,
+  ExposureNewPublicationInput,
+  ExposureClipBuildInput,
+  ExposureClipBuildResult,
+  ExposureManualExportPack,
+  ExposurePlan,
+  ExposurePlanDetail,
+  ExposurePlanStep,
+  ExposurePlanTickResult,
+  ExposureQuickLaunchInput,
+  ExposureQuickLaunchResult,
   ComputerFolder,
   ComputerProgram,
   ComputerOverview,
@@ -244,6 +284,16 @@ import type {
   EmergencyStop,
   FinanceOverview,
   FinanceReport,
+  CashflowOverview,
+  NewRecurringItem,
+  RecurringItem,
+  WhatIfInput,
+  WhatIfResult,
+  EventRule,
+  EventRuleRun,
+  NewEventRule,
+  RuleEvalReport,
+  CustomerRadarOverview,
   Invoice,
   LogEntry,
   NewInvoice,
@@ -908,6 +958,12 @@ export interface Backend {
   shopifySyncNow(): Promise<ShopSummary>;
   shopifySummary(): Promise<ShopSummary>;
   shopifyProducts(): Promise<ShopProduct[]>;
+  /** Productafbeelding ophalen als data:image/... URL (eigen lokale foto of gecachete winkelfoto). */
+  shopProductImage(productKey: string, remoteUrl?: string | null): Promise<string | null>;
+  /** Eigen productafbeelding kiezen vanaf deze computer (PNG, JPG, WebP of GIF). */
+  shopProductImagePick(productKey: string): Promise<string | null>;
+  /** Eigen lokale productafbeelding verwijderen (valt terug op winkelfoto als die er is). */
+  shopProductImageRemove(productKey: string): Promise<void>;
   shopifyOrders(limit: number): Promise<ShopOrder[]>;
   /** Business Action Orchestrator (B204). */
   businessOverview(): Promise<BusinessOverview>;
@@ -976,6 +1032,35 @@ export interface Backend {
   financeOverview(): Promise<FinanceOverview>;
   financeSetCost(productId: string, costCents: number | null): Promise<void>;
   financeLatestReport(): Promise<FinanceReport | null>;
+  cashflowOverview(horizonDays: number): Promise<CashflowOverview>;
+  cashflowSimulate(input: WhatIfInput): Promise<WhatIfResult>;
+  cashflowCreateRecurring(item: NewRecurringItem): Promise<RecurringItem>;
+  cashflowToggleRecurring(id: number, active: boolean): Promise<RecurringItem>;
+  cashflowDeleteRecurring(id: number): Promise<void>;
+  eventRulesList(): Promise<EventRule[]>;
+  eventRulesRuns(limit?: number): Promise<EventRuleRun[]>;
+  eventRuleCreate(rule: NewEventRule): Promise<EventRule>;
+  eventRuleToggle(id: number, active: boolean): Promise<EventRule>;
+  eventRuleDelete(id: number): Promise<void>;
+  eventRulesEvaluate(): Promise<RuleEvalReport>;
+  customerRfmOverview(): Promise<CustomerRadarOverview>;
+  customerRfmPropose(customerName: string, segment: string, note?: string): Promise<Approval>;
+  competitorList(): Promise<CompetitorWatch[]>;
+  competitorCreate(watch: NewCompetitorWatch): Promise<CompetitorWatch>;
+  competitorDelete(id: number): Promise<void>;
+  competitorCheck(id: number): Promise<CompetitorWatch>;
+  competitorSnapshots(watchId: number, limit?: number): Promise<CompetitorSnapshot[]>;
+  competitorPropose(id: number, note?: string): Promise<Approval>;
+  reminderChainOverview(): Promise<ReminderChainOverview>;
+  reminderChainPropose(invoiceId: number, stage: number): Promise<Approval>;
+  ceoScorecardGet(): Promise<CeoScorecard>;
+  ceoScorecardNotify(): Promise<CeoScorecard>;
+  retainersList(): Promise<Retainer[]>;
+  retainerCreate(retainer: NewRetainer): Promise<Retainer>;
+  retainerToggle(id: number, active: boolean): Promise<Retainer>;
+  retainerDelete(id: number): Promise<void>;
+  retainerGenerateNow(id: number): Promise<[Retainer, Invoice]>;
+  retainersGenerateDue(): Promise<number>;
   bookkeepingMeta(): Promise<BookkeepingMeta>;
   bookkeepingOverview(quarter: string): Promise<VatOverview>;
   bookkeepingTransactions(quarter: string): Promise<Transaction[]>;
@@ -1268,6 +1353,64 @@ export interface Backend {
   quoteInvoice(id: number): Promise<Invoice>;
   /** PDF opslaan; geeft het pad */
   quotePdf(id: number): Promise<SavedPdf>;
+  /** Exposure module (Fase 1 & 2): open-source tools, campagnes, assets en deal-calculator */
+  exposureToolsStatus(postizUrl?: string | null): Promise<ExposureToolsReport>;
+  exposureInstallTools(packages: string[]): Promise<ExposureToolsReport>;
+  exposureFetchMediaMetadata(url: string): Promise<ExposureMediaMetadata>;
+  exposureStartSearxng(): Promise<string>;
+  exposureListCampaigns(): Promise<ExposureCampaign[]>;
+  exposureSaveCampaign(id: number | null, input: ExposureCampaignInput): Promise<ExposureCampaign>;
+  exposureDeleteCampaign(id: number): Promise<void>;
+  exposureCampaignOverview(id: number): Promise<ExposureCampaignOverview>;
+  exposureRegenerateMediaKit(id: number): Promise<ExposureCampaign>;
+  exposureAddAsset(campaignId: number, input: ExposureAssetInput): Promise<ExposureAsset>;
+  exposureDeleteAsset(assetId: number): Promise<void>;
+  exposureCalculateDeal(input: ExposureDealCalcInput): Promise<ExposureDealCalcResult>;
+  exposurePickMediaFile(kind: "video" | "image"): Promise<string | null>;
+  /** Exposure Fase 3: Discovery, Outreach, Deals & Clip-Verificatie */
+  exposureDiscoverProspects(req: ExposureDiscoverRequest): Promise<ExposureDiscoverReport>;
+  exposureListProspects(campaignId: number, platform?: string | null, status?: string | null): Promise<ExposureProspect[]>;
+  exposureAddProspect(campaignId: number, input: ExposureNewProspectInput): Promise<ExposureProspect>;
+  exposureEnrichProspect(prospectId: number): Promise<ExposureProspect>;
+  exposureUpdateProspectStatus(prospectId: number, status: string): Promise<ExposureProspect>;
+  exposureDeleteProspect(prospectId: number): Promise<void>;
+  exposureSyncProspectRelation(prospectId: number): Promise<ExposureProspect>;
+  exposureExportProspectsCsv(campaignId: number): Promise<string>;
+  exposureListOutreach(campaignId: number): Promise<ExposureOutreach[]>;
+  exposureOutreachTodayCount(campaignId: number): Promise<number>;
+  exposureDraftBatchOutreach(input: ExposureDraftBatchInput): Promise<ExposureDraftBatchResult>;
+  exposureUpdateOutreachDraft(outreachId: number, subject: string, body: string): Promise<ExposureOutreach>;
+  exposureProposeOutreachSend(outreachId: number, dailyLimit?: number | null): Promise<ExposureOutreach>;
+  exposureMarkOutreachSent(outreachId: number): Promise<ExposureOutreach>;
+  exposureRecordOutreachReply(outreachId: number, input: ExposureOutreachReplyInput): Promise<ExposureOutreach>;
+  exposureDueFollowups(campaignId: number): Promise<ExposureOutreach[]>;
+  exposureCreateFollowupDraft(outreachId: number): Promise<ExposureOutreach>;
+  exposureListDeals(campaignId: number): Promise<ExposureDeal[]>;
+  exposureCreateDeal(campaignId: number, input: ExposureNewDealInput): Promise<ExposureDeal>;
+  exposureProposeDealApproval(dealId: number): Promise<ExposureDeal>;
+  exposureUpdateDealStatus(dealId: number, status: string): Promise<ExposureDeal>;
+  exposureVerifyClip(dealId: number, input: ExposureVerifyClipInput): Promise<ExposureClipVerification>;
+  exposureListVerifications(dealId: number): Promise<ExposureClipVerification[]>;
+  /** Exposure Fase 4: Eigen Social Publicatie & Zelfstandige Content-Fabriek */
+  exposureOwnChannels(postizUrl?: string | null): Promise<ExposureOwnChannelStatus[]>;
+  exposureListPublications(campaignId: number): Promise<ExposurePublication[]>;
+  exposureCreatePublication(campaignId: number, input: ExposureNewPublicationInput): Promise<ExposurePublication>;
+  exposureUpdatePublication(pubId: number, title: string, description: string, hashtags: string[], scheduledAt?: string | null): Promise<ExposurePublication>;
+  exposureProposePublication(pubId: number): Promise<ExposurePublication>;
+  exposureDeletePublication(pubId: number): Promise<void>;
+  exposureGenerateContentPack(campaignId: number, extraNotes: string): Promise<ExposurePublication[]>;
+  exposureGenerateMultiHookPack(campaignId: number, platform: string, extraNotes: string): Promise<ExposurePublication[]>;
+  exposureBuildVerticalClip(campaignId: number, input: ExposureClipBuildInput): Promise<ExposureClipBuildResult>;
+  exposureExportManualPack(pubId: number): Promise<ExposureManualExportPack>;
+  /** Exposure Fase 5: Groot Exposure-Plan & Autonome Uitvoering */
+  exposureListPlans(campaignId: number): Promise<ExposurePlan[]>;
+  exposureGetPlan(planId: number): Promise<ExposurePlanDetail>;
+  exposureGeneratePlan(campaignId: number, horizonDays: number): Promise<ExposurePlanDetail>;
+  exposureQuickLaunch(input: ExposureQuickLaunchInput): Promise<ExposureQuickLaunchResult>;
+  exposureApprovePlan(planId: number): Promise<ExposurePlanDetail>;
+  exposureSetPlanStatus(planId: number, status: string): Promise<ExposurePlanDetail>;
+  exposureExecutePlanStep(stepId: number): Promise<ExposurePlanStep>;
+  exposureRunPlanTick(planId: number): Promise<ExposurePlanTickResult>;
 }
 
 // Eén databasewachter voor de hele app (B166); start pas bij de eerste aanmelder.
@@ -1713,6 +1856,9 @@ export const tauriBackend: Backend = {
   shopifySyncNow: () => invoke("shopify_sync_now"),
   shopifySummary: () => invoke("shopify_summary"),
   shopifyProducts: () => invoke("shopify_products"),
+  shopProductImage: (productKey, remoteUrl) => invoke("shop_product_image", { productKey, remoteUrl: remoteUrl ?? null }),
+  shopProductImagePick: (productKey) => invoke("shop_product_image_pick", { productKey }),
+  shopProductImageRemove: (productKey) => invoke("shop_product_image_remove", { productKey }),
   shopifyOrders: (limit) => invoke("shopify_orders", { limit }),
   businessOverview: () => invoke("business_overview"),
   businessRuleSet: (rule) => invoke("business_rule_set", { rule }),
@@ -1764,6 +1910,35 @@ export const tauriBackend: Backend = {
   financeOverview: () => invoke("finance_overview"),
   financeSetCost: (productId, costCents) => invoke("finance_set_cost", { productId, costCents }),
   financeLatestReport: () => invoke("finance_latest_report"),
+  cashflowOverview: (horizonDays) => invoke("cashflow_overview", { horizonDays }),
+  cashflowSimulate: (input) => invoke("cashflow_simulate", { input }),
+  cashflowCreateRecurring: (item) => invoke("cashflow_create_recurring", { item }),
+  cashflowToggleRecurring: (id, active) => invoke("cashflow_toggle_recurring", { id, active }),
+  cashflowDeleteRecurring: (id) => invoke("cashflow_delete_recurring", { id }),
+  eventRulesList: () => invoke("event_rules_list"),
+  eventRulesRuns: (limit) => invoke("event_rules_runs", { limit }),
+  eventRuleCreate: (rule) => invoke("event_rule_create", { rule }),
+  eventRuleToggle: (id, active) => invoke("event_rule_toggle", { id, active }),
+  eventRuleDelete: (id) => invoke("event_rule_delete", { id }),
+  eventRulesEvaluate: () => invoke("event_rules_evaluate"),
+  customerRfmOverview: () => invoke("customer_rfm_overview"),
+  customerRfmPropose: (customerName, segment, note) => invoke("customer_rfm_propose", { customerName, segment, note }),
+  competitorList: () => invoke("competitor_list"),
+  competitorCreate: (watch) => invoke("competitor_create", { watch }),
+  competitorDelete: (id) => invoke("competitor_delete", { id }),
+  competitorCheck: (id) => invoke("competitor_check", { id }),
+  competitorSnapshots: (watchId, limit) => invoke("competitor_snapshots", { watchId, limit: limit ?? null }),
+  competitorPropose: (id, note) => invoke("competitor_propose", { id, note: note ?? null }),
+  reminderChainOverview: () => invoke("reminder_chain_overview"),
+  reminderChainPropose: (invoiceId, stage) => invoke("reminder_chain_propose", { invoiceId, stage }),
+  ceoScorecardGet: () => invoke("ceo_scorecard_get"),
+  ceoScorecardNotify: () => invoke("ceo_scorecard_notify"),
+  retainersList: () => invoke("retainers_list"),
+  retainerCreate: (retainer) => invoke("retainer_create", { retainer }),
+  retainerToggle: (id, active) => invoke("retainer_toggle", { id, active }),
+  retainerDelete: (id) => invoke("retainer_delete", { id }),
+  retainerGenerateNow: (id) => invoke("retainer_generate_now", { id }),
+  retainersGenerateDue: () => invoke("retainers_generate_due"),
   bookkeepingMeta: () => invoke("bookkeeping_meta"),
   bookkeepingOverview: (quarter) => invoke("bookkeeping_overview", { quarter }),
   bookkeepingTransactions: (quarter) => invoke("bookkeeping_transactions", { quarter }),
@@ -1987,6 +2162,64 @@ export const tauriBackend: Backend = {
   streamObsAutoconnect: () => invoke("stream_obs_autoconnect"),
   streamMark: (label) => invoke("stream_mark", { label }),
   streamMakeClips: (session, path) => invoke("stream_make_clips", { session, path }),
+  exposureToolsStatus: (postizUrl) => invoke("exposure_tools_status", { postizUrl: postizUrl ?? null }),
+  exposureInstallTools: (packages) => invoke("exposure_install_tools", { packages }),
+  exposureFetchMediaMetadata: (url) => invoke("exposure_fetch_media_metadata", { url }),
+  exposureStartSearxng: () => invoke("exposure_start_searxng"),
+  exposureListCampaigns: () => invoke("exposure_list_campaigns"),
+  exposureSaveCampaign: (id, input) => invoke("exposure_save_campaign", { id, input }),
+  exposureDeleteCampaign: (id) => invoke("exposure_delete_campaign", { id }),
+  exposureCampaignOverview: (id) => invoke("exposure_campaign_overview", { id }),
+  exposureRegenerateMediaKit: (id) => invoke("exposure_regenerate_media_kit", { id }),
+  exposureAddAsset: (campaignId, input) => invoke("exposure_add_asset", { campaignId, input }),
+  exposureDeleteAsset: (assetId) => invoke("exposure_delete_asset", { assetId }),
+  exposureCalculateDeal: (input) => invoke("exposure_calculate_deal", { input }),
+  exposurePickMediaFile: (kind) => invoke("exposure_pick_media_file", { kind }),
+  exposureDiscoverProspects: (req) => invoke("exposure_discover_prospects", { req }),
+  exposureListProspects: (campaignId, platform, status) =>
+    invoke("exposure_list_prospects", { campaignId, platform: platform ?? null, status: status ?? null }),
+  exposureAddProspect: (campaignId, input) => invoke("exposure_add_prospect", { campaignId, input }),
+  exposureEnrichProspect: (prospectId) => invoke("exposure_enrich_prospect", { prospectId }),
+  exposureUpdateProspectStatus: (prospectId, status) => invoke("exposure_update_prospect_status", { prospectId, status }),
+  exposureDeleteProspect: (prospectId) => invoke("exposure_delete_prospect", { prospectId }),
+  exposureSyncProspectRelation: (prospectId) => invoke("exposure_sync_prospect_relation", { prospectId }),
+  exposureExportProspectsCsv: (campaignId) => invoke("exposure_export_prospects_csv", { campaignId }),
+  exposureListOutreach: (campaignId) => invoke("exposure_list_outreach", { campaignId }),
+  exposureOutreachTodayCount: (campaignId) => invoke("exposure_outreach_today_count", { campaignId }),
+  exposureDraftBatchOutreach: (input) => invoke("exposure_draft_batch_outreach", { input }),
+  exposureUpdateOutreachDraft: (outreachId, subject, body) => invoke("exposure_update_outreach_draft", { outreachId, subject, body }),
+  exposureProposeOutreachSend: (outreachId, dailyLimit) =>
+    invoke("exposure_propose_outreach_send", { outreachId, dailyLimit: dailyLimit ?? null }),
+  exposureMarkOutreachSent: (outreachId) => invoke("exposure_mark_outreach_sent", { outreachId }),
+  exposureRecordOutreachReply: (outreachId, input) => invoke("exposure_record_outreach_reply", { outreachId, input }),
+  exposureDueFollowups: (campaignId) => invoke("exposure_due_followups", { campaignId }),
+  exposureCreateFollowupDraft: (outreachId) => invoke("exposure_create_followup_draft", { outreachId }),
+  exposureListDeals: (campaignId) => invoke("exposure_list_deals", { campaignId }),
+  exposureCreateDeal: (campaignId, input) => invoke("exposure_create_deal", { campaignId, input }),
+  exposureProposeDealApproval: (dealId) => invoke("exposure_propose_deal_approval", { dealId }),
+  exposureUpdateDealStatus: (dealId, status) => invoke("exposure_update_deal_status", { dealId, status }),
+  exposureVerifyClip: (dealId, input) => invoke("exposure_verify_clip", { dealId, input }),
+  exposureListVerifications: (dealId) => invoke("exposure_list_verifications", { dealId }),
+  exposureOwnChannels: (postizUrl) => invoke("exposure_own_channels", { postizUrl: postizUrl ?? null }),
+  exposureListPublications: (campaignId) => invoke("exposure_list_publications", { campaignId }),
+  exposureCreatePublication: (campaignId, input) => invoke("exposure_create_publication", { campaignId, input }),
+  exposureUpdatePublication: (pubId, title, description, hashtags, scheduledAt) =>
+    invoke("exposure_update_publication", { pubId, title, description, hashtags, scheduledAt: scheduledAt ?? null }),
+  exposureProposePublication: (pubId) => invoke("exposure_propose_publication", { pubId }),
+  exposureDeletePublication: (pubId) => invoke("exposure_delete_publication", { pubId }),
+  exposureGenerateContentPack: (campaignId, extraNotes) => invoke("exposure_generate_content_pack", { campaignId, extraNotes }),
+  exposureGenerateMultiHookPack: (campaignId, platform, extraNotes) =>
+    invoke("exposure_generate_multi_hook_pack", { campaignId, platform, extraNotes }),
+  exposureBuildVerticalClip: (campaignId, input) => invoke("exposure_build_vertical_clip", { campaignId, input }),
+  exposureExportManualPack: (pubId) => invoke("exposure_export_manual_pack", { pubId }),
+  exposureListPlans: (campaignId) => invoke("exposure_list_plans", { campaignId }),
+  exposureGetPlan: (planId) => invoke("exposure_get_plan", { planId }),
+  exposureGeneratePlan: (campaignId, horizonDays) => invoke("exposure_generate_plan", { campaignId, horizonDays }),
+  exposureQuickLaunch: (input) => invoke("exposure_quick_launch", { input }),
+  exposureApprovePlan: (planId) => invoke("exposure_approve_plan", { planId }),
+  exposureSetPlanStatus: (planId, status) => invoke("exposure_set_plan_status", { planId, status }),
+  exposureExecutePlanStep: (stepId) => invoke("exposure_execute_plan_step", { stepId }),
+  exposureRunPlanTick: (planId) => invoke("exposure_run_plan_tick", { planId }),
 };
 
 

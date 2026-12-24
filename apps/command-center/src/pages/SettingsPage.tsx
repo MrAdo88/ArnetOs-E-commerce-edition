@@ -3,7 +3,7 @@ import { InloggegevensCard } from "../components/Inloggegevens";
 import { OllamaSetup } from "./AiConnect";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { trackDownload } from "../lib/downloads";
-import { ArchiveRestore, BellRing, HardDriveDownload, KeyRound, LogIn, LogOut, PlugZap, Save, Trash2 } from "lucide-react";
+import { ArchiveRestore, BellRing, Copy, ExternalLink, HardDriveDownload, KeyRound, LogIn, LogOut, PlugZap, Save, Sparkles, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { magToestaan } from "../lib/nooitToestaan";
@@ -1545,12 +1545,135 @@ function Message({ feedback }: { feedback: Feedback }) {
   );
 }
 
+/** Korte uitleg in gewoon Nederlands + directe link waar elke API-sleutel gemaakt of opgehaald kan worden. */
+const SECRET_HELP: Partial<Record<SecretName, { where: string; url?: string; linkLabel?: string }>> = {
+  whatsapp_phone_number_id: {
+    where: "Meta-app → WhatsApp → API-configuratie → kopieer het getal bij Telefoonnummer-ID (Phone number ID).",
+    url: "https://developers.facebook.com/apps/",
+    linkLabel: "Meta Apps openen",
+  },
+  whatsapp_access_token: {
+    where: "Om te testen: tijdelijke token bij WhatsApp → API-configuratie (24u). Blijvend: maak een Systeemgebruiker in Meta Business met rechten whatsapp_business_messaging + whatsapp_business_management.",
+    url: "https://business.facebook.com/settings/system-users",
+    linkLabel: "Meta Systeemgebruikers",
+  },
+  whatsapp_app_secret: {
+    where: "Meta-app → App-instellingen → Basis → klik Tonen bij App-geheim (controleert dat berichten echt van Meta komen).",
+    url: "https://developers.facebook.com/apps/",
+    linkLabel: "Meta App-instellingen",
+  },
+  whatsapp_verify_token: {
+    where: "Zelf gekozen geheime tekst (of gebruik de knop 'Genereer verify-token' hierboven). Plak exact dezelfde tekst in Meta bij Webhook → Verificatietoken.",
+  },
+  callmebot_api_key: {
+    where: "Gratis voor eenrichtings-meldingen: stuur 'I allow callmebot to send me messages' naar de CallMeBot-bot.",
+    url: "https://www.callmebot.com/blog/free-api-whatsapp-messages/",
+    linkLabel: "CallMeBot uitleg",
+  },
+  openai_api_key: {
+    where: "OpenAI Platform → API keys → Create new secret key (begint met sk-).",
+    url: "https://platform.openai.com/api-keys",
+    linkLabel: "OpenAI sleutels",
+  },
+  anthropic_api_key: {
+    where: "Anthropic Console → Settings → API Keys → Create Key (begint met sk-ant-).",
+    url: "https://console.anthropic.com/settings/keys",
+    linkLabel: "Claude sleutels",
+  },
+  gemini_api_key: {
+    where: "Google AI Studio → Get API key → Create API key.",
+    url: "https://aistudio.google.com/apikey",
+    linkLabel: "Google AI Studio",
+  },
+  openrouter_api_key: {
+    where: "OpenRouter → Keys → Create Key (één sleutel voor honderden AI-modellen).",
+    url: "https://openrouter.ai/keys",
+    linkLabel: "OpenRouter sleutels",
+  },
+  groq_api_key: {
+    where: "Groq Console → API Keys → Create API Key.",
+    url: "https://console.groq.com/keys",
+    linkLabel: "Groq sleutels",
+  },
+  deepseek_api_key: {
+    where: "DeepSeek Platform → API Keys → Create new API key.",
+    url: "https://platform.deepseek.com/api_keys",
+    linkLabel: "DeepSeek sleutels",
+  },
+  mistral_api_key: {
+    where: "Mistral Console → API Keys → Create new key.",
+    url: "https://console.mistral.ai/api-keys",
+    linkLabel: "Mistral sleutels",
+  },
+  xai_api_key: {
+    where: "xAI Console → API Keys → Create API Key.",
+    url: "https://console.x.ai/",
+    linkLabel: "xAI Console",
+  },
+  elevenlabs_api_key: {
+    where: "ElevenLabs → Instellingen → API Keys → Create API Key.",
+    url: "https://elevenlabs.io/app/settings/api-keys",
+    linkLabel: "ElevenLabs sleutels",
+  },
+  brave_search_api_key: {
+    where: "Brave Search API Dashboard → API Keys (gratis abonnement beschikbaar).",
+    url: "https://api-dashboard.search.brave.com/app/keys",
+    linkLabel: "Brave Search API",
+  },
+  github_token: {
+    where: "GitHub → Settings → Developer settings → Personal access tokens (Fine-grained).",
+    url: "https://github.com/settings/personal-access-tokens",
+    linkLabel: "GitHub tokens",
+  },
+  notion_token: {
+    where: "Notion → My Integrations → New integration → kopieer Internal Integration Secret.",
+    url: "https://www.notion.so/profile/integrations",
+    linkLabel: "Notion integraties",
+  },
+  shopify_client_secret: {
+    where: "Shopify Dev Dashboard → Apps → jouw ARNET-app → Settings → Client secret.",
+    url: "https://dev.shopify.com/dashboard",
+    linkLabel: "Shopify Dev Dashboard",
+  },
+  meta_access_token: {
+    where: "Meta Graph API Explorer of Business Systeemgebruiker (rechten: ads_read).",
+    url: "https://developers.facebook.com/tools/explorer/",
+    linkLabel: "Meta API Explorer",
+  },
+  meta_manage_token: {
+    where: "Meta Business Systeemgebruiker met recht ads_management.",
+    url: "https://business.facebook.com/settings/system-users",
+    linkLabel: "Meta Systeemgebruikers",
+  },
+  meta_page_token: {
+    where: "Meta Graph API Explorer → kies je Facebook-pagina (pages_manage_posts).",
+    url: "https://developers.facebook.com/tools/explorer/",
+    linkLabel: "Meta API Explorer",
+  },
+  youtube_client_secret: {
+    where: "Google Cloud Console → APIs & Services → Credentials → OAuth 2.0 Client IDs.",
+    url: "https://console.cloud.google.com/apis/credentials",
+    linkLabel: "Google Cloud Console",
+  },
+  tiktok_client_secret: {
+    where: "TikTok for Developers → Manage apps → jouw app → Client secret.",
+    url: "https://developers.tiktok.com/apps/",
+    linkLabel: "TikTok Developers",
+  },
+  pinterest_app_secret: {
+    where: "Pinterest Developers → My Apps → jouw app → App secret.",
+    url: "https://developers.pinterest.com/apps/",
+    linkLabel: "Pinterest Developers",
+  },
+};
+
 /** Invoerveld voor één sleutel. De opgeslagen waarde wordt nooit getoond. */
 export function SecretField({ status, onChanged, plain }: { status: SecretStatus; onChanged: () => void; /** Geen geheim maar bijvoorbeeld een adres: leesbaar tijdens het typen, met dit voorbeeld. */ plain?: string }) {
   const { backend } = useApp();
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
+  const help = SECRET_HELP[status.name];
 
   const run = async (action: () => Promise<void>, done: string) => {
     setBusy(true);
@@ -1603,6 +1726,20 @@ export function SecretField({ status, onChanged, plain }: { status: SecretStatus
         )}
       </div>
       <Message feedback={feedback} />
+      {help && (
+        <div className="row between" style={{ gap: 8, marginTop: 4, flexWrap: "wrap" }}>
+          <span className="muted small-text">{help.where}</span>
+          {help.url && (
+            <button
+              type="button"
+              className="btn ghost small"
+              onClick={() => void backend.openLink(help.url!).catch(() => undefined)}
+            >
+              <ExternalLink size={13} aria-hidden /> {help.linkLabel ?? "Openen"}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -2054,6 +2191,7 @@ export function SettingsPage() {
   const [bolNote, setBolNote] = useState<Feedback>(null);
   const [amzNote, setAmzNote] = useState<Feedback>(null);
   const [notifyResult, setNotifyResult] = useState<Feedback>(null);
+  const [waHelperNote, setWaHelperNote] = useState<Feedback>(null);
   const [mailResult, setMailResult] = useState<Feedback>(null);
   const [busy, setBusy] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -2738,7 +2876,14 @@ export function SettingsPage() {
           <ol className="steps">
             <li>
               Open <code>callmebot.com/blog/free-api-whatsapp-messages</code> en sla het WhatsApp-nummer van de bot op in
-              je contacten.
+              je contacten.{" "}
+              <button
+                type="button"
+                className="btn ghost small"
+                onClick={() => void backend.openLink("https://www.callmebot.com/blog/free-api-whatsapp-messages/").catch(() => undefined)}
+              >
+                <ExternalLink size={13} aria-hidden /> CallMeBot openen
+              </button>
             </li>
             <li>
               Stuur de bot via WhatsApp: <code>I allow callmebot to send me messages</code>
@@ -2780,6 +2925,244 @@ export function SettingsPage() {
           <BellRing size={16} aria-hidden /> Testbericht sturen
         </button>
         <Message feedback={notifyResult} />
+      </section>
+
+      <section className="card" aria-label="WhatsApp tweerichtings-chat met ARIA">
+        {(() => {
+          const waKeyNames: SecretName[] = [
+            "whatsapp_phone_number_id",
+            "whatsapp_access_token",
+            "whatsapp_app_secret",
+            "whatsapp_verify_token",
+          ];
+          const waStoredCount = waKeyNames.filter((k) => secret(k)?.stored).length;
+          const waCallbackUrl = (form.whatsapp_public_url ?? "").trim()
+            ? `${(form.whatsapp_public_url ?? "").trim().replace(/\/+$/, "")}/webhooks/whatsapp`
+            : "";
+          const copyText = async (txt: string, label: string) => {
+            try {
+              await navigator.clipboard.writeText(txt);
+              setWaHelperNote({ ok: true, text: `${label} gekopieerd naar je klembord.` });
+            } catch {
+              setWaHelperNote({ ok: false, text: `Kopiëren lukte niet — selecteer ${label} handmatig.` });
+            }
+          };
+          const generateVerifyToken = async () => {
+            const bytes = new Uint8Array(24);
+            crypto.getRandomValues(bytes);
+            const token = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+            try {
+              await backend.setSecret("whatsapp_verify_token", token);
+              await loadSecrets();
+              try {
+                await navigator.clipboard.writeText(token);
+                setWaHelperNote({
+                  ok: true,
+                  text: "Nieuw verify-token veilig opgeslagen in de keyring én gekopieerd! Plak deze nu direct in Meta bij Webhook → Verificatietoken.",
+                });
+              } catch {
+                setWaHelperNote({
+                  ok: true,
+                  text: "Nieuw verify-token veilig opgeslagen in de keyring.",
+                });
+              }
+            } catch (e) {
+              setWaHelperNote({ ok: false, text: errorText(e) });
+            }
+          };
+          return (
+            <>
+              <div className="row between" style={{ gap: 8, flexWrap: "wrap" }}>
+                <h2>WhatsApp tweerichtings-chat met ARIA (Meta Cloud API)</h2>
+                <span className={`badge ${waStoredCount === 4 ? "ok" : "off"}`}>
+                  {waStoredCount === 4 ? "4/4 sleutels opgeslagen" : `${waStoredCount}/4 Meta-sleutels opgeslagen`}
+                </span>
+              </div>
+              <p className="muted">
+                Chat via WhatsApp rechtstreeks met ARIA, stel vervolgvragen over proactieve meldingen en laat
+                ArnetOS-opdrachten uitvoeren. Leesvragen worden direct beantwoord; uitvoerende of wijzigende opdrachten
+                vragen altijd eerst om jouw expliciete <strong>JA</strong>-bevestiging.
+              </p>
+
+              <div className="row" style={{ gap: 8, flexWrap: "wrap", marginBottom: 10 }}>
+                <button
+                  type="button"
+                  className="btn ghost small"
+                  onClick={() => void backend.openLink("https://developers.facebook.com/apps/").catch(() => undefined)}
+                >
+                  <ExternalLink size={14} aria-hidden /> 1. Meta Apps openen
+                </button>
+                <button
+                  type="button"
+                  className="btn ghost small"
+                  onClick={() => void backend.openLink("https://business.facebook.com/settings/system-users").catch(() => undefined)}
+                >
+                  <ExternalLink size={14} aria-hidden /> 2. Meta Systeemgebruikers (permanente token)
+                </button>
+                <button
+                  type="button"
+                  className="btn ghost small"
+                  onClick={() => void backend.openLink("https://one.dash.cloudflare.com/").catch(() => undefined)}
+                >
+                  <ExternalLink size={14} aria-hidden /> 3. Cloudflare Tunnel
+                </button>
+                <button
+                  type="button"
+                  className="btn ghost small"
+                  onClick={() => void generateVerifyToken()}
+                >
+                  <Sparkles size={14} aria-hidden /> Verify-token genereren &amp; kopiëren
+                </button>
+              </div>
+              <Message feedback={waHelperNote} />
+
+              <details className="mk-adv" open={waStoredCount < 4}>
+                <summary>Stap-voor-stap: waar maak en vind ik alle Meta WhatsApp-sleutels? (ongeveer 5–10 min)</summary>
+                <ol className="steps" aria-label="Meta WhatsApp Cloud API instellen in stappen">
+                  <li>
+                    <strong>Maak een gratis Meta-app aan:</strong> open{" "}
+                    <button
+                      type="button"
+                      className="btn ghost small"
+                      onClick={() => void backend.openLink("https://developers.facebook.com/apps/").catch(() => undefined)}
+                    >
+                      Meta Developers
+                    </button>
+                    , klik <em>App maken → Overig → Zakelijk (Business)</em> en voeg het product <strong>WhatsApp</strong> toe.
+                  </li>
+                  <li>
+                    <strong>Telefoonnummer-ID &amp; Access Token:</strong> open links in je Meta-app{" "}
+                    <em>WhatsApp → API-configuratie</em>. Kopieer daar direct je <strong>Telefoonnummer-ID</strong>.
+                    Voor testen kun je de tijdelijke token gebruiken (24 uur geldig). Voor blijvend gebruik maak je een{" "}
+                    <strong>permanente token</strong> via{" "}
+                    <button
+                      type="button"
+                      className="btn ghost small"
+                      onClick={() => void backend.openLink("https://business.facebook.com/settings/system-users").catch(() => undefined)}
+                    >
+                      Meta Business → Systeemgebruikers
+                    </button>{" "}
+                    (kies <em>Toevoegen → Beheerder → Nieuw token genereren</em> met rechten{" "}
+                    <code>whatsapp_business_messaging</code> en <code>whatsapp_business_management</code>).
+                  </li>
+                  <li>
+                    <strong>App-geheim (App Secret):</strong> ga links in je Meta-app naar{" "}
+                    <em>App-instellingen → Basis</em> en klik op <strong>Tonen</strong> bij <em>App-geheim</em>.
+                  </li>
+                  <li>
+                    <strong>Verify-token:</strong> klik hierboven op <strong>Verify-token genereren &amp; kopiëren</strong>{" "}
+                    (of verzin zelf een geheime tekst en sla die hieronder op).
+                  </li>
+                  <li>
+                    <strong>Webhook koppelen in Meta:</strong> ga in je Meta-app naar{" "}
+                    <em>WhatsApp → Configuratie → Webhook → Bewerken</em>. Plak je <strong>Meta Callback-URL</strong>{" "}
+                    (<code>https://…/webhooks/whatsapp</code>) en je <strong>Verify-token</strong>, klik{" "}
+                    <strong>Verifiëren en opslaan</strong> en zet onder <em>Webhook-velden</em> het veld{" "}
+                    <code>messages</code> op <strong>Geabonneerd</strong>.{" "}
+                    <button
+                      type="button"
+                      className="btn ghost small"
+                      onClick={() => void backend.openLink("https://developers.facebook.com/docs/whatsapp/cloud-api/get-started").catch(() => undefined)}
+                    >
+                      Officiële Meta-uitleg
+                    </button>
+                  </li>
+                  <li>
+                    <strong>Klaar om te chatten:</strong> stuur vanaf je eigen nummer (in de whitelist) <code>/status</code>{" "}
+                    naar je WhatsApp Business-nummer. Andere snelle commando's: <code>/nieuw</code> of{" "}
+                    <code>/reset</code> (schone sessie) en <code>/annuleer</code> (wachtende bevestiging stoppen).
+                  </li>
+                </ol>
+              </details>
+
+              <label className="toggle">
+                <input
+                  type="checkbox"
+                  checked={Boolean(form.whatsapp_twoway_enabled)}
+                  onChange={(e) => choose("whatsapp_twoway_enabled", e.target.checked)}
+                />
+                <span>
+                  <strong>Tweerichtings-WhatsApp met ARIA inschakelen</strong>
+                  <span className="muted block">
+                    Start de lokale Meta-webhook op <code>/webhooks/whatsapp</code>. Onbekende nummers en groepschats worden
+                    altijd stilzwijgend genegeerd.
+                  </span>
+                </span>
+              </label>
+
+              <div className="form-grid">
+                <label className="field">
+                  <span>Toegestane nummers (whitelist, E.164, komma-gescheiden)</span>
+                  <input
+                    placeholder="+31612345678, +31687654321"
+                    autoComplete="off"
+                    value={form.whatsapp_allowed_numbers ?? ""}
+                    onChange={(e) => update("whatsapp_allowed_numbers", e.target.value)}
+                  />
+                  <span className="muted">Leeg = alleen je eigen WhatsApp-nummer hierboven is toegestaan.</span>
+                </label>
+                <label className="field">
+                  <span>Publieke tunnel-URL (Cloudflare Tunnel)</span>
+                  <input
+                    placeholder="https://jouw-domein.nl"
+                    autoComplete="off"
+                    value={form.whatsapp_public_url ?? ""}
+                    onChange={(e) => update("whatsapp_public_url", e.target.value.trim())}
+                  />
+                  {waCallbackUrl && (
+                    <div className="row" style={{ gap: 6, marginTop: 4, flexWrap: "wrap", alignItems: "center" }}>
+                      <span className="muted small-text">
+                        Meta Callback-URL: <code>{waCallbackUrl}</code>
+                      </span>
+                      <button
+                        type="button"
+                        className="btn ghost small"
+                        onClick={() => void copyText(waCallbackUrl, "Meta Callback-URL")}
+                      >
+                        <Copy size={13} aria-hidden /> Kopiëren
+                      </button>
+                    </div>
+                  )}
+                </label>
+                <label className="field">
+                  <span>Lokale webhook-poort</span>
+                  <input
+                    type="number"
+                    min={1024}
+                    max={65535}
+                    value={form.whatsapp_webhook_port ?? 8766}
+                    onChange={(e) => update("whatsapp_webhook_port", Number(e.target.value))}
+                  />
+                </label>
+                <label className="field">
+                  <span>Bevestigingstijd bij uitvoerende opdrachten (seconden)</span>
+                  <input
+                    type="number"
+                    min={30}
+                    max={3600}
+                    value={form.aria_confirmation_ttl_secs ?? 300}
+                    onChange={(e) => update("aria_confirmation_ttl_secs", Number(e.target.value))}
+                  />
+                </label>
+              </div>
+
+              <div className="stack">
+                {secret("whatsapp_phone_number_id") && (
+                  <SecretField status={secret("whatsapp_phone_number_id")!} onChanged={loadSecrets} />
+                )}
+                {secret("whatsapp_access_token") && (
+                  <SecretField status={secret("whatsapp_access_token")!} onChanged={loadSecrets} />
+                )}
+                {secret("whatsapp_app_secret") && (
+                  <SecretField status={secret("whatsapp_app_secret")!} onChanged={loadSecrets} />
+                )}
+                {secret("whatsapp_verify_token") && (
+                  <SecretField status={secret("whatsapp_verify_token")!} onChanged={loadSecrets} />
+                )}
+              </div>
+            </>
+          );
+        })()}
       </section>
       </Sec>
 

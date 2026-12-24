@@ -81,6 +81,13 @@ const nav = (name: string) => {
   if (direct.length) return fireEvent.click(direct[0]);
   fireEvent.click(screen.getByRole("button", { name }));
 };
+/** Groei (B225): minder gebruikte blokken staan in een ingeklapte groep; klap die open voordat je erin klikt. */
+const openGrowthFold = async (name: string) => {
+  const region = await screen.findByRole("region", { name });
+  const details = region.querySelector("details") as HTMLDetailsElement;
+  if (!details.open) fireEvent.click(details.querySelector("summary")!);
+  expect(details.open).toBe(true);
+};
 /** Instellingen openen en een van de zes tegels kiezen (B96). */
 const settingsTile = (tile: string) => {
   nav("Instellingen");
@@ -3564,7 +3571,8 @@ describe("Command Center", () => {
     expect(screen.queryByRole("group", { name: "Leerbank: klaar om te delen" })).toBeNull();
     fireEvent.click(toggle);
     const kaart = within(await screen.findByRole("group", { name: "Leerbank: klaar om te delen" }));
-    expect(kaart.getByText(/Er gaat niets vanzelf weg/)).toBeTruthy();
+    // De korte kernzin staat direct zichtbaar én in de uitklapbare uitleg (MoreInfo, B574): minstens één keer tonen.
+    expect(kaart.getAllByText(/Er gaat niets vanzelf weg/).length).toBeGreaterThan(0);
     fireEvent.click(kaart.getByRole("button", { name: "Afgeronde opdrachten klaarzetten" }));
     expect(await kaart.findByText("1 bijdrage(n) klaargezet, 1 niet klaargezet door het filter. Er is niets verstuurd.")).toBeTruthy();
     // De opgeschoonde tekst is te bekijken: de postcode is weg; de twijfelachtige opdracht is niet klaargezet.
@@ -4609,7 +4617,8 @@ describe("Command Center", () => {
     fireEvent.click(screen.getByRole("button", { name: "Goedkeuring vragen" }));
     expect((await screen.findAllByRole("status")).some((x) => /Koppel eerst YouTube/.test(x.textContent ?? ""))).toBe(true);
 
-    // Koppelen (demo) via de kaart
+    // Koppelen (demo) via de kaart (ingeklapt sinds B225)
+    await openGrowthFold("Koppelingen voor Groei");
     fireEvent.change(screen.getByLabelText("Client-ID"), { target: { value: "123.apps.googleusercontent.com" } });
     fireEvent.change(screen.getByLabelText(/Client-secret/), { target: { value: "geheim" } });
     fireEvent.click(screen.getByRole("button", { name: "Gegevens opslaan" }));
@@ -4646,6 +4655,9 @@ describe("Command Center", () => {
     await backend.marketingSyncNow();
     render(<App backend={backend} />);
     nav("Groei");
+    // Meten en advertenties staan sinds B225 in ingeklapte groepen; eerst openklappen.
+    await openGrowthFold("Koppelingen voor Groei");
+    await openGrowthFold("Advertenties: pauzeren en stop-loss (Meta)");
     // Meten: koppelen, ID invullen, ophalen
     fireEvent.change(await screen.findByLabelText("GA4-property-ID"), { target: { value: "123456789" } });
     fireEvent.click(screen.getByRole("button", { name: "Meetgegevens opslaan" }));
@@ -4764,7 +4776,8 @@ describe("Command Center", () => {
     fireEvent.click(screen.getByRole("button", { name: `${day} video maken` }));
     await screen.findByText(/Er is niets geplaatst/);
 
-    // TikTok: eerst koppelen
+    // TikTok: eerst koppelen (koppelkaarten staan ingeklapt sinds B225)
+    await openGrowthFold("Koppelingen voor Groei");
     fireEvent.click(screen.getByRole("button", { name: `Video van ${day} op TikTok zetten` }));
     expect(screen.queryByRole("option", { name: "Verborgen (alleen met link)" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Goedkeuring vragen" }));
@@ -6005,7 +6018,8 @@ describe("Onder één dak (B332)", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Facturen" })).toBeTruthy();
     for (const p of ["Facturen", "Offertes", "Bank"]) expect(menu.getAllByRole("button", { name: exact(p) }).length).toBeGreaterThan(0);
     expect(menu.queryByRole("button", { name: exact("Grootboek") })).toBeNull();
-    fireEvent.click(menu.getByRole("button", { name: "Meer… (2)" }));
+    // Geld heeft zes pagina's sinds de Financiën-pagina (cashflow-radar); eenvoudig toont er drie, dus "Meer… (3)".
+    fireEvent.click(menu.getByRole("button", { name: "Meer… (3)" }));
     const all = within(await screen.findByRole("dialog", { name: "Alles onder Geld" }));
     fireEvent.click(all.getAllByRole("button", { name: /^Boekhouding/ })[0]);
     expect(await screen.findByRole("heading", { level: 1, name: "Boekhouding" })).toBeTruthy();
@@ -6552,5 +6566,62 @@ describe("ARIA's wensen ronde 3, fase C", () => {
     expect((await backend.memoryList("ceo")).find((m) => m.content.includes("kerstactie"))!.geldig_tot).toMatch(/^\d{4}-12-31$/);
     const t2 = await backend.assistantAsk("aria", null, "onthoud dat de voorjaarsactie loopt tot vrijdag");
     expect(t2.messages.at(-1)!.content).toContain("Een einddatum heb ik niet gezet");
+  });
+});
+
+describe("Webshop productafbeeldingen (Shopify & WooCommerce + eigen lokale foto's)", () => {
+  it("Webshop toont afbeeldingen onder Producten, vergroot op klik en laat eigen foto kiezen/verwijderen", async () => {
+    const backend = createMockBackend("e-commerce");
+    const s = await backend.getSettings();
+    await backend.saveSettings({ ...s, shopify_shop: "mijnwinkel.myshopify.com" });
+    await backend.shopifySyncNow();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Webshop");
+    const img = await screen.findByAltText("Afbeelding van Bamboe telefoonhoes");
+    expect(img.getAttribute("src")).toMatch(/^data:image\/png;base64,/);
+    fireEvent.click(screen.getByRole("button", { name: "Afbeelding van Bamboe telefoonhoes vergroten" }));
+    const dialog = await screen.findByRole("dialog", { name: "Afbeelding van Bamboe telefoonhoes" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Sluiten" }));
+    fireEvent.click(screen.getByRole("button", { name: "Foto kiezen voor Bamboe telefoonhoes" }));
+    const rmBtn = await screen.findByRole("button", { name: "Eigen foto verwijderen voor Bamboe telefoonhoes" });
+    fireEvent.click(rmBtn);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Eigen foto verwijderen voor Bamboe telefoonhoes" })).toBeNull());
+  });
+});
+
+describe("API-sleutel uitleg, links en WhatsApp tweerichtings-hulp in Instellingen", () => {
+  it("toont duidelijke uitleg, 1-klik links, voortgangsbadge en Verify-token generator bij WhatsApp", async () => {
+    const backend = createMockBackend();
+    const opened: string[] = [];
+    backend.openLink = async (url: string) => {
+      opened.push(url);
+    };
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("Algemeen");
+    const card = within(await screen.findByRole("region", { name: "WhatsApp tweerichtings-chat met ARIA" }));
+    expect(card.getByText("0/4 Meta-sleutels opgeslagen")).toBeTruthy();
+
+    fireEvent.click(card.getByRole("button", { name: /1\. Meta Apps openen/ }));
+    expect(opened).toContain("https://developers.facebook.com/apps/");
+
+    // SecretField toont per sleutel uitleg + 1-klik link
+    fireEvent.click(card.getByRole("button", { name: /Meta App-instellingen/ }));
+    expect(opened.filter((u) => u === "https://developers.facebook.com/apps/").length).toBeGreaterThanOrEqual(2);
+
+    // 1-klik Verify-token genereren slaat direct op in keyring en verhoogt de teller naar 1/4
+    fireEvent.click(card.getByRole("button", { name: /Verify-token genereren/ }));
+    await waitFor(async () => {
+      const st = await backend.secretStatus();
+      expect(st.find((s) => s.name === "whatsapp_verify_token")?.stored).toBe(true);
+    });
+    expect(await card.findByText("1/4 Meta-sleutels opgeslagen")).toBeTruthy();
+
+    // Publieke tunnel-URL invullen toont de Callback-URL + Kopiëren knop
+    const urlInput = card.getByPlaceholderText("https://jouw-domein.nl");
+    fireEvent.change(urlInput, { target: { value: "https://voorbeeld.trycloudflare.com" } });
+    expect(await card.findByText("https://voorbeeld.trycloudflare.com/webhooks/whatsapp")).toBeTruthy();
+    expect(card.getByRole("button", { name: /Kopiëren/ })).toBeTruthy();
   });
 });

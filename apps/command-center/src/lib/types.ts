@@ -64,6 +64,11 @@ export interface Settings {
   shopify_shop: string;
   shopify_client_id: string;
   whatsapp_phone: string;
+  whatsapp_twoway_enabled?: boolean;
+  whatsapp_allowed_numbers?: string;
+  whatsapp_public_url?: string;
+  whatsapp_webhook_port?: number;
+  aria_confirmation_ttl_secs?: number;
   notify_desktop: boolean;
   quiet_from: number;
   quiet_until: number;
@@ -222,6 +227,10 @@ export type SecretName =
   | "shopify_client_secret"
   | "shopify_access_token"
   | "callmebot_api_key"
+  | "whatsapp_access_token"
+  | "whatsapp_phone_number_id"
+  | "whatsapp_verify_token"
+  | "whatsapp_app_secret"
   | "smtp_password"
   | "meta_access_token"
   | "obs_password"
@@ -457,6 +466,8 @@ export interface ShopProduct {
   inventory: number | null;
   tracks_inventory: boolean;
   price_cents: number | null;
+  image_url?: string | null;
+  has_local_image?: boolean;
 }
 
 /** B204: variant zoals bij de laatste synchronisatie gelezen. */
@@ -555,6 +566,8 @@ export interface WooItem {
   on_sale: boolean;
   manage_stock: boolean;
   stock: number | null;
+  image_url?: string | null;
+  has_local_image?: boolean;
 }
 
 /** B312: Amazon-listing (momentopname). */
@@ -939,6 +952,240 @@ export interface FinanceReport {
   day: string;
   text: string;
   created_at: string;
+}
+
+// --- Cashflow & Liquiditeitsradar ---
+
+export type RecurringKind = "uitgave" | "inkomst";
+export type RecurringFrequency = "maandelijks" | "kwartaal" | "jaarlijks";
+
+export interface NewRecurringItem {
+  title: string;
+  kind: RecurringKind;
+  category: string;
+  amount_cents: number;
+  frequency: RecurringFrequency;
+  day_of_month: number;
+  notes: string;
+}
+
+export interface RecurringItem {
+  id: number;
+  title: string;
+  kind: RecurringKind;
+  category: string;
+  amount_cents: number;
+  monthly_cents: number;
+  frequency: RecurringFrequency;
+  day_of_month: number;
+  active: boolean;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BankSuggestion {
+  counterparty: string;
+  kind: RecurringKind;
+  avg_amount_cents: number;
+  occurrences: number;
+  months_seen: number;
+  typical_day: number;
+  last_day: string;
+}
+
+export interface VatReserve {
+  quarter: string;
+  deadline: string;
+  payable_cents: number;
+  filed: boolean;
+}
+
+export interface CrmPipelineSummary {
+  open_deals: number;
+  total_cents: number;
+  weighted_cents: number;
+}
+
+export interface CashflowEvent {
+  date: string;
+  label: string;
+  kind: RecurringKind;
+  source: "factuur" | "inkoop" | "btw" | "vast";
+  amount_cents: number;
+  overdue: boolean;
+}
+
+export interface CashflowPeriod {
+  label: string;
+  from_date: string;
+  to_date: string;
+  in_cents: number;
+  out_cents: number;
+  net_cents: number;
+  closing_balance_cents: number | null;
+  events: CashflowEvent[];
+}
+
+export interface CashflowAlert {
+  severity: "gevaar" | "waarschuwing" | "info";
+  title: string;
+  detail: string;
+}
+
+export interface CashflowOverview {
+  horizon_days: number;
+  generated_date: string;
+  bank_balance_cents: number | null;
+  bank_balance_day: string | null;
+  open_receivables_cents: number;
+  open_receivables_count: number;
+  overdue_receivables_cents: number;
+  overdue_receivables_count: number;
+  open_payables_cents: number;
+  open_payables_count: number;
+  overdue_payables_cents: number;
+  overdue_payables_count: number;
+  vat_reserve: VatReserve;
+  free_cash_cents: number | null;
+  monthly_fixed_in_cents: number;
+  monthly_fixed_out_cents: number;
+  monthly_net_fixed_cents: number;
+  runway_months: number | null;
+  projected_in_cents: number;
+  projected_out_cents: number;
+  projected_net_cents: number;
+  projected_end_balance_cents: number | null;
+  lowest_balance_cents: number | null;
+  lowest_balance_date: string | null;
+  periods: CashflowPeriod[];
+  alerts: CashflowAlert[];
+  recurring: RecurringItem[];
+  bank_suggestions: BankSuggestion[];
+  crm_pipeline: CrmPipelineSummary;
+}
+
+export interface WhatIfInput {
+  horizon_days: number;
+  extra_monthly_cost_cents: number;
+  extra_monthly_income_cents: number;
+  one_time_cost_cents: number;
+  receivables_pct_delta: number;
+}
+
+export interface WhatIfResult {
+  horizon_days: number;
+  baseline_end_balance_cents: number | null;
+  simulated_end_balance_cents: number | null;
+  baseline_lowest_cents: number | null;
+  simulated_lowest_cents: number | null;
+  baseline_net_cents: number;
+  simulated_net_cents: number;
+  delta_net_cents: number;
+  baseline_runway_months: number | null;
+  simulated_runway_months: number | null;
+  goes_negative: boolean;
+  summary: string;
+}
+
+// --- Als-Dan Bedrijfsregels (Event-Triggers) ---
+
+export type EventTriggerKind =
+  | "voorraad_laag"
+  | "factuur_vervallen"
+  | "inkoop_vervallen"
+  | "saldo_laag"
+  | "crm_opvolging"
+  | "dagomzet_doel";
+
+export type EventActionKind = "melding" | "taak" | "goedkeuring";
+
+export interface NewEventRule {
+  title: string;
+  trigger_kind: EventTriggerKind;
+  threshold_value: number;
+  action_kind: EventActionKind;
+  target_agent_id: string;
+  action_note: string;
+  cooldown_hours: number;
+}
+
+export interface EventRule {
+  id: number;
+  title: string;
+  trigger_kind: EventTriggerKind;
+  threshold_value: number;
+  action_kind: EventActionKind;
+  target_agent_id: string;
+  action_note: string;
+  cooldown_hours: number;
+  active: boolean;
+  last_fired_at: string | null;
+  fire_count: number;
+  created_at: string;
+  updated_at: string;
+  condition_summary: string;
+}
+
+export interface EventRuleRun {
+  id: number;
+  rule_id: number;
+  rule_title: string;
+  matched_key: string;
+  summary: string;
+  outcome: string;
+  fired_at: string;
+}
+
+export interface RuleEvalReport {
+  evaluated_rules: number;
+  fired_count: number;
+  skipped_cooldown: number;
+  runs: EventRuleRun[];
+}
+
+// --- Klant-RFM & Win-Back Radar ---
+
+export type RfmSegment = "kampioen" | "loyaal" | "groeier" | "risico" | "slapend" | "nieuw";
+
+export interface CustomerRfm {
+  key: string;
+  relation_id: number | null;
+  name: string;
+  email: string;
+  orders_count: number;
+  total_revenue_cents: number;
+  avg_order_cents: number;
+  last_order_date: string;
+  days_since_last: number;
+  open_invoices_count: number;
+  open_deals_count: number;
+  r_score: number;
+  f_score: number;
+  m_score: number;
+  segment: RfmSegment;
+  segment_label: string;
+  recommended_action: string;
+}
+
+export interface SegmentSummary {
+  segment: RfmSegment;
+  label: string;
+  count: number;
+  revenue_cents: number;
+}
+
+export interface CustomerRadarOverview {
+  generated_date: string;
+  total_customers: number;
+  repeat_customers: number;
+  repeat_rate_pct: number | null;
+  total_revenue_cents: number;
+  top_customer_share_pct: number | null;
+  at_risk_count: number;
+  at_risk_revenue_cents: number;
+  segments: SegmentSummary[];
+  customers: CustomerRfm[];
 }
 
 // --- Fase 6: Boekhouding-agent ---
@@ -4822,4 +5069,565 @@ export interface ComputerBackup {
   original: string;
   made_at: string;
   size: number;
+}
+
+/** Exposure module (Fase 1 & 2): open-source tools, campagnes, assets en deal-calculator. */
+export type ExposureDealModel = "cpm" | "flat_fee" | "bundle" | "affiliate" | "hybrid";
+export type ExposureAutonomyMode = "handmatig" | "batch" | "limiet_auto";
+export type ExposureCampaignStatus = "concept" | "actief" | "gepauzeerd" | "afgerond";
+export type ExposureAssetKind = "video" | "image" | "link" | "generated_clip" | "generated_image";
+
+export interface ExposureToolStatus {
+  id: string;
+  name: string;
+  github_url: string;
+  license: string;
+  category: string;
+  purpose: string;
+  install_method: string;
+  approx_mb: number;
+  status: "gereed" | "niet_geinstalleerd" | "gestopt" | "docker_uit" | "geblokkeerd" | string;
+  version: string;
+  location: string;
+  detail: string;
+}
+
+export interface ExposureToolsReport {
+  venv_path: string;
+  python_found: boolean;
+  python_version: string;
+  docker_found: boolean;
+  docker_running: boolean;
+  ready_count: number;
+  total_count: number;
+  tools: ExposureToolStatus[];
+}
+
+export interface ExposureMediaMetadata {
+  platform: string;
+  id: string;
+  title: string;
+  uploader: string;
+  channel_url: string;
+  webpage_url: string;
+  view_count: number | null;
+  like_count: number | null;
+  comment_count: number | null;
+  duration_secs: number | null;
+  description: string;
+}
+
+export interface ExposureCampaign {
+  id: number;
+  name: string;
+  product_name: string;
+  website_url: string;
+  utm_base_url: string;
+  niche: string;
+  target_audience: string;
+  language: string;
+  country: string;
+  goal: string;
+  preferred_deal_model: ExposureDealModel | string;
+  max_budget_cents: number;
+  spent_cents: number;
+  autonomy_mode: ExposureAutonomyMode | string;
+  status: ExposureCampaignStatus | string;
+  media_kit_markdown: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExposureCampaignInput {
+  name: string;
+  product_name?: string;
+  website_url?: string;
+  niche?: string;
+  target_audience?: string;
+  language?: string;
+  country?: string;
+  goal?: string;
+  preferred_deal_model?: ExposureDealModel | string;
+  max_budget_cents?: number;
+  autonomy_mode?: ExposureAutonomyMode | string;
+  status?: ExposureCampaignStatus | string;
+}
+
+export interface ExposureAsset {
+  id: number;
+  campaign_id: number;
+  kind: ExposureAssetKind | string;
+  source_path_or_url: string;
+  title: string;
+  caption: string;
+  hashtags: string[];
+  duration_secs: number | null;
+  created_at: string;
+}
+
+export interface ExposureAssetInput {
+  kind: ExposureAssetKind | string;
+  source_path_or_url: string;
+  title?: string;
+  caption?: string;
+  hashtags?: string[];
+  duration_secs?: number | null;
+}
+
+export interface ExposureCampaignCounts {
+  assets: number;
+  prospects: number;
+  outreach_sent: number;
+  deals_active: number;
+  publications_live: number;
+  plan_steps_done: number;
+  plan_steps_total: number;
+  outreach_total?: number;
+  outreach_replied?: number;
+  outreach_due_followups?: number;
+  deals_total?: number;
+  deals_committed_cents?: number;
+  verified_views_total?: number;
+  verified_payout_cents?: number;
+  publications_total?: number;
+}
+
+export interface ExposureCampaignOverview {
+  campaign: ExposureCampaign;
+  assets: ExposureAsset[];
+  counts: ExposureCampaignCounts;
+  remaining_budget_cents: number;
+}
+
+export interface ExposureDealCalcInput {
+  deal_type: ExposureDealModel | string;
+  base_fee_cents?: number;
+  cpm_rate_cents?: number;
+  min_views_threshold?: number;
+  max_payout_cents?: number;
+  bundle_clip_count?: number;
+  commission_pct?: number;
+  measured_views?: number;
+  attributed_revenue_cents?: number;
+}
+
+export interface ExposureDealCalcResult {
+  deal_type: string;
+  payout_cents: number;
+  capped: boolean;
+  threshold_met: boolean;
+  effective_cpm_cents: number | null;
+  summary: string;
+}
+
+/** Exposure Fase 3: Discovery, Outreach, Deals & Clip-Verificatie. */
+export type ExposurePlatform = "tiktok" | "youtube" | "instagram" | "x" | "snapchat" | "reddit";
+export type ExposureProspectCategory = "clipper" | "theme_page" | "creator" | "pagina" | "community";
+
+export interface ExposureProspect {
+  id: number;
+  campaign_id: number;
+  relation_id: number | null;
+  platform: ExposurePlatform | string;
+  handle: string;
+  display_name: string;
+  profile_url: string;
+  category: ExposureProspectCategory | string;
+  niche: string;
+  language: string;
+  followers: number | null;
+  avg_views: number | null;
+  contact_channel: "email" | "form" | "dm" | "modmail" | "onbekend" | string;
+  contact_value: string;
+  relevance_score: number;
+  reason: string;
+  subreddit_rules_ok: boolean | null;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExposureNewProspectInput {
+  platform: ExposurePlatform | string;
+  handle: string;
+  display_name?: string;
+  profile_url: string;
+  category?: ExposureProspectCategory | string;
+  niche?: string;
+  language?: string;
+  followers?: number | null;
+  avg_views?: number | null;
+  contact_channel?: string;
+  contact_value?: string;
+  relevance_score?: number;
+  reason?: string;
+  subreddit_rules_ok?: boolean | null;
+}
+
+export interface ExposureDiscoverRequest {
+  campaign_id: number;
+  platforms?: string[];
+  query?: string;
+  max_per_platform?: number;
+}
+
+export interface ExposureDiscoverReport {
+  added: number;
+  skipped_duplicates: number;
+  providers_used: string[];
+  warnings: string[];
+  prospects: ExposureProspect[];
+}
+
+export interface ExposureOutreach {
+  id: number;
+  campaign_id: number;
+  prospect_id: number;
+  prospect_handle: string;
+  prospect_platform: string;
+  channel: string;
+  subject: string;
+  body: string;
+  deal_offer_summary: string;
+  approval_id: number | null;
+  status: string;
+  follow_up_after_days: number;
+  next_follow_up_at: string | null;
+  sent_at: string | null;
+  reply_text: string;
+  asked_rate_cents: number | null;
+  created_at: string;
+}
+
+export interface ExposureDraftBatchInput {
+  campaign_id: number;
+  prospect_ids: number[];
+  deal_offer_summary?: string;
+  follow_up_after_days?: number;
+  tone?: "dm_vlot" | "email_zakelijk" | "reddit_community" | "";
+}
+
+export interface ExposureDraftBatchResult {
+  created: number;
+  skipped_opt_out: number;
+  items: ExposureOutreach[];
+}
+
+export interface ExposureOutreachReplyInput {
+  reply_text: string;
+  asked_rate_cents?: number | null;
+  opt_out?: boolean;
+}
+
+export interface ExposureDeal {
+  id: number;
+  campaign_id: number;
+  prospect_id: number;
+  prospect_handle: string;
+  prospect_platform: string;
+  deal_type: ExposureDealModel | string;
+  base_fee_cents: number;
+  cpm_rate_cents: number;
+  min_views_threshold: number;
+  max_payout_cents: number;
+  bundle_clip_count: number;
+  commission_pct: number;
+  tracking_utm_url: string;
+  coupon_code: string;
+  counting_days: number;
+  approval_id: number | null;
+  status: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExposureNewDealInput {
+  prospect_id: number;
+  deal_type: ExposureDealModel | string;
+  base_fee_cents?: number;
+  cpm_rate_cents?: number;
+  min_views_threshold?: number;
+  max_payout_cents?: number;
+  bundle_clip_count?: number;
+  commission_pct?: number;
+  coupon_code?: string;
+  counting_days?: number;
+}
+
+export interface ExposureClipVerification {
+  id: number;
+  deal_id: number;
+  clip_url: string;
+  is_live: boolean;
+  has_required_link_or_tag: boolean;
+  measured_views: number | null;
+  calculated_payout_cents: number;
+  checked_at: string;
+  notes: string;
+}
+
+export interface ExposureVerifyClipInput {
+  clip_url: string;
+  use_ytdlp?: boolean;
+  required_keyword?: string;
+  manual_is_live?: boolean;
+  manual_has_link?: boolean;
+  manual_views?: number | null;
+  attributed_revenue_cents?: number;
+  notes?: string;
+}
+
+/** Exposure Fase 4: Eigen Social Publicatie & Zelfstandige Content-Fabriek. */
+export type ExposureOwnPlatform = "tiktok" | "instagram" | "facebook" | "youtube" | "x" | "reddit" | "snapchat";
+
+export interface ExposureOwnChannelStatus {
+  platform: ExposureOwnPlatform | string;
+  label: string;
+  connected: boolean;
+  route: string;
+  account_name: string;
+  detail: string;
+}
+
+export interface ExposurePublication {
+  id: number;
+  campaign_id: number;
+  asset_id: number | null;
+  platform: ExposureOwnPlatform | string;
+  route: string;
+  title: string;
+  description: string;
+  hashtags: string[];
+  utm_url: string;
+  scheduled_at: string | null;
+  approval_id: number | null;
+  external_id: string;
+  external_url: string;
+  status: string;
+  error_detail: string;
+  created_at: string;
+}
+
+export interface ExposureNewPublicationInput {
+  asset_id?: number | null;
+  platform: ExposureOwnPlatform | string;
+  route?: string | null;
+  title?: string;
+  description: string;
+  hashtags?: string[];
+  scheduled_at?: string | null;
+}
+
+export interface ExposureClipBuildInput {
+  source_video_path: string;
+  title?: string;
+  max_seconds?: number;
+  crop_mode?: "center_crop" | "blur_pad";
+  trim_silences_auto_editor?: boolean;
+  burn_subtitles?: boolean;
+}
+
+export interface ExposureClipBuildResult {
+  asset: ExposureAsset;
+  output_path: string;
+  auto_edited: boolean;
+  detail: string;
+}
+
+export interface ExposureManualExportPack {
+  publication_id: number;
+  export_dir: string;
+  caption_file: string;
+  detail: string;
+}
+
+/** Exposure Fase 5: Groot Exposure-Plan & Autonome Uitvoering. */
+export interface ExposurePlan {
+  id: number;
+  campaign_id: number;
+  title: string;
+  horizon_days: number;
+  summary_markdown: string;
+  kpi_targets: Record<string, unknown>;
+  status: string;
+  approved_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExposurePlanStep {
+  id: number;
+  plan_id: number;
+  day_number: number;
+  step_kind: string;
+  title: string;
+  detail: string;
+  task_id: number | null;
+  status: string;
+  outcome: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExposurePlanDetail {
+  plan: ExposurePlan;
+  steps: ExposurePlanStep[];
+}
+
+export interface ExposurePlanTickResult {
+  executed: boolean;
+  step: ExposurePlanStep | null;
+  message: string;
+}
+
+export interface ExposureQuickLaunchInput {
+  name: string;
+  product_name?: string;
+  website_url?: string;
+  niche?: string;
+  target_audience?: string;
+  goal?: string;
+  preferred_deal_model?: ExposureDealModel | string;
+  max_budget_cents?: number;
+  promo_media_kind?: "video" | "image" | "link" | null;
+  promo_media_path_or_url?: string;
+  extra_notes?: string;
+  horizon_days?: number;
+}
+
+export interface ExposureQuickLaunchResult {
+  campaign: ExposureCampaign;
+  assets_created: number;
+  posts_created: number;
+  plan: ExposurePlanDetail;
+}
+
+// --- Concurrentie- & Prijsbewaker ---
+export interface NewCompetitorWatch {
+  name: string;
+  url: string;
+  our_price_cents: number | null;
+  notes?: string;
+}
+
+export interface CompetitorWatch {
+  id: number;
+  name: string;
+  url: string;
+  our_price_cents: number | null;
+  last_price_cents: number | null;
+  prev_price_cents: number | null;
+  price_delta_cents: number | null;
+  gap_vs_us_cents: number | null;
+  last_stock_status: string;
+  last_checked_at: string | null;
+  last_error: string;
+  active: boolean;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CompetitorSnapshot {
+  id: number;
+  watch_id: number;
+  price_cents: number | null;
+  stock_status: string;
+  title_snippet: string;
+  checked_at: string;
+}
+
+// --- Slimme Betalingsherinneringen-keten ---
+export interface ReminderCandidate {
+  invoice_id: number;
+  invoice_number: string;
+  customer_name: string;
+  customer_email: string;
+  due_date: string;
+  days_overdue: number;
+  total_cents: number;
+  last_stage: number;
+  next_stage: number | null;
+  next_stage_label: string;
+}
+
+export interface ReminderHistoryRow {
+  id: number;
+  invoice_id: number;
+  invoice_number: string;
+  customer_name: string;
+  stage: number;
+  approval_id: number | null;
+  status: string;
+  created_at: string;
+}
+
+export interface ReminderChainOverview {
+  generated_date: string;
+  overdue_count: number;
+  overdue_total_cents: number;
+  actionable_count: number;
+  candidates: ReminderCandidate[];
+  history: ReminderHistoryRow[];
+}
+
+// --- Wekelijkse CEO-Scorecard ---
+export interface ScorecardPillar {
+  id: string;
+  label: string;
+  score: number | null;
+  tone: "goed" | "let_op" | "actie" | "onbekend" | string;
+  summary: string;
+  target_page: string;
+}
+
+export interface TopAction {
+  priority: number;
+  title: string;
+  detail: string;
+  target_page: string;
+}
+
+export interface CeoScorecard {
+  generated_date: string;
+  overall_score: number | null;
+  overall_label: string;
+  measured_pillars: number;
+  total_pillars: number;
+  pillars: ScorecardPillar[];
+  top_actions: TopAction[];
+  whatsapp_text: string;
+}
+
+// --- Terugkerende Facturen / Abonnementen (Retainers) ---
+export interface NewRetainer {
+  relation_id: number;
+  title: string;
+  description?: string;
+  amount_cents: number;
+  vat_code: "hoog" | "laag" | "nul" | "verlegd" | "geen";
+  frequency: "maandelijks" | "kwartaal" | "jaarlijks";
+  day_of_month: number;
+  next_run_date?: string;
+  notes?: string;
+}
+
+export interface Retainer {
+  id: number;
+  relation_id: number;
+  relation_name: string;
+  relation_email: string;
+  title: string;
+  description: string;
+  amount_cents: number;
+  monthly_cents: number;
+  vat_code: string;
+  frequency: string;
+  day_of_month: number;
+  next_run_date: string;
+  last_generated_at: string | null;
+  active: boolean;
+  notes: string;
+  created_at: string;
+  updated_at: string;
 }

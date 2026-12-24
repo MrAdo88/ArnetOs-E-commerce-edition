@@ -689,7 +689,14 @@ fn http_reply(status: &str, body: &str, extra: &str) -> Vec<u8> {
 fn get_path(path: &str) -> bool {
     matches!(
         path.split('?').next().unwrap_or(""),
-        "/.well-known/oauth-protected-resource" | "/.well-known/oauth-protected-resource/mcp" | "/.well-known/oauth-authorization-server" | "/.well-known/openid-configuration" | "/authorize" | "/authorize/wacht"
+        "/.well-known/oauth-protected-resource"
+            | "/.well-known/oauth-protected-resource/mcp"
+            | "/.well-known/oauth-authorization-server"
+            | "/.well-known/openid-configuration"
+            | "/authorize"
+            | "/authorize/wacht"
+            | "/webhooks/whatsapp"
+            | "/webhooks/whatsapp/"
     )
 }
 
@@ -887,7 +894,7 @@ pub fn handle_http_with(sess: &mut Session, conn: &Connection, raw_head: &str, b
     let host = header("host").unwrap_or("");
     // Via de tunnel: Host is het publieke adres, of de tunnel geeft het door in een Forwarded-header
     // (dan kan Host 127.0.0.1 zijn). Zulke verzoeken krijgen nooit de lokale sleutel-toegang.
-    let forwarded = ["x-forwarded-for", "x-forwarded-host", "forwarded", "tailscale-funnel-request"].iter().any(|h| header(h).is_some());
+    let forwarded = ["x-forwarded-for", "x-forwarded-host", "forwarded", "tailscale-funnel-request", "cf-connecting-ip"].iter().any(|h| header(h).is_some());
     let via_public = public.is_some_and(|(_, h)| host.eq_ignore_ascii_case(h)) || forwarded;
     if !local_host(host) && !via_public {
         return http_reply("403 Forbidden", r#"{"error":"ongeldige host"}"#, "");
@@ -896,6 +903,17 @@ pub fn handle_http_with(sess: &mut Session, conn: &Connection, raw_head: &str, b
     if !origin_fine {
         let _ = append_log(&sess.paths, "AI-koppeling (http)", "AI-koppeling geweigerd", "verzoek vanuit een andere website (Origin)");
         return http_reply("403 Forbidden", r#"{"error":"verzoek vanuit een andere website geweigerd"}"#, "");
+    }
+    if let Some(resp) = crate::whatsapp_aria::handle_webhook_http(
+        &sess.paths,
+        &sess.endpoints,
+        method,
+        path,
+        query,
+        body,
+        header("x-hub-signature-256"),
+    ) {
+        return resp;
     }
     // Inlog en metadata bestaan alleen als er een publiek adres is.
     if path != "/mcp" {
@@ -1019,20 +1037,37 @@ pub fn serve_http_with(paths: Paths, endpoints: Endpoints, listener: std::net::T
 /// Draait altijd mee in de app: start de online-variant als de gebruiker die aanzet, en stopt hem
 /// binnen een paar seconden als die weer uit gaat (of de poort verandert).
 pub fn http_supervisor(paths: Paths) {
+    let webhook_env_enabled = || {
+        std::env::var("WHATSAPP_WEBHOOK_ENABLED")
+            .ok()
+            .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "ja"))
+    };
     loop {
         let s = load_settings(&paths).unwrap_or_default();
-        if s.mcp_enabled && s.mcp_http_enabled {
-            let port = s.mcp_http_port;
+        let wa_on = webhook_env_enabled() || s.whatsapp_twoway_enabled;
+        if (s.mcp_enabled && s.mcp_http_enabled) || wa_on {
+            let default_port = if !(s.mcp_enabled && s.mcp_http_enabled) && s.whatsapp_twoway_enabled && s.whatsapp_webhook_port >= 1024 {
+                s.whatsapp_webhook_port
+            } else {
+                s.mcp_http_port
+            };
+            let port = std::env::var("WHATSAPP_WEBHOOK_PORT")
+                .ok()
+                .and_then(|v| v.trim().parse::<u16>().ok())
+                .filter(|&p| p > 0 && wa_on && !(s.mcp_enabled && s.mcp_http_enabled))
+                .unwrap_or(default_port);
             match std::net::TcpListener::bind(("127.0.0.1", port)) {
                 Ok(listener) => {
-                    let _ = append_log(&paths, "ARNET", "AI-koppeling (http) gestart", &format!("alleen op deze computer: http://127.0.0.1:{port}/mcp"));
+                    let _ = append_log(&paths, "ARNET", "AI-koppeling (http) gestart", &format!("alleen op deze computer: http://127.0.0.1:{port}/mcp (en /webhooks/whatsapp)"));
                     let last = std::cell::Cell::new(Instant::now());
                     let on = std::cell::Cell::new(true);
                     let stop = || {
                         if last.get().elapsed() > Duration::from_secs(2) {
                             last.set(Instant::now());
                             let n = load_settings(&paths).unwrap_or_default();
-                            on.set(n.mcp_enabled && n.mcp_http_enabled && n.mcp_http_port == port);
+                            let wa_now = webhook_env_enabled() || n.whatsapp_twoway_enabled;
+                            let active = (n.mcp_enabled && n.mcp_http_enabled) || wa_now;
+                            on.set(active && (n.mcp_http_port == port || wa_now));
                         }
                         !on.get()
                     };

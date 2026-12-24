@@ -18,6 +18,125 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Kwaliteitscontrole ARNET Desktop, fase 3 (24-12)
+
+Windows-laptop, Rust-toolchain `stable-x86_64-pc-windows-gnu` (MSVC kan niet: `link.exe` ontbreekt). Niets gepusht, geen release. Akkoord van de founder: de +-knop inbouwen en fase 3 starten inclusief het opruimen van de ~7,3 GB aan `.bak`/`.kapot`-back-ups.
+
+Gedaan:
+- **+-knop in de ARIA-chat** (commit `04c1c2ae`): `AriaComposerControls` (Connectors, MCP-instellingen, "Algemene vraag aan Brain") staat nu naast de bestaande Toevoegen-knop in `Chat.tsx`. De modelkiezer van dat onderdeel blijft uit, omdat de chat al de modelkiezer per gesprek (`AriaModelMenu`) heeft.
+- **Workflows opgeschoond** (commit `5491f90c`): zeven eenmalige PR-acceptatieworkflows van al samengevoegde branches verwijderd (`arnet-092-native-ui-uat`, `arnet-092-uat-browser`, `arnet-092-windows-webview2-keyboard`, `arnet-multi-agent-desktop-smoke`, `arnet-multi-agent-native-gate`, `finops-c6-native-acceptance`, `pr112-native-acceptance`). Van 34 naar 27 workflows in `.github/workflows/`.
+- **Versienummers**: gecontroleerd. De Rust-crates, `package.json` en `tauri.conf.json` staan op `1.0.0`; de uitgebrachte desktopversie staat apart in `tauri.desktop.conf.json` (`0.24.54`). In fase 3 is geen versiebestand gewijzigd. Er is niets gelijkgetrokken, omdat een versiewijziging een releasebesluit van de founder is.
+- **Grote bestanden opgesplitst** (alleen verplaatst, gedrag ongewijzigd):
+
+| Bestand | Regels voor | Regels na | Nieuwe delen |
+|---|---|---|---|
+| `apps/command-center/src/lib/mock.ts` | 14.417 | 50 | `mock/backend.ts` 12.871 · `mock/gedeeld.ts` 1.634 · `mock/catalogus.ts` 10 (`mock.ts` blijft het toegangspunt en geeft dezelfde namen door) |
+| `crates/arnet-core/src/assistent.rs` | 8.791 | 2.962 | `assistent/deel_1.rs` 1.638 · `deel_2.rs` 1.520 · `deel_3.rs` 2.464 · `deel_4.rs` 214 (via `include!`) |
+| `crates/arnet-core/src/werk.rs` | 7.631 | 3.531 | `werk/deel_1.rs` 1.494 · `deel_2.rs` 1.531 · `deel_3.rs` 1.081 (via `include!`) |
+| `apps/command-center/src-tauri/src/lib.rs` | 4.090 | 828 | `opdrachten_deel_1.rs` 1.496 · `opdrachten_deel_2.rs` 1.511 · `opdrachten_deel_3.rs` 261 (via `include!`) |
+
+  Tests die de broncode van deze bestanden lezen (`include_str!`/`?raw`), lezen nu ook de nieuwe delen: `brain_core.rs`, `leerbank_versturen.rs`, `aria_meting.rs`, `tauri-mock-sync.test.ts`, en na de eerste testronde ook `arnet_llm_catalog.rs` en `ollama_beheer.rs` (die twee faalden eerst omdat ze alleen `mock.ts` lazen).
+- **Back-ups opgeruimd**: in `%LOCALAPPDATA%\ARNET Desktop\` 82 bestanden `arnet-command-center.exe.bak-*` (7.231,2 MB) en 3 bestanden `arnet-command-center.exe.kapot-*` (245,3 MB) verwijderd: samen 85 bestanden, 7.839.684.055 bytes (7,30 GiB). Geen enkele verwijdering mislukte. De actieve `arnet-command-center.exe`, `uninstall.exe`, `WebView2Loader.dll` en de mappen `whisper` en `ARNET-VoiceOrb-Test` zijn niet aangeraakt. `arnet-command-center.exe.v91-removed-021632` (88,6 MB) is blijven staan, omdat het geen `.bak`- of `.kapot`-bestand is. Vrije ruimte op C: van 89,25 GB naar 96,55 GB.
+  Bewust laten staan in `%APPDATA%\arnet-os\`: 6 databaseback-ups `arnet.db.bak-*` (samen ±43,9 MB), `inloggegevens.json.bak-voor-herkenning` (back-up van inloggegevens) en 26 kleine mappen `arnet-code-backups\arnet-bak-*` (samen 1,5 MB). Dit zijn geen programmaback-ups en databaseback-ups kunnen nodig zijn om gegevens terug te zetten; verwijderen alleen na een apart besluit van de founder. De live `arnet.db` is niet aangeraakt.
+
+| Controle | Uitslag |
+|---|---|
+| `npm run typecheck` | ✅ |
+| `npx vitest run --maxWorkers=1 --testTimeout=30000` | 🔄 913 geslaagd, 1 mislukt (914). `AriaComposerTools.test.tsx` (de +-knop) en `tauri-mock-sync.test.ts` slagen nu. Mislukt: `VoiceStream.test.tsx` "aan: echo van ARIA onderbreekt niet …". Bij los draaien van `VoiceStream.test.tsx` faalden 2 tot 3 spraaktests (onderbreken op stem/spraakdetectie, B183/B377), maar één losse test slaagde wel. Dezelfde fouten traden ook op vóór het opsplitsen (commit `5491f90c`, zonder de fase 3-wijzigingen in de werkmap): dit is een bestaande, tijdgevoelige fout en geen gevolg van fase 3. Niet opgelost in deze fase |
+| `npm run build` | ✅ (alleen de bekende waarschuwing over grote bundels) |
+| `cargo clippy --all-targets -- -D warnings` arnet-core | ✅ geen waarschuwingen |
+| `cargo test` arnet-core | ✅ lib: 1.829 geslaagd, 0 mislukt, 45 overgeslagen; integratietests: 8 geslaagd, 0 mislukt, 15 overgeslagen. Eerste ronde: 2 mislukt (`demo_backend_has_the_same_catalogue`, `eigen_model_alleen_met_het_juiste_controlegetal`), daarna hersteld en opnieuw gedraaid |
+| `cargo clippy --all-targets -- -D warnings` src-tauri | ✅ geen waarschuwingen (met `CARGO_TARGET_DIR=C:\Users\Noah\arnet-fase3-tauri-target`, zie hieronder) |
+| `cargo test` src-tauri | ❌ niet uitgevoerd: het programma compileert, maar het testprogramma start niet op Windows-GNU (`0xC0000139 STATUS_ENTRYPOINT_NOT_FOUND`), net als in fase 2 |
+| `cargo clippy --all-targets -- -D warnings` runtime | ✅ geen waarschuwingen |
+| `cargo test` runtime (arnet-agentd) | ✅ compileert en draait; 0 tests aanwezig |
+
+Let op bij bouwen van src-tauri op deze laptop: in de gewone build-map faalde `windres` met `cc1.exe: fatal error: Gemini\apps\...: No such file or directory`, omdat de spatie in `Arnetos Gemini` het pad afkapt. Met een build-map zonder spatie (`CARGO_TARGET_DIR`) lukt het wel.
+
+## VoiceStream-timingtest opgelost en desktop-app lokaal gebouwd en geïnstalleerd (24-12)
+
+Windows-laptop, Rust-toolchain `stable-x86_64-pc-windows-gnu`. Niets gepusht, geen release. Akkoord van de founder: eerst de VoiceStream-timingtest oplossen, daarna de nieuwe desktop-app lokaal bouwen en installeren, zonder naar GitHub te pushen.
+
+Gedaan:
+- **VoiceStream-timingtest opgelost** (commit `c3ebb29a`): in `VoiceStream.test.tsx` werd de zachte echo (niveau 40) pas ingesteld nadat ARIA al sprak. Tot dan stond de nagebootste microfoon op 120, even hard als het afspelen. Onder belasting kwam de zachte echo pas na de leerperiode van 0,4 s; de detector had dan een echo-koppeling van 1 geleerd en de test faalde soms. Nu staat `t.mic.level = 40` vóór `t.talk()`, in vijf tests (B183 en B377). De controles zelf zijn niet veranderd; er is alleen testcode aangepast, geen programmacode.
+- **Desktop-app gebouwd**: vanuit `apps/command-center`, met MinGW64 en cargo in PATH, `RUSTUP_TOOLCHAIN=stable-x86_64-pc-windows-gnu` en `CARGO_TARGET_DIR=C:\Users\Noah\arnet-fase3-tauri-target`: `npx tauri build --no-bundle --config src-tauri/tauri.desktop.conf.json`. Twee eerdere pogingen mislukten: de eerste met de standaard MSVC-toolchain (`linker link.exe not found`), de tweede met GNU zonder foutmelding van rustc (oorzaak niet vastgesteld). De derde poging slaagde: exitcode 0, `Finished release profile [optimized] target(s) in 30m 57s`. Er was één waarschuwing van de linker: `.rsrc merge failure: multiple non-default manifests`.
+- **Uitvoer**: `C:\Users\Noah\arnet-fase3-tauri-target\release\arnet-command-center.exe`, 97.929.859 bytes, 24-12-2026 18:09:43, SHA-256 `93FE29BB…D47A504`.
+- **Productie-frontend ingebouwd**: de build draaide eerst `npm run build` en maakte `dist/assets/index-MrWAINQs.js`. In het nieuwe programma staat alleen `/assets/index-MrWAINQs.js`. Dat bestand is brotli-gecomprimeerd ingebouwd; uitgepakt is het byte voor byte gelijk aan `dist/assets/index-MrWAINQs.js` (2.835.419 bytes, SHA-256 `1f622cc7…175db9b`) en bevat het "Algemene vraag aan Brain" (de +-knop). Het vorige geïnstalleerde programma bevatte nog de oudere `index-YnQjic4D.js`.
+- **Lokaal geïnstalleerd**: `arnet-command-center` draaide niet, dus er hoefde niets afgesloten te worden. Het nieuwe programma is gekopieerd naar `%LOCALAPPDATA%\ARNET Desktop\arnet-command-center.exe`: 97.929.859 bytes, 24-12-2026 18:09:43, dezelfde SHA-256 als de build. Er is geen `.bak`-bestand gemaakt. De oude `arnet-command-center.exe.v91-removed-021632` is blijven staan.
+- **Gegevens**: `%APPDATA%\arnet-os\arnet.db` is niet aangeraakt: 7.757.824 bytes, laatst gewijzigd 24-12-2026 13:58:33, SHA-256 `CF356675…9DFE23AC` gelijk voor en na het installeren. De zes databaseback-ups zijn ook ongewijzigd.
+
+| Controle | Uitslag |
+|---|---|
+| `VoiceStream.test.tsx` los, vóór de fix (7 runs, 16:56–17:03) | ❌ 1 tot 2 van 27 tests mislukt per run |
+| `npm run typecheck` | ✅ exitcode 0 |
+| `npx vitest run --maxWorkers=1 --testTimeout=30000` na de fix (17:07–17:22) | ✅ 125 van 125 testbestanden, 914 van 914 tests geslaagd, exitcode 0 |
+| `VoiceStream.test.tsx` los, na de fix, 3× 27/27 | ⚠️ niet in een logbestand terug te vinden; wel geslaagd als onderdeel van de volledige ronde hierboven |
+| `npx tauri build --no-bundle --config src-tauri/tauri.desktop.conf.json` (GNU) | ✅ exitcode 0 |
+| Geïnstalleerd programma starten en de +-knop in het venster bekijken | ❌ niet gedaan: het programma is na het installeren niet gestart |
+
+## Kwaliteitscontrole ARNET Desktop, fase 2 (24-12)
+
+Windows-laptop, Rust-toolchain `stable-x86_64-pc-windows-gnu` (MSVC kan niet: `link.exe` ontbreekt). Niets gepusht, geen release.
+
+| Controle | Uitslag |
+|---|---|
+| `cargo test` arnet-core | ✅ 1.829 geslaagd, 0 mislukt, 45 overgeslagen (lib); integratietests ook geslaagd. Een eerdere ronde onder zware belasting had 2 tijdgevoelige fouten (`b550_website_…`, `mcp::wachten_ziet_…`); beide slaagden los én in de volledige herronde |
+| `cargo clippy --all-targets -- -D warnings` arnet-core | ✅ geen waarschuwingen |
+| `cargo test` src-tauri | ❌ niet uitgevoerd: het testprogramma start niet op Windows-GNU (`0xC0000139 STATUS_ENTRYPOINT_NOT_FOUND`; ingebouwd manifest mist de Common-Controls-v6-afhankelijkheid voor `TaskDialogIndirect`). Wel gecompileerd |
+| `cargo clippy --all-targets -- -D warnings` src-tauri | ✅ geen waarschuwingen |
+| `cargo test` runtime (arnet-agentd) | ✅ compileert en draait; 0 tests aanwezig |
+| `cargo clippy --all-targets -- -D warnings` runtime | ✅ geen waarschuwingen |
+| `npm run typecheck` | ✅ |
+| `npm test` (`npx vitest run --maxWorkers=1 --testTimeout=30000`) | 🔄 913 geslaagd, 1 mislukt (914). Mislukt: `AriaComposerTools.test.tsx` "opent via + → Connectors → MCP instellingen": `AriaComposerControls` staat in `AriaComposerTools.tsx` maar wordt nergens in het scherm gebruikt, dus de +-knop bestaat niet in de app. Nog niet opgelost |
+| `npm run build` | ✅ (alleen waarschuwing over grote bundel) |
+| Nieuwe `src/lib/tauri-mock-sync.test.ts` | ✅ 4 geslaagd |
+
+Hersteld:
+- `assistent.rs`: bevestigd WhatsApp-werk en de data-vraag bij een AI-fout lopen nu via Brain Core (B208) in plaats van rechtstreeks `werk::create_by` / `opdracht::answer_question`; test `b340_lang_gesprek_…` aangepast aan het venster van 20 berichten.
+- `whatsapp_aria.rs`: vervolgtaak wordt via `brain_core::opdracht_of_melding` aangemaakt (B208).
+- `retainers.rs`: compilatiefout in een test (`next_run_date` is `Option<String>`).
+- `App.test.tsx`: tests aangepast aan ingeklapte Groei-groepen (B225), dubbele Leerbank-zin (B574) en "Meer… (3)" bij Geld; `openGrowthFold` wordt met `await` aangeroepen.
+
+Controle goedkeuring en noodstop per kanaal: YouTube, TikTok en Pinterest plaatsen alleen via `approvals.rs` en de runtime (noodstop vóór elke goedkeuring en vóór elke ronde). GitHub: `github.rs` is alleen lezen; pushen en concept-PR lopen als `git.pushen` / `github.pr_maken` via de werkstroom met goedkeuring en noodstop per stap. WhatsApp: gesprekken en meldingen met de eigen toegestane nummers gaan direct (antwoorden van ARIA), met noodstopcontrole in `send_whatsapp_text`; uitvoerende opdrachten vragen eerst JA. Let op: `whatsapp::propose_whatsapp_reply` (klantberichten via Goedkeuringen) wordt nergens aangeroepen.
+
+## Groei- & Automatiseringspakket op ARNET Desktop v0.24.54 (DB V98–V100) (24-12)
+
+- ✅ **Cashflow & Liquiditeitsradar (`cashflow.rs`, `SCHEMA_V98`, `Finance.tsx`):** vrij besteedbaar saldo, BTW-spaarpot, open verkoop/inkoop, vaste lasten, runway, 30/60/90-dagen prognose en Wat-als simulator (`financien.cashflow`).
+- ✅ **Als-Dan Bedrijfsregels (`regels.rs`, `SCHEMA_V99`, `runtime.rs`, `Automations.tsx`):** event-triggers met cooldown (lage voorraad, vervallen verkoop/inkoop, lage buffer, verlopen offerte, dagomzet-doel) achter noodstop (`regels.overzicht`).
+- ✅ **Klant-RFM & Win-Back Radar (`klant_rfm.rs`, `Relations.tsx`):** klantsegmentatie (Kampioen, Loyaal, Potentiële VIP, Nieuw, Risico, Slapend), omzetconcentratie en 1-klik Win-Back/VIP-conceptvoorstellen via `approvals.rs` (`klanten.rfm`).
+- ✅ **Concurrentie- & Prijsbewaker (`concurrent.rs`, `SCHEMA_V100`, `Marketing.tsx`):** SSRF-veilige prijs- en voorraadcontrole van openbare concurrent-URL's, prijshistorie en 1-klik tegenvoorstel via `approvals.rs` (`markt.concurrenten`).
+- ✅ **Slimme Betalingsherinneringen-keten (`herinneringen.rs`, `SCHEMA_V100`, `Invoices.tsx`):** 3-staps opvolging (7 / 14 / 21+ dagen) met deduplicatie in `reminder_log`, stopt direct bij `betaald`, altijd achter `approvals.rs` (`facturen.herinneringen`).
+- ✅ **Wekelijkse CEO-Scorecard (`scorecard.rs`, `Finance.tsx`):** eerlijke bedrijfsgezondheidsscore (0–100) over 5 lokale pijlers (onbekende pijlers = `Niet gemeten`), Top 3 weekacties en WhatsApp-weeksamenvatting (`ceo.scorecard`).
+- ✅ **Terugkerende Facturen / Abonnementen (`retainers.rs`, `SCHEMA_V100`, `runtime.rs`, `Invoices.tsx`):** MRR/ARR-overzicht en automatische aanmaak van uitsluitend **conceptfacturen** op de geplande datum — verstuurt nooit zelf (`facturen.retainers`).
+
+## WhatsApp-webhook in de achtergronddienst (24-12)
+
+- 🔄 **`arnet-agentd` met `--whatsapp-webhook` en `--webhook-only` (`runtime/src/main.rs`, commit `31375fd4`):** de achtergronddienst kan de WhatsApp-webhook voor de tweerichtingskoppeling zelf draaien, of alleen de webhook zonder de gewone achtergrondrondes. Hoort bij de tweerichtings-WhatsApp hieronder.
+- ⏳ **Niet opnieuw getest in deze fase:** geen `cargo test`, `clippy` of live WhatsApp-test gedraaid bij het vastleggen.
+
+## Tweerichtings-WhatsApp met ARIA (`SCHEMA_V97`) en Remote MCP-server (B577, B580) (22-12 / 24-12)
+
+- 🔄 **Tweerichtingskoppeling ARIA via WhatsApp (`whatsapp.rs`, `whatsapp_aria.rs`, `SCHEMA_V97`, `SettingsPage.tsx`, commit `07e30847`):** via WhatsApp rechtstreeks met ARIA chatten. Leesvragen worden direct beantwoord; uitvoerende of wijzigende opdrachten vragen eerst om een expliciete **JA**-bevestiging.
+- 🔄 **Hulp bij instellen in Instellingen (`SettingsPage.tsx`, `App.test.tsx`):** uitleg per API-sleutel met 1-klik links, voortgangsteller, Verify-token generator en Callback-URL met kopieerknop (nog niet vastgelegd vóór deze fase).
+- 🔄 **Remote MCP-server (`apps/mcp-server/`, Node/TypeScript):** Streamable HTTP `/mcp` met OAuth 2.1 + PKCE, zodat externe AI's (Gemini, Claude, ChatGPT) veilig kunnen koppelen, plus Cloudflare Tunnel-voorbeelden en de handleidingen `MCP_SETUP.md` en `WHATSAPP_TWOWAY_SETUP.md`. Lokale `.env`, `data/` (OAuth-database), `dist/` en `node_modules/` worden door `.gitignore` buiten Git gehouden.
+- ⏳ **Niet opnieuw getest in deze fase:** geen live koppeling met Meta, Cloudflare of een externe AI geprobeerd.
+
+## Exposure 2.0 en live YouTube clipper-discovery (B576) (23-12)
+
+- 🔄 **Exposure 2.0, Pakket A+B+C (`Exposure.tsx`, `exposure_plan.rs`, `exposure_publish.rs`, `exposure_outreach.rs`, `exposure_tools.rs`, commit `9a804feb`):** roadmap, launchpad, AI-hooks, ondertitels, funnel en ARIA-koppeling bovenop de Exposure-module Fase 0–5.
+- 🔄 **Live YouTube clipper-discovery met `yt-dlp` zonder Docker (`exposure_discovery.rs`, commit `3013ad4c`):** clippers zoeken via `yt-dlp`, en `SearXNG` staat standaard op `127.0.0.1:8888`.
+- ⏳ **Niet opnieuw getest in deze fase.**
+
+## ARNET Exposure — Volledige Exposure-module Fase 0–5 (B575) (22-12)
+
+- ✅ **Fase 0 & 1 — GitHub open-source tools (`exposure_tools.rs`, `THIRD_PARTY_NOTICES.md`):** `yt-dlp 2026.12.12`, `auto-editor 31.13.0` en `faster-whisper 1.2.1` live geïnstalleerd en geverifieerd in `%APPDATA%\arnet-os\exposure-venv` (naast `FFmpeg 9.0.2`), plus live statuschecks voor `SearXNG`, `Postiz`, `n8n` en `listmonk`, pakket-allowlist, SSRF-schild en noodstop.
+- ✅ **Fase 2 — Hoofdmenu `Exposure` & Fundament (`db.rs` `SCHEMA_V96`, `exposure.rs`, `navigatie.ts`, `Exposure.tsx`):** 9 SQLite-tabellen (`V1→V96` upgrade getest + live op echte `arnet.db` geüpgraded van `V94→V96`), hoofdmenu-optie **Exposure** met 6 tabbladen, promo-invoer (video, afbeelding, websitelink + UTM), Clipper Media-Kit en Deal-/CPM-calculator in gehele centen voor alle 5 modellen (`cpm`, `flat_fee`, `bundle`, `affiliate`, `hybrid` met harde cap).
+- ✅ **Fase 3 — Discovery (6 platforms), Outreach, Deals & Clip-Verificatie (`exposure_discovery.rs`, `exposure_outreach.rs`, `ExposureDiscoveryTab.tsx`, `ExposureOutreachTab.tsx`):** zoeken over TikTok, YouTube, Instagram, X, Snapchat en Reddit (incl. `yt-dlp`-verrijking, CRM-koppeling en CSV-export), tariefaanvragen achter `approvals.rs` met daglimiet (`local_day_start()`), placeholder-/opt-out-blokkade, budgetcap en live clip-verificatie.
+- ✅ **Fase 4 — Eigen Accounts (7 kanalen) & Content-Fabriek (`exposure_publish.rs`, `ExposurePublishTab.tsx`):** status voor TikTok, Instagram, Facebook, YouTube, X, Reddit en Snapchat (handmatig exportpakket), Postiz-adapter, 1-klik 7-platform contentpakket en lokale `FFmpeg` + `Auto-Editor` 9:16 promo-clip bouwer (`1080×1920` MP4).
+- ✅ **Fase 5 — Groot Exposure-Plan & Autonome Uitvoering (`exposure_plan.rs`, `runtime.rs` `2g`, `ExposurePlanTab.tsx`):** 14/30-dagen plan met `growth_memory`-leerlus, 1-klik activering in `tasks.rs` en autonome achtergrondstappen met noodstop.
+- ✅ **Live verificatie & installatie:** 19/19 Rust Exposure-tests, V1→V96 upgrade-test, live E2E-acceptatietest ([exposure_live_e2e.rs](crates/arnet-core/tests/exposure_live_e2e.rs)) tegen echte tools en `runtime::tick`, 5/5 `Exposure.test.tsx` Vitest-tests, visuele browsercontrole (`0` console-errors), en officiële standalone `npx tauri build --no-bundle` (`95,7 MB`) live geïnstalleerd in `ARNET Desktop` op `arnet.db` (`V96`, 166 tabellen).
+- ⏳ **Open voor de founder:** optioneel `SearXNG` / `Postiz` containers starten via Docker voor gratis multi-platform webdiscovery (publieke ongeauthenticeerde Reddit `.json` geeft 403 zonder eigen API/zoekmachine); eigen social-accounts/API-sleutels koppelen voor live plaatsen en outreach.
+
 ## Meldingen-scherm overzichtelijker: lange teksten (> 500 tekens) uitklapbaar (B575) (21-12)
 
 ✅ Gebouwd en getest:

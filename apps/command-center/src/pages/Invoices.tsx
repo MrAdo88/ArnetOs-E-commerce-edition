@@ -1,6 +1,8 @@
-import { useCallback, useId, useState } from "react";
-import { FileText, Plus, Send, ShieldCheck, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useId, useState } from "react";
+import { BellRing, FileText, Plus, Repeat, Send, ShieldCheck, Trash2, X } from "lucide-react";
 import { useApp } from "../App";
+import { ReminderChainTab } from "../components/ReminderChainTab";
+import { RetainersTab } from "../components/RetainersTab";
 import { errorText, invoiceTotals } from "../lib/api";
 import { formatCents, parseEuroInput, pdfMessage, plainMissing } from "../lib/format";
 import { Uitleg } from "../components/Uitleg";
@@ -201,7 +203,14 @@ function NewInvoiceForm({ onCreated }: { onCreated: () => void }) {
 }
 
 export function Invoices() {
-  const { backend, navigate, onChange } = useApp();
+  const { backend, navigate, onChange, focus } = useApp();
+  const [tab, setTab] = useState<"facturen" | "reminders" | "retainers">(
+    focus === "reminders" ? "reminders" : focus === "retainers" ? "retainers" : "facturen",
+  );
+  useEffect(() => {
+    if (focus === "reminders") setTab("reminders");
+    else if (focus === "retainers") setTab("retainers");
+  }, [focus]);
   const list = usePolled(useCallback(() => backend.invoicesList(), [backend]), 10000);
   const missing = usePolled(useCallback(() => backend.invoiceMissingSettings(), [backend]), 30000);
   const [feedback, setFeedback] = useState<Feedback>(null);
@@ -211,6 +220,55 @@ export function Invoices() {
   const overdueInvoices = allInvoices.filter((inv) => inv.status === "verstuurd" && inv.due_date !== null && inv.due_date < today);
   const overdueCents = overdueInvoices.reduce((sum, inv) => sum + inv.totals.total_cents, 0);
   const visibleInvoices = onlyOverdue && overdueInvoices.length > 0 ? overdueInvoices : allInvoices;
+
+  const tabBar = (
+    <div className="row" role="tablist" aria-label="Facturen onderdelen" style={{ flexWrap: "wrap", gap: 8 }}>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={tab === "facturen"}
+        className={tab === "facturen" ? "btn primary small" : "btn ghost small"}
+        onClick={() => setTab("facturen")}
+      >
+        <FileText size={14} aria-hidden /> Facturen
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={tab === "reminders"}
+        className={tab === "reminders" ? "btn primary small" : "btn ghost small"}
+        onClick={() => setTab("reminders")}
+      >
+        <BellRing size={14} aria-hidden /> Herinneringen-keten
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={tab === "retainers"}
+        className={tab === "retainers" ? "btn primary small" : "btn ghost small"}
+        onClick={() => setTab("retainers")}
+      >
+        <Repeat size={14} aria-hidden /> Abonnementen (Retainers)
+      </button>
+    </div>
+  );
+
+  if (tab === "reminders") {
+    return (
+      <div className="stack">
+        {tabBar}
+        <ReminderChainTab />
+      </div>
+    );
+  }
+  if (tab === "retainers") {
+    return (
+      <div className="stack">
+        {tabBar}
+        <RetainersTab onInvoiceCreated={list.reload} />
+      </div>
+    );
+  }
 
   const act = async (action: () => Promise<unknown>, ok: string) => {
     setFeedback(null);
@@ -227,6 +285,7 @@ export function Invoices() {
 
   return (
     <div className="stack">
+      {tabBar}
       <p className="lead">
         <ShieldCheck size={16} aria-hidden className="inline-icon" /> De Facturatie-agent verstuurt een factuur{" "}
         <strong>pas nadat jij hem hebt goedgekeurd</strong>, via je eigen e-mailadres, met de factuur als PDF. Het

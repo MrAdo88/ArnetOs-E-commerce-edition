@@ -2016,8 +2016,341 @@ CREATE TABLE IF NOT EXISTS geheugen_gebruik_sinds (
 INSERT OR IGNORE INTO geheugen_gebruik_sinds (id, sinds) VALUES (1, strftime('%Y-%m-%dT%H:%M:%SZ', 'now'));
 ";
 
+/// Webshop productafbeeldingen: eigen lokale productfoto's (met voorrang op gesynchroniseerde
+/// winkelfoto's) én `image_url` op WooCommerce-producten.
+pub const SCHEMA_V95: &str = "
+CREATE TABLE IF NOT EXISTS product_local_images (
+    product_key TEXT PRIMARY KEY,
+    filename    TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+";
+
+/// V96 (Exposure module, Fase 2–5, B256): campagnes, assets, clipper/account-discovery, outreach,
+/// dealmodellen (CPM/flat-fee/bundel/affiliate/hybride), clip-verificatie, publicaties en
+/// het zelfuitvoerende Groot Exposure-Plan.
+pub const SCHEMA_V96: &str = "
+CREATE TABLE IF NOT EXISTS exposure_campaigns (
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    name                 TEXT NOT NULL,
+    product_name         TEXT NOT NULL DEFAULT '',
+    website_url          TEXT NOT NULL DEFAULT '',
+    utm_base_url         TEXT NOT NULL DEFAULT '',
+    niche                TEXT NOT NULL DEFAULT '',
+    target_audience      TEXT NOT NULL DEFAULT '',
+    language             TEXT NOT NULL DEFAULT 'nl',
+    country              TEXT NOT NULL DEFAULT 'NL',
+    goal                 TEXT NOT NULL DEFAULT 'bereik',
+    preferred_deal_model TEXT NOT NULL DEFAULT 'cpm' CHECK (preferred_deal_model IN ('cpm', 'flat_fee', 'bundle', 'affiliate', 'hybrid')),
+    max_budget_cents     INTEGER NOT NULL DEFAULT 0 CHECK (max_budget_cents >= 0),
+    spent_cents          INTEGER NOT NULL DEFAULT 0 CHECK (spent_cents >= 0),
+    autonomy_mode        TEXT NOT NULL DEFAULT 'handmatig' CHECK (autonomy_mode IN ('handmatig', 'batch', 'limiet_auto')),
+    status               TEXT NOT NULL DEFAULT 'concept' CHECK (status IN ('concept', 'actief', 'gepauzeerd', 'afgerond')),
+    media_kit_markdown   TEXT NOT NULL DEFAULT '',
+    created_at           TEXT NOT NULL,
+    updated_at           TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS exposure_assets (
+    id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+    campaign_id        INTEGER NOT NULL REFERENCES exposure_campaigns(id) ON DELETE CASCADE,
+    kind               TEXT NOT NULL CHECK (kind IN ('video', 'image', 'link', 'generated_clip', 'generated_image')),
+    source_path_or_url TEXT NOT NULL,
+    title              TEXT NOT NULL DEFAULT '',
+    caption            TEXT NOT NULL DEFAULT '',
+    hashtags_json      TEXT NOT NULL DEFAULT '[]',
+    duration_secs      REAL,
+    created_at         TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_exposure_assets_campaign ON exposure_assets(campaign_id);
+
+CREATE TABLE IF NOT EXISTS exposure_prospects (
+    id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+    campaign_id        INTEGER NOT NULL REFERENCES exposure_campaigns(id) ON DELETE CASCADE,
+    relation_id        INTEGER REFERENCES relations(id) ON DELETE SET NULL,
+    platform           TEXT NOT NULL CHECK (platform IN ('tiktok', 'youtube', 'instagram', 'x', 'snapchat', 'reddit')),
+    handle             TEXT NOT NULL,
+    display_name       TEXT NOT NULL DEFAULT '',
+    profile_url        TEXT NOT NULL,
+    category           TEXT NOT NULL DEFAULT 'clipper' CHECK (category IN ('clipper', 'theme_page', 'creator', 'pagina', 'community')),
+    niche              TEXT NOT NULL DEFAULT '',
+    language           TEXT NOT NULL DEFAULT '',
+    followers          INTEGER,
+    avg_views          INTEGER,
+    contact_channel    TEXT NOT NULL DEFAULT 'onbekend' CHECK (contact_channel IN ('email', 'form', 'dm', 'modmail', 'onbekend')),
+    contact_value      TEXT NOT NULL DEFAULT '',
+    relevance_score    INTEGER NOT NULL DEFAULT 50 CHECK (relevance_score BETWEEN 0 AND 100),
+    reason             TEXT NOT NULL DEFAULT '',
+    subreddit_rules_ok INTEGER,
+    status             TEXT NOT NULL DEFAULT 'gevonden' CHECK (status IN ('gevonden', 'geselecteerd', 'bericht_klaar', 'benaderd', 'reactie_ontvangen', 'tarief_bekend', 'akkoord', 'geplaatst', 'geverifieerd', 'afgewezen', 'opt_out')),
+    created_at         TEXT NOT NULL,
+    updated_at         TEXT NOT NULL,
+    UNIQUE(campaign_id, platform, profile_url)
+);
+CREATE INDEX IF NOT EXISTS idx_exposure_prospects_campaign ON exposure_prospects(campaign_id, status);
+
+CREATE TABLE IF NOT EXISTS exposure_outreach (
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    campaign_id          INTEGER NOT NULL REFERENCES exposure_campaigns(id) ON DELETE CASCADE,
+    prospect_id          INTEGER NOT NULL REFERENCES exposure_prospects(id) ON DELETE CASCADE,
+    channel              TEXT NOT NULL CHECK (channel IN ('email', 'form', 'dm', 'modmail')),
+    subject              TEXT NOT NULL DEFAULT '',
+    body                 TEXT NOT NULL,
+    deal_offer_summary   TEXT NOT NULL DEFAULT '',
+    approval_id          INTEGER REFERENCES approvals(id) ON DELETE SET NULL,
+    status               TEXT NOT NULL DEFAULT 'concept' CHECK (status IN ('concept', 'wacht_goedkeuring', 'verzonden', 'reactie', 'mislukt', 'geannuleerd')),
+    follow_up_after_days INTEGER NOT NULL DEFAULT 4,
+    next_follow_up_at    TEXT,
+    sent_at              TEXT,
+    reply_text           TEXT NOT NULL DEFAULT '',
+    asked_rate_cents     INTEGER,
+    created_at           TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_exposure_outreach_campaign ON exposure_outreach(campaign_id, status);
+
+CREATE TABLE IF NOT EXISTS exposure_deals (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    campaign_id         INTEGER NOT NULL REFERENCES exposure_campaigns(id) ON DELETE CASCADE,
+    prospect_id         INTEGER NOT NULL REFERENCES exposure_prospects(id) ON DELETE CASCADE,
+    deal_type           TEXT NOT NULL CHECK (deal_type IN ('cpm', 'flat_fee', 'bundle', 'affiliate', 'hybrid')),
+    base_fee_cents      INTEGER NOT NULL DEFAULT 0 CHECK (base_fee_cents >= 0),
+    cpm_rate_cents      INTEGER NOT NULL DEFAULT 0 CHECK (cpm_rate_cents >= 0),
+    min_views_threshold INTEGER NOT NULL DEFAULT 0 CHECK (min_views_threshold >= 0),
+    max_payout_cents    INTEGER NOT NULL DEFAULT 0 CHECK (max_payout_cents >= 0),
+    bundle_clip_count   INTEGER NOT NULL DEFAULT 1 CHECK (bundle_clip_count >= 1),
+    commission_pct      REAL NOT NULL DEFAULT 0.0 CHECK (commission_pct >= 0.0 AND commission_pct <= 100.0),
+    tracking_utm_url    TEXT NOT NULL DEFAULT '',
+    coupon_code         TEXT NOT NULL DEFAULT '',
+    counting_days       INTEGER NOT NULL DEFAULT 14 CHECK (counting_days >= 1),
+    approval_id         INTEGER REFERENCES approvals(id) ON DELETE SET NULL,
+    status              TEXT NOT NULL DEFAULT 'voorstel' CHECK (status IN ('voorstel', 'wacht_goedkeuring', 'actief', 'geverifieerd', 'uitbetaald', 'geannuleerd')),
+    created_at          TEXT NOT NULL,
+    updated_at          TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_exposure_deals_campaign ON exposure_deals(campaign_id, status);
+
+CREATE TABLE IF NOT EXISTS exposure_clip_verifications (
+    id                      INTEGER PRIMARY KEY AUTOINCREMENT,
+    deal_id                 INTEGER NOT NULL REFERENCES exposure_deals(id) ON DELETE CASCADE,
+    clip_url                TEXT NOT NULL,
+    is_live                 INTEGER NOT NULL DEFAULT 0,
+    has_required_link_or_tag INTEGER NOT NULL DEFAULT 0,
+    measured_views          INTEGER,
+    calculated_payout_cents INTEGER NOT NULL DEFAULT 0,
+    checked_at              TEXT NOT NULL,
+    notes                   TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_exposure_verifications_deal ON exposure_clip_verifications(deal_id);
+
+CREATE TABLE IF NOT EXISTS exposure_publications (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    campaign_id   INTEGER NOT NULL REFERENCES exposure_campaigns(id) ON DELETE CASCADE,
+    asset_id      INTEGER REFERENCES exposure_assets(id) ON DELETE SET NULL,
+    platform      TEXT NOT NULL CHECK (platform IN ('tiktok', 'instagram', 'facebook', 'youtube', 'x', 'reddit', 'snapchat')),
+    route         TEXT NOT NULL DEFAULT 'social_fabriek' CHECK (route IN ('social_fabriek', 'meta_posts', 'growth_channels', 'postiz', 'handmatige_export')),
+    title         TEXT NOT NULL DEFAULT '',
+    description   TEXT NOT NULL DEFAULT '',
+    hashtags_json TEXT NOT NULL DEFAULT '[]',
+    utm_url       TEXT NOT NULL DEFAULT '',
+    scheduled_at  TEXT,
+    approval_id   INTEGER REFERENCES approvals(id) ON DELETE SET NULL,
+    external_id   TEXT NOT NULL DEFAULT '',
+    external_url  TEXT NOT NULL DEFAULT '',
+    status        TEXT NOT NULL DEFAULT 'concept' CHECK (status IN ('concept', 'wacht_goedkeuring', 'gepland', 'verwerken', 'geplaatst', 'prive_sandbox', 'mislukt')),
+    error_detail  TEXT NOT NULL DEFAULT '',
+    created_at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_exposure_publications_campaign ON exposure_publications(campaign_id, platform);
+
+CREATE TABLE IF NOT EXISTS exposure_plans (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    campaign_id       INTEGER NOT NULL REFERENCES exposure_campaigns(id) ON DELETE CASCADE,
+    title             TEXT NOT NULL,
+    horizon_days      INTEGER NOT NULL DEFAULT 30 CHECK (horizon_days >= 1),
+    summary_markdown  TEXT NOT NULL DEFAULT '',
+    kpi_targets_json  TEXT NOT NULL DEFAULT '{}',
+    status            TEXT NOT NULL DEFAULT 'concept' CHECK (status IN ('concept', 'actief', 'gepauzeerd', 'afgerond')),
+    approved_at       TEXT,
+    created_at        TEXT NOT NULL,
+    updated_at        TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS exposure_plan_steps (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    plan_id     INTEGER NOT NULL REFERENCES exposure_plans(id) ON DELETE CASCADE,
+    day_number  INTEGER NOT NULL DEFAULT 1,
+    step_kind   TEXT NOT NULL CHECK (step_kind IN ('discovery', 'outreach', 'content', 'publish', 'verify', 'optimize')),
+    title       TEXT NOT NULL,
+    detail      TEXT NOT NULL DEFAULT '',
+    task_id     INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
+    status      TEXT NOT NULL DEFAULT 'gepland' CHECK (status IN ('gepland', 'bezig', 'wacht_goedkeuring', 'klaar', 'overgeslagen', 'mislukt')),
+    outcome     TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_exposure_plan_steps_plan ON exposure_plan_steps(plan_id, day_number);
+";
+
+/// V97 (WhatsApp tweerichtingskoppeling met ARIA):
+/// - `whatsapp_messages`: lokaal overzicht inkomende/uitgaande WhatsApp-berichten.
+/// - `whatsapp_sessions`: koppelt goedgekeurde E.164-nummers aan ARIA's eigen `conversations`.
+/// - `whatsapp_dedup`: deduplicatie van inkomende `message_id`'s (24 uur).
+/// - `whatsapp_pending_actions`: wachtende uitvoerende opdrachten met vervaltijd (TTL).
+/// - `whatsapp_rate_limits`: schuivend venster voor rate-limiting per afzender.
+pub const SCHEMA_V97: &str = "
+CREATE TABLE IF NOT EXISTS whatsapp_messages (
+    id              INTEGER PRIMARY KEY,
+    phone           TEXT NOT NULL,
+    customer_name   TEXT NOT NULL DEFAULT '',
+    direction       TEXT NOT NULL,
+    body            TEXT NOT NULL,
+    template_name   TEXT NOT NULL DEFAULT '',
+    status          TEXT NOT NULL DEFAULT 'nieuw',
+    injection_flag  INTEGER NOT NULL DEFAULT 0,
+    external_id     TEXT NOT NULL DEFAULT '',
+    created_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS whatsapp_messages_status ON whatsapp_messages (status, created_at);
+CREATE TABLE IF NOT EXISTS whatsapp_sessions (
+    phone           TEXT PRIMARY KEY,
+    conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    display_name    TEXT NOT NULL DEFAULT '',
+    updated_at      TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS whatsapp_dedup (
+    message_id      TEXT PRIMARY KEY,
+    phone           TEXT NOT NULL DEFAULT '',
+    received_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_whatsapp_dedup_received ON whatsapp_dedup(received_at);
+CREATE TABLE IF NOT EXISTS whatsapp_pending_actions (
+    phone           TEXT PRIMARY KEY,
+    conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    action_kind     TEXT NOT NULL,
+    summary         TEXT NOT NULL,
+    payload_json    TEXT NOT NULL,
+    expires_at      TEXT NOT NULL,
+    created_at      TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS whatsapp_rate_limits (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    phone           TEXT NOT NULL,
+    created_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_whatsapp_rate_phone_ts ON whatsapp_rate_limits(phone, created_at);
+";
+
+/// V98 (Cashflow & Liquiditeitsradar): terugkerende vaste lasten en inkomsten.
+pub const SCHEMA_V98: &str = "
+CREATE TABLE IF NOT EXISTS recurring_cashflow (
+    id           INTEGER PRIMARY KEY,
+    title        TEXT NOT NULL,
+    kind         TEXT NOT NULL CHECK (kind IN ('uitgave', 'inkomst')),
+    category     TEXT NOT NULL DEFAULT 'Overige kosten',
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    frequency    TEXT NOT NULL DEFAULT 'maandelijks' CHECK (frequency IN ('maandelijks', 'kwartaal', 'jaarlijks')),
+    day_of_month INTEGER NOT NULL DEFAULT 1 CHECK (day_of_month >= 1 AND day_of_month <= 31),
+    active       INTEGER NOT NULL DEFAULT 1,
+    notes        TEXT NOT NULL DEFAULT '',
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_recurring_cashflow_active ON recurring_cashflow(active, kind);
+";
+
+/// V99 (Als-Dan Bedrijfsregels / Event-Triggers): regels en uitvoeringsgeschiedenis met cooldown.
+pub const SCHEMA_V99: &str = "
+CREATE TABLE IF NOT EXISTS event_rules (
+    id              INTEGER PRIMARY KEY,
+    title           TEXT NOT NULL,
+    trigger_kind    TEXT NOT NULL CHECK (trigger_kind IN (
+                        'voorraad_laag', 'factuur_vervallen', 'inkoop_vervallen',
+                        'saldo_laag', 'crm_opvolging', 'dagomzet_doel'
+                    )),
+    threshold_value INTEGER NOT NULL DEFAULT 0,
+    action_kind     TEXT NOT NULL CHECK (action_kind IN ('melding', 'taak', 'goedkeuring')),
+    target_agent_id TEXT NOT NULL DEFAULT 'ceo',
+    action_note     TEXT NOT NULL DEFAULT '',
+    cooldown_hours  INTEGER NOT NULL DEFAULT 24 CHECK (cooldown_hours >= 1 AND cooldown_hours <= 720),
+    active          INTEGER NOT NULL DEFAULT 1,
+    last_fired_at   TEXT,
+    fire_count      INTEGER NOT NULL DEFAULT 0,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_event_rules_active ON event_rules(active, trigger_kind);
+
+CREATE TABLE IF NOT EXISTS event_rule_runs (
+    id           INTEGER PRIMARY KEY,
+    rule_id      INTEGER NOT NULL REFERENCES event_rules(id) ON DELETE CASCADE,
+    matched_key  TEXT NOT NULL,
+    summary      TEXT NOT NULL,
+    outcome      TEXT NOT NULL,
+    fired_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_event_rule_runs_rule ON event_rule_runs(rule_id, fired_at DESC);
+";
+
+/// V100 (Concurrentie-radar, Herinneringen-keten & Terugkerende Facturen / Retainers).
+pub const SCHEMA_V100: &str = "
+CREATE TABLE IF NOT EXISTS competitor_watches (
+    id                INTEGER PRIMARY KEY,
+    name              TEXT NOT NULL,
+    url               TEXT NOT NULL,
+    our_price_cents   INTEGER CHECK (our_price_cents IS NULL OR our_price_cents >= 0),
+    last_price_cents  INTEGER,
+    prev_price_cents  INTEGER,
+    last_stock_status TEXT NOT NULL DEFAULT '',
+    last_checked_at   TEXT,
+    last_error        TEXT NOT NULL DEFAULT '',
+    active            INTEGER NOT NULL DEFAULT 1,
+    notes             TEXT NOT NULL DEFAULT '',
+    created_at        TEXT NOT NULL,
+    updated_at        TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS competitor_snapshots (
+    id             INTEGER PRIMARY KEY,
+    watch_id       INTEGER NOT NULL REFERENCES competitor_watches(id) ON DELETE CASCADE,
+    price_cents    INTEGER,
+    stock_status   TEXT NOT NULL DEFAULT '',
+    title_snippet  TEXT NOT NULL DEFAULT '',
+    checked_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_competitor_snapshots_watch ON competitor_snapshots(watch_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS reminder_log (
+    id          INTEGER PRIMARY KEY,
+    invoice_id  INTEGER NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+    stage       INTEGER NOT NULL CHECK (stage IN (1, 2, 3)),
+    approval_id INTEGER,
+    status      TEXT NOT NULL DEFAULT 'voorgesteld',
+    created_at  TEXT NOT NULL,
+    UNIQUE(invoice_id, stage)
+);
+CREATE INDEX IF NOT EXISTS idx_reminder_log_invoice ON reminder_log(invoice_id, stage);
+
+CREATE TABLE IF NOT EXISTS recurring_invoices (
+    id                INTEGER PRIMARY KEY,
+    relation_id       INTEGER NOT NULL REFERENCES relations(id) ON DELETE CASCADE,
+    title             TEXT NOT NULL,
+    description       TEXT NOT NULL DEFAULT '',
+    amount_cents      INTEGER NOT NULL CHECK (amount_cents > 0),
+    vat_code          TEXT NOT NULL DEFAULT 'hoog',
+    frequency         TEXT NOT NULL DEFAULT 'maandelijks' CHECK (frequency IN ('maandelijks', 'kwartaal', 'jaarlijks')),
+    day_of_month      INTEGER NOT NULL DEFAULT 1 CHECK (day_of_month >= 1 AND day_of_month <= 28),
+    next_run_date     TEXT NOT NULL,
+    last_generated_at TEXT,
+    active            INTEGER NOT NULL DEFAULT 1,
+    notes             TEXT NOT NULL DEFAULT '',
+    created_at        TEXT NOT NULL,
+    updated_at        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_recurring_invoices_due ON recurring_invoices(active, next_run_date);
+";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 94;
+pub const LATEST: i64 = 100;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2066,6 +2399,22 @@ pub fn open(paths: &Paths) -> Result<Connection, String> {
     let conn = prepare(conn)?;
     crate::backup::recover_pending_log(paths)?;
     Ok(conn)
+}
+
+/// Opent `arnet.db` voor de WhatsApp-webhook (met voorwaartse compatibiliteit voor nieuwere databases).
+pub fn open_compat_for_whatsapp(paths: &Paths) -> Result<Connection, String> {
+    match open(paths) {
+        Ok(conn) => Ok(conn),
+        Err(e) if e.contains("nieuwere ARNET-versie") => {
+            let conn = Connection::open(paths.db_file()).map_err(|err_db| format!("Kan de database niet openen: {err_db}"))?;
+            conn.busy_timeout(Duration::from_secs(5)).map_err(err)?;
+            conn.pragma_update(None, "journal_mode", "WAL").map_err(err)?;
+            conn.pragma_update(None, "foreign_keys", "ON").map_err(err)?;
+            conn.execute_batch(SCHEMA_V97).map_err(err)?;
+            Ok(conn)
+        }
+        Err(e) => Err(e),
+    }
 }
 
 /// Database in het geheugen, voor tests.
@@ -2480,6 +2829,25 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
         // Wie gebruikte een herinnering, en meldingen die één keer per week mogen komen (fase D).
         conn.execute_batch(&format!("{SCHEMA_V94} PRAGMA user_version = 94;")).map_err(err)?;
     }
+    if version < 95 {
+        add_column_once(conn, "woo_items", "image_url", "TEXT NOT NULL DEFAULT ''")?;
+        conn.execute_batch(&format!("{SCHEMA_V95} PRAGMA user_version = 95;")).map_err(err)?;
+    }
+    if version < 96 {
+        conn.execute_batch(&format!("{SCHEMA_V96} PRAGMA user_version = 96;")).map_err(err)?;
+    }
+    if version < 97 {
+        conn.execute_batch(&format!("{SCHEMA_V97} PRAGMA user_version = 97;")).map_err(err)?;
+    }
+    if version < 98 {
+        conn.execute_batch(&format!("{SCHEMA_V98} PRAGMA user_version = 98;")).map_err(err)?;
+    }
+    if version < 99 {
+        conn.execute_batch(&format!("{SCHEMA_V99} PRAGMA user_version = 99;")).map_err(err)?;
+    }
+    if version < 100 {
+        conn.execute_batch(&format!("{SCHEMA_V100} PRAGMA user_version = 100;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -2835,8 +3203,32 @@ mod tests {
         // V56 (B171): vaardighedenregister bestaat, leeg; de versie is de nieuwste.
         let skills: i64 = conn.query_row("SELECT COUNT(*) FROM vaardigheden", [], |r| r.get(0)).unwrap();
         assert_eq!(skills, 0);
+        // V96 (Exposure module, B256): alle 9 Exposure-tabellen bestaan en zijn leeg na upgrade.
+        let exp_tables: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN (
+                    'exposure_campaigns', 'exposure_assets', 'exposure_prospects',
+                    'exposure_outreach', 'exposure_deals', 'exposure_clip_verifications',
+                    'exposure_publications', 'exposure_plans', 'exposure_plan_steps'
+                )",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(exp_tables, 9, "V96: alle 9 Exposure-tabellen aanwezig");
+        // V98 & V99 (Cashflow-radar & Als-Dan Regels)
+        let cf_count: i64 = conn.query_row("SELECT COUNT(*) FROM recurring_cashflow", [], |r| r.get(0)).unwrap();
+        let er_count: i64 = conn.query_row("SELECT COUNT(*) FROM event_rules", [], |r| r.get(0)).unwrap();
+        let err_count: i64 = conn.query_row("SELECT COUNT(*) FROM event_rule_runs", [], |r| r.get(0)).unwrap();
+        assert_eq!((cf_count, er_count, err_count), (0, 0, 0), "V98/V99 tabellen aanwezig na upgrade");
+        // V100 (Concurrentie-radar, Herinneringen-keten & Abonnementen/Retainers)
+        let cw_count: i64 = conn.query_row("SELECT COUNT(*) FROM competitor_watches", [], |r| r.get(0)).unwrap();
+        let cs_count: i64 = conn.query_row("SELECT COUNT(*) FROM competitor_snapshots", [], |r| r.get(0)).unwrap();
+        let rl_count: i64 = conn.query_row("SELECT COUNT(*) FROM reminder_log", [], |r| r.get(0)).unwrap();
+        let ri_count: i64 = conn.query_row("SELECT COUNT(*) FROM recurring_invoices", [], |r| r.get(0)).unwrap();
+        assert_eq!((cw_count, cs_count, rl_count, ri_count), (0, 0, 0, 0), "V100 tabellen aanwezig na upgrade");
         let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert!(v >= 56);
+        assert_eq!(v, LATEST);
     }
 
     #[test]

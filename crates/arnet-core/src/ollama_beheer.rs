@@ -685,7 +685,13 @@ mod tests {
         // Directe aanroep op mule_toevoegen weigert een bestand met verkeerde grootte voordat Ollama wordt aangeroepen.
         assert!(mule_toevoegen(&p, &pad, &mut |_| {}).unwrap_err().contains("niet het juiste bestand"));
         // De demo-backend kent hetzelfde bestand (CLAUDE.md: mock.ts volgt de kern).
-        let mock = include_str!("../../../apps/command-center/src/lib/mock.ts");
+        // Fase 3: mock.ts is opgesplitst; de demo-backend staat nu in lib/mock/ (gedeeld, catalogus, backend).
+        let mock = concat!(
+            include_str!("../../../apps/command-center/src/lib/mock.ts"),
+            include_str!("../../../apps/command-center/src/lib/mock/gedeeld.ts"),
+            include_str!("../../../apps/command-center/src/lib/mock/catalogus.ts"),
+            include_str!("../../../apps/command-center/src/lib/mock/backend.ts"),
+        );
         assert!(mock.contains(DUNKY.sha256) && mock.contains(&format!("naam: \"{}\"", DUNKY.naam)) && mock.contains("bytes: 1_646_572_736") && DUNKY.bytes == 1_646_572_736 && mock.contains(DUNKY.uitleg) && mock.contains(DUNKY.download));
         assert!(modelfile_delen("FROM x").is_err());
     }

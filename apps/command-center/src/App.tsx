@@ -21,6 +21,7 @@ import { ActionLog } from "./pages/ActionLog";
 import { SettingsPage } from "./pages/SettingsPage";
 import { Webshop } from "./pages/Webshop";
 import { Growth } from "./pages/Growth";
+import { Exposure } from "./pages/Exposure";
 import { Notifications } from "./pages/Notifications";
 import { Finance } from "./pages/Finance";
 import { Bookkeeping } from "./pages/Bookkeeping";
@@ -576,6 +577,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
             {page === "launcher" && <Launcher />}
             {page === "projects" && <Projects />}
             {page === "growth" && <Growth />}
+            {page === "exposure" && <Exposure />}
             {page === "agents" && <Agents />}
             {page === "tasks" && <Tasks />}
             {page === "approvals" && <Approvals />}

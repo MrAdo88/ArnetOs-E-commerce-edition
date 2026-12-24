@@ -430,7 +430,10 @@ mod tests {
             assert!(!code.contains(verboden), "{verboden} hoort niet in het versturen van de leerbank");
         }
         // Versturen wordt alleen aangeroepen vanuit de app (op verzoek van de gebruiker), niet vanuit de takenmotor of de runtime.
-        for (naam, bron) in [("werk.rs", include_str!("werk.rs")), ("runtime.rs", include_str!("runtime.rs"))] {
+        for (naam, bron) in [("werk.rs", concat!(include_str!("werk/deel_1.rs"), "
+", include_str!("werk/deel_2.rs"), "
+", include_str!("werk/deel_3.rs"), "
+", include_str!("werk.rs"))), ("runtime.rs", include_str!("runtime.rs"))] {
             assert!(!bron.contains("leerbank_versturen"), "{naam} mag de leerbank niet zelf versturen");
         }
     }

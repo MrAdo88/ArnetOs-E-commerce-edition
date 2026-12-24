@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { CalendarClock } from "lucide-react";
+import { CalendarClock, Zap } from "lucide-react";
 import { useApp } from "../App";
+import { EventRulesTab } from "../components/EventRulesTab";
 import { errorText } from "../lib/api";
 import { formatCents, formatDateTime } from "../lib/format";
 import { usePolled } from "../lib/hooks";
@@ -469,7 +470,8 @@ export function BusinessEvents() {
 }
 
 export function Automations() {
-  const { backend } = useApp();
+  const { backend, focus } = useApp();
+  const [tab, setTab] = useState<"schema" | "regels">(focus === "regels" ? "regels" : "schema");
   const list = usePolled(useCallback(() => backend.automationsList(), [backend]), 10000);
   const suggestions = usePolled(useCallback(() => backend.automationSuggestions(), [backend]), 15000);
   const agents = usePolled(useCallback(() => backend.listAgents(), [backend]));
@@ -553,17 +555,42 @@ export function Automations() {
     });
 
   return (
-    <section className="card stack" aria-label="Automatiseringen">
-      <div className="row between">
-        <h2 className="section-title">
-          <CalendarClock size={16} aria-hidden /> Automatiseringen
-        </h2>
-        {!showForm && (
-          <button className="btn primary" onClick={() => setShowForm(true)}>
-            Nieuwe automatisering
-          </button>
-        )}
+    <div className="stack">
+      <div className="row" role="tablist" aria-label="Automatiseringen onderdelen" style={{ flexWrap: "wrap", gap: 8 }}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "schema"}
+          className={tab === "schema" ? "btn primary small" : "btn ghost small"}
+          onClick={() => setTab("schema")}
+        >
+          <CalendarClock size={14} aria-hidden /> Tijdschema's &amp; gebeurtenissen
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "regels"}
+          className={tab === "regels" ? "btn primary small" : "btn ghost small"}
+          onClick={() => setTab("regels")}
+        >
+          <Zap size={14} aria-hidden /> Als-Dan Regels
+        </button>
       </div>
+
+      {tab === "regels" ? (
+        <EventRulesTab />
+      ) : (
+        <section className="card stack" aria-label="Automatiseringen">
+          <div className="row between">
+            <h2 className="section-title">
+              <CalendarClock size={16} aria-hidden /> Automatiseringen
+            </h2>
+            {!showForm && (
+              <button className="btn primary" onClick={() => setShowForm(true)}>
+                Nieuwe automatisering
+              </button>
+            )}
+          </div>
       <p className="muted">
         Laat een agent iets op vaste momenten doen, bijvoorbeeld iedere werkdag om 08:00 een briefing. Elke uitvoering gebruikt dezelfde rechten en
         goedkeuringen als altijd: betalen en dingen naar buiten sturen gaan nooit vanzelf. Een automatisering draait alleen zolang ARNET aanstaat (de
@@ -896,6 +923,8 @@ export function Automations() {
           </>
         );
       })()}
-    </section>
+        </section>
+      )}
+    </div>
   );
 }

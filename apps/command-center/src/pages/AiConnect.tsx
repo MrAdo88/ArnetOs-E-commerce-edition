@@ -1285,9 +1285,10 @@ export function FinopsIntegrityAudit() {
 }
 
 export function AiConnect() {
-  const { backend } = useApp();
+  const { backend, focus } = useApp();
   const [o, setO] = useState<AiConnectOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const mcpRef = useRef<HTMLDivElement>(null);
   const reload = useCallback(() => {
     backend
       .aiconnectOverview()
@@ -1295,6 +1296,11 @@ export function AiConnect() {
       .catch((e) => setError(errorText(e)));
   }, [backend]);
   useEffect(reload, [reload]);
+  useEffect(() => {
+    if (focus === "mcp" && typeof mcpRef.current?.scrollIntoView === "function") {
+      mcpRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [focus]);
   return (
     <div className="stack">
       <p className="lead">
@@ -1309,9 +1315,15 @@ export function AiConnect() {
       <Fold title="ARNET LLM: eigen modelbestanden" hint="Gratis modellen downloaden of een GGUF-bestand importeren, zonder Ollama">
         <ArnetLlmLibrary />
       </Fold>
-      <Fold title="AI-apps en assistenten koppelen" hint="Claude-app, ChatGPT en andere assistenten laten werken met ARNET">
-        <McpCard />
-      </Fold>
+      <div ref={mcpRef} id="mcp-instellingen">
+        <Fold
+          title="AI-apps en assistenten koppelen"
+          hint="Claude-app, ChatGPT, Gemini en andere assistenten laten werken met ARNET (MCP)"
+          open={focus === "mcp"}
+        >
+          <McpCard />
+        </Fold>
+      </div>
       <Fold title="Al het gereedschap" hint="Eén register: wat agents, de AI-koppeling en je koppelingen kunnen, met risico en rechten">
         <ToolRegistry />
       </Fold>
