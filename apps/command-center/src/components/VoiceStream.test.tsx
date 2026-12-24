@@ -222,6 +222,11 @@ describe("Onderbreken met je stem (B183)", () => {
   it("aan: echo van ARIA onderbreekt niet; doorheen praten stopt ARIA en wordt de nieuwe vraag", async () => {
     metrics.clearVoiceMetrics();
     const t = await setup(undefined, { voice_barge_in: true });
+    // De echo staat al zacht (40) voordat ARIA begint te spreken. Stond de microfoon tot na de start nog op
+    // het beginniveau (120, even hard als het afspelen), dan leerde de detector in zijn eerste meting een
+    // echo-koppeling van 1; onder belasting kwam die zachte echo pas ná de leerperiode van 0,4 s, en dan
+    // kon zelfs niveau 255 de drempel niet meer halen (haperende test, B183/B377).
+    t.mic.level = 40;
     await t.talk();
     await waitFor(() => expect(t.sources[0]?.started).toBe(true));
     await t.rail.findByText("Microfoon luistert mee");
@@ -324,10 +329,11 @@ describe("Onderbreken op spraakdetectie (B377)", () => {
       return performance.now() - first < 300;
     };
     micWithAec(true);
+    // Zachte echo al vóór het spreken, zie de test van B183 hierboven.
+    t.mic.level = 40;
     await t.talk();
     await waitFor(() => expect(t.sources[0]?.started).toBe(true));
     await t.rail.findByText("Microfoon luistert mee");
-    t.mic.level = 40;
     for (let i = 0; i < 10; i++) {
       chunk(t, 0.2);
       await new Promise((r) => setTimeout(r, 110));
@@ -344,10 +350,11 @@ describe("Onderbreken op spraakdetectie (B377)", () => {
     // Na de beginperiode: spraak, stil, spraak, stil, … (nooit twee achter elkaar).
     t.backend.voiceBargePush = async () => ++i > 8 && i % 2 === 0;
     micWithAec(true);
+    // Zachte echo al vóór het spreken, zie de test van B183 hierboven.
+    t.mic.level = 40;
     await t.talk();
     await waitFor(() => expect(t.sources[0]?.started).toBe(true));
     await t.rail.findByText("Microfoon luistert mee");
-    t.mic.level = 40;
     for (let k = 0; k < 16; k++) {
       chunk(t, 0.2);
       await new Promise((r) => setTimeout(r, 110));
@@ -435,10 +442,11 @@ describe("Onderbreken op spraakdetectie (B377)", () => {
       ended++;
     };
     micWithAec(true);
+    // Zachte echo al vóór het spreken, zie de test van B183 hierboven.
+    t.mic.level = 40;
     await t.talk();
     await waitFor(() => expect(t.sources[0]?.started).toBe(true));
     await t.rail.findByText("Microfoon luistert mee");
-    t.mic.level = 40;
     await new Promise((r) => setTimeout(r, 700));
     expect(metrics.voiceTurns().at(-1)?.barge).toBe("alleen geluidsniveau: spraakdetectie mislukt (niet opnieuw geprobeerd (eerder: model kapot))");
     expect(ended).toBe(0);
@@ -456,10 +464,11 @@ describe("Onderbreken op spraakdetectie (B377)", () => {
       throw "het onderbreekprogramma stopte";
     };
     micWithAec(true);
+    // Zachte echo al vóór het spreken, zie de test van B183 hierboven.
+    t.mic.level = 40;
     await t.talk();
     await waitFor(() => expect(t.sources[0]?.started).toBe(true));
     await t.rail.findByText("Microfoon luistert mee");
-    t.mic.level = 40;
     // Eén stuk geluid naar de (kapotte) detectie; daarna even alleen echo, zoals in de test van B183.
     chunk(t, 0.01);
     await new Promise((r) => setTimeout(r, 700));
