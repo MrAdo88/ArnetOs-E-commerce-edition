@@ -954,6 +954,240 @@ export interface FinanceReport {
   created_at: string;
 }
 
+// --- Cashflow & Liquiditeitsradar ---
+
+export type RecurringKind = "uitgave" | "inkomst";
+export type RecurringFrequency = "maandelijks" | "kwartaal" | "jaarlijks";
+
+export interface NewRecurringItem {
+  title: string;
+  kind: RecurringKind;
+  category: string;
+  amount_cents: number;
+  frequency: RecurringFrequency;
+  day_of_month: number;
+  notes: string;
+}
+
+export interface RecurringItem {
+  id: number;
+  title: string;
+  kind: RecurringKind;
+  category: string;
+  amount_cents: number;
+  monthly_cents: number;
+  frequency: RecurringFrequency;
+  day_of_month: number;
+  active: boolean;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BankSuggestion {
+  counterparty: string;
+  kind: RecurringKind;
+  avg_amount_cents: number;
+  occurrences: number;
+  months_seen: number;
+  typical_day: number;
+  last_day: string;
+}
+
+export interface VatReserve {
+  quarter: string;
+  deadline: string;
+  payable_cents: number;
+  filed: boolean;
+}
+
+export interface CrmPipelineSummary {
+  open_deals: number;
+  total_cents: number;
+  weighted_cents: number;
+}
+
+export interface CashflowEvent {
+  date: string;
+  label: string;
+  kind: RecurringKind;
+  source: "factuur" | "inkoop" | "btw" | "vast";
+  amount_cents: number;
+  overdue: boolean;
+}
+
+export interface CashflowPeriod {
+  label: string;
+  from_date: string;
+  to_date: string;
+  in_cents: number;
+  out_cents: number;
+  net_cents: number;
+  closing_balance_cents: number | null;
+  events: CashflowEvent[];
+}
+
+export interface CashflowAlert {
+  severity: "gevaar" | "waarschuwing" | "info";
+  title: string;
+  detail: string;
+}
+
+export interface CashflowOverview {
+  horizon_days: number;
+  generated_date: string;
+  bank_balance_cents: number | null;
+  bank_balance_day: string | null;
+  open_receivables_cents: number;
+  open_receivables_count: number;
+  overdue_receivables_cents: number;
+  overdue_receivables_count: number;
+  open_payables_cents: number;
+  open_payables_count: number;
+  overdue_payables_cents: number;
+  overdue_payables_count: number;
+  vat_reserve: VatReserve;
+  free_cash_cents: number | null;
+  monthly_fixed_in_cents: number;
+  monthly_fixed_out_cents: number;
+  monthly_net_fixed_cents: number;
+  runway_months: number | null;
+  projected_in_cents: number;
+  projected_out_cents: number;
+  projected_net_cents: number;
+  projected_end_balance_cents: number | null;
+  lowest_balance_cents: number | null;
+  lowest_balance_date: string | null;
+  periods: CashflowPeriod[];
+  alerts: CashflowAlert[];
+  recurring: RecurringItem[];
+  bank_suggestions: BankSuggestion[];
+  crm_pipeline: CrmPipelineSummary;
+}
+
+export interface WhatIfInput {
+  horizon_days: number;
+  extra_monthly_cost_cents: number;
+  extra_monthly_income_cents: number;
+  one_time_cost_cents: number;
+  receivables_pct_delta: number;
+}
+
+export interface WhatIfResult {
+  horizon_days: number;
+  baseline_end_balance_cents: number | null;
+  simulated_end_balance_cents: number | null;
+  baseline_lowest_cents: number | null;
+  simulated_lowest_cents: number | null;
+  baseline_net_cents: number;
+  simulated_net_cents: number;
+  delta_net_cents: number;
+  baseline_runway_months: number | null;
+  simulated_runway_months: number | null;
+  goes_negative: boolean;
+  summary: string;
+}
+
+// --- Als-Dan Bedrijfsregels (Event-Triggers) ---
+
+export type EventTriggerKind =
+  | "voorraad_laag"
+  | "factuur_vervallen"
+  | "inkoop_vervallen"
+  | "saldo_laag"
+  | "crm_opvolging"
+  | "dagomzet_doel";
+
+export type EventActionKind = "melding" | "taak" | "goedkeuring";
+
+export interface NewEventRule {
+  title: string;
+  trigger_kind: EventTriggerKind;
+  threshold_value: number;
+  action_kind: EventActionKind;
+  target_agent_id: string;
+  action_note: string;
+  cooldown_hours: number;
+}
+
+export interface EventRule {
+  id: number;
+  title: string;
+  trigger_kind: EventTriggerKind;
+  threshold_value: number;
+  action_kind: EventActionKind;
+  target_agent_id: string;
+  action_note: string;
+  cooldown_hours: number;
+  active: boolean;
+  last_fired_at: string | null;
+  fire_count: number;
+  created_at: string;
+  updated_at: string;
+  condition_summary: string;
+}
+
+export interface EventRuleRun {
+  id: number;
+  rule_id: number;
+  rule_title: string;
+  matched_key: string;
+  summary: string;
+  outcome: string;
+  fired_at: string;
+}
+
+export interface RuleEvalReport {
+  evaluated_rules: number;
+  fired_count: number;
+  skipped_cooldown: number;
+  runs: EventRuleRun[];
+}
+
+// --- Klant-RFM & Win-Back Radar ---
+
+export type RfmSegment = "kampioen" | "loyaal" | "groeier" | "risico" | "slapend" | "nieuw";
+
+export interface CustomerRfm {
+  key: string;
+  relation_id: number | null;
+  name: string;
+  email: string;
+  orders_count: number;
+  total_revenue_cents: number;
+  avg_order_cents: number;
+  last_order_date: string;
+  days_since_last: number;
+  open_invoices_count: number;
+  open_deals_count: number;
+  r_score: number;
+  f_score: number;
+  m_score: number;
+  segment: RfmSegment;
+  segment_label: string;
+  recommended_action: string;
+}
+
+export interface SegmentSummary {
+  segment: RfmSegment;
+  label: string;
+  count: number;
+  revenue_cents: number;
+}
+
+export interface CustomerRadarOverview {
+  generated_date: string;
+  total_customers: number;
+  repeat_customers: number;
+  repeat_rate_pct: number | null;
+  total_revenue_cents: number;
+  top_customer_share_pct: number | null;
+  at_risk_count: number;
+  at_risk_revenue_cents: number;
+  segments: SegmentSummary[];
+  customers: CustomerRfm[];
+}
+
 // --- Fase 6: Boekhouding-agent ---
 
 export type VatCode = "hoog" | "laag" | "nul" | "buitenland" | "verlegd" | "verlegd_buiten_eu" | "geen";

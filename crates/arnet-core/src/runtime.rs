@@ -358,6 +358,10 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     guard(paths)?;
     report.automations = crate::planner::tick(conn, paths, chrono::Utc::now())?;
 
+    // 1a1b. Als-Dan Bedrijfsregels: reageert op echte lokale gebeurtenissen (altijd achter noodstop en cooldown).
+    guard(paths)?;
+    let _ = crate::regels::tick(conn, paths)?;
+
     // 1a2. Takenmotor (B61): werkstromen die agents zelf plannen en uitvoeren.
     // Neural FastPath fase 1: in de geheugennoodstand wacht werk dat een lokaal model moet laden (instelling,
     // standaard uit). Het blijft in de wachtrij en gaat verder zodra er weer ruimte is. Goedgekeurde acties gaan door.

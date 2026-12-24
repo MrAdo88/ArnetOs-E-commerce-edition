@@ -928,7 +928,7 @@ mod tests {
     }
 
     fn desktop(ok: bool) -> Channels {
-        Channels { whatsapp: None, desktop: Some(test_desktop_program(ok)) }
+        Channels { whatsapp: None, meta_whatsapp: None, desktop: Some(test_desktop_program(ok)) }
     }
 
     fn spend(conn: &Connection, p: &Paths, cents: Cents) -> approvals::Approval {
@@ -1052,7 +1052,7 @@ mod tests {
     fn whatsapp_via_callmebot_without_leaking_the_key() {
         let (_d, p, conn) = setup();
         let (url, h) = crate::ai::tests::serve(vec![("200 OK", "Message queued. You will receive it in a few seconds.".into())]);
-        let ch = Channels { whatsapp: Some(WhatsApp { base: url, phone: "+31612345678".into(), api_key: "geheim123".into() }), desktop: None };
+        let ch = Channels { whatsapp: Some(WhatsApp { base: url, phone: "+31612345678".into(), api_key: "geheim123".into() }), meta_whatsapp: None, desktop: None };
         enqueue(&conn, "test", "k", "Goedkeuring nodig — Marketing: Meta Ads (€30,00)").unwrap();
         assert_eq!(deliver_at(&conn, &p, &Settings::default(), &ch, 10).unwrap().sent, 1);
         let req = h.join().unwrap().remove(0);
@@ -1183,6 +1183,7 @@ mod tests {
         let (url, h) = crate::ai::tests::serve(vec![("200 OK", "Message queued.".into())]);
         let ch = Channels {
             whatsapp: Some(WhatsApp { base: url, phone: "+31612345678".into(), api_key: "geheim_briefing_99".into() }),
+            meta_whatsapp: None,
             desktop: None,
         };
         let rep = send_briefing_now(&conn, &p, &s, &crate::ai::Endpoints::default(), &ch).unwrap();

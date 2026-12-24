@@ -2240,8 +2240,59 @@ CREATE TABLE IF NOT EXISTS whatsapp_rate_limits (
 CREATE INDEX IF NOT EXISTS idx_whatsapp_rate_phone_ts ON whatsapp_rate_limits(phone, created_at);
 ";
 
+/// V98 (Cashflow & Liquiditeitsradar): terugkerende vaste lasten en inkomsten.
+pub const SCHEMA_V98: &str = "
+CREATE TABLE IF NOT EXISTS recurring_cashflow (
+    id           INTEGER PRIMARY KEY,
+    title        TEXT NOT NULL,
+    kind         TEXT NOT NULL CHECK (kind IN ('uitgave', 'inkomst')),
+    category     TEXT NOT NULL DEFAULT 'Overige kosten',
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    frequency    TEXT NOT NULL DEFAULT 'maandelijks' CHECK (frequency IN ('maandelijks', 'kwartaal', 'jaarlijks')),
+    day_of_month INTEGER NOT NULL DEFAULT 1 CHECK (day_of_month >= 1 AND day_of_month <= 31),
+    active       INTEGER NOT NULL DEFAULT 1,
+    notes        TEXT NOT NULL DEFAULT '',
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_recurring_cashflow_active ON recurring_cashflow(active, kind);
+";
+
+/// V99 (Als-Dan Bedrijfsregels / Event-Triggers): regels en uitvoeringsgeschiedenis met cooldown.
+pub const SCHEMA_V99: &str = "
+CREATE TABLE IF NOT EXISTS event_rules (
+    id              INTEGER PRIMARY KEY,
+    title           TEXT NOT NULL,
+    trigger_kind    TEXT NOT NULL CHECK (trigger_kind IN (
+                        'voorraad_laag', 'factuur_vervallen', 'inkoop_vervallen',
+                        'saldo_laag', 'crm_opvolging', 'dagomzet_doel'
+                    )),
+    threshold_value INTEGER NOT NULL DEFAULT 0,
+    action_kind     TEXT NOT NULL CHECK (action_kind IN ('melding', 'taak', 'goedkeuring')),
+    target_agent_id TEXT NOT NULL DEFAULT 'ceo',
+    action_note     TEXT NOT NULL DEFAULT '',
+    cooldown_hours  INTEGER NOT NULL DEFAULT 24 CHECK (cooldown_hours >= 1 AND cooldown_hours <= 720),
+    active          INTEGER NOT NULL DEFAULT 1,
+    last_fired_at   TEXT,
+    fire_count      INTEGER NOT NULL DEFAULT 0,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_event_rules_active ON event_rules(active, trigger_kind);
+
+CREATE TABLE IF NOT EXISTS event_rule_runs (
+    id           INTEGER PRIMARY KEY,
+    rule_id      INTEGER NOT NULL REFERENCES event_rules(id) ON DELETE CASCADE,
+    matched_key  TEXT NOT NULL,
+    summary      TEXT NOT NULL,
+    outcome      TEXT NOT NULL,
+    fired_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_event_rule_runs_rule ON event_rule_runs(rule_id, fired_at DESC);
+";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 97;
+pub const LATEST: i64 = 99;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2730,6 +2781,12 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     if version < 97 {
         conn.execute_batch(&format!("{SCHEMA_V97} PRAGMA user_version = 97;")).map_err(err)?;
     }
+    if version < 98 {
+        conn.execute_batch(&format!("{SCHEMA_V98} PRAGMA user_version = 98;")).map_err(err)?;
+    }
+    if version < 99 {
+        conn.execute_batch(&format!("{SCHEMA_V99} PRAGMA user_version = 99;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -3098,6 +3155,11 @@ mod tests {
             )
             .unwrap();
         assert_eq!(exp_tables, 9, "V96: alle 9 Exposure-tabellen aanwezig");
+        // V98 & V99 (Cashflow-radar & Als-Dan Regels)
+        let cf_count: i64 = conn.query_row("SELECT COUNT(*) FROM recurring_cashflow", [], |r| r.get(0)).unwrap();
+        let er_count: i64 = conn.query_row("SELECT COUNT(*) FROM event_rules", [], |r| r.get(0)).unwrap();
+        let err_count: i64 = conn.query_row("SELECT COUNT(*) FROM event_rule_runs", [], |r| r.get(0)).unwrap();
+        assert_eq!((cf_count, er_count, err_count), (0, 0, 0), "V98/V99 tabellen aanwezig na upgrade");
         let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
         assert_eq!(v, LATEST);
     }

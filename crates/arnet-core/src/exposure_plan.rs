@@ -336,8 +336,8 @@ pub fn generate_exposure_plan_with_ai(
         .unwrap_or_else(|| {
             vec![
                 format!("Weinig organisch bereik in {niche} zonder groot eigen publiek"),
-                format!("Te veel tijd kwijt aan losse promo zonder meetbare UTM-link"),
-                format!("Onzekerheid over wat clippers/accounts vragen en wat echt views oplevert"),
+                "Te veel tijd kwijt aan losse promo zonder meetbare UTM-link".to_string(),
+                "Onzekerheid over wat clippers/accounts vragen en wat echt views oplevert".to_string(),
             ]
         });
     let strategy_core: String = ai_strategy

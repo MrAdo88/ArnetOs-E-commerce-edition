@@ -2,6 +2,7 @@
 
 pub mod aanbevolen;
 pub mod rekenen;
+pub mod regels;
 pub mod belofte_controle;
 pub mod programmas_tonen;
 pub mod sleutels;
@@ -37,6 +38,7 @@ pub mod bijsturen;
 pub mod backup;
 pub mod boekhouding;
 pub mod btwaangifte;
+pub mod cashflow;
 pub mod ceo;
 pub mod commander;
 pub mod connector;
@@ -145,6 +147,7 @@ pub mod sociale_cijfers;
 pub mod grootboek;
 pub mod inkoop;
 pub mod klantenservice;
+pub mod klant_rfm;
 pub mod marketing;
 pub mod measure;
 pub mod meting;

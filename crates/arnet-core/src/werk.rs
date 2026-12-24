@@ -138,7 +138,28 @@ pub fn tool_profiles() -> Vec<ToolProfile> {
     TOOLS.iter().map(profile).collect()
 }
 
-pub const TOOLS: [Tool; 101] = [
+pub const TOOLS: [Tool; 104] = [
+    Tool {
+        id: "financien.cashflow",
+        category: "administratie",
+        op: "lezen",
+        description: "Cashflow-radar lezen: vrij besteedbaar saldo, BTW-spaarpot, open facturen & inkoop, vaste lasten, runway en 30/60/90-dagen prognose",
+        input: r#"{"dagen": 60}"#,
+    },
+    Tool {
+        id: "regels.overzicht",
+        category: "administratie",
+        op: "lezen",
+        description: "Actieve Als-Dan bedrijfsregels (event-triggers) bekijken die meldingen, taken of goedkeuringen aanmaken",
+        input: "{}",
+    },
+    Tool {
+        id: "klanten.rfm",
+        category: "administratie",
+        op: "lezen",
+        description: "Klant-RFM & Win-Back radar lezen: VIP-klanten, herhaalaankopen, concentratierisico en klanten die dreigen weg te vallen",
+        input: "{}",
+    },
     Tool {
         id: "computer.software_zoeken",
         category: "bestanden",
@@ -3478,6 +3499,9 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
         "team.bord_schrijven" => teambord::write_note(conn, paths, &writer, text(input, "naam"), text(input, "tekst"), input["versie"].as_i64())
             .map(|e| format!("Bewaard op het teambord: {} (versie {})", e.key, e.version)),
         "gegevens.vraag" => opdracht::answer_question(conn, paths, settings, input["onderwerp"].as_str().unwrap_or(""), input["periode"].as_str().unwrap_or("")),
+        "financien.cashflow" => crate::cashflow::summary_text(conn, input["dagen"].as_i64().unwrap_or(60)),
+        "regels.overzicht" => crate::regels::summary_text(conn),
+        "klanten.rfm" => crate::klant_rfm::summary_text(conn),
         "rekenen.zakelijk" => crate::rekenen::bereken(input),
         "agents.lijst" => Ok(agents::list(conn)?.into_iter().filter(|a| crate::edition::current().shows(a)).map(|a| format!("{}: {} — {}", a.id, a.name, a.role)).collect::<Vec<_>>().join("\n")),
         "web.lezen" => web.unwrap_or_else(|| read_web(input["url"].as_str().unwrap_or(""), false)),

@@ -42,6 +42,9 @@ use arnet_core::backup::{self, BackupInfo};
 use arnet_core::approvals::{self, Approval};
 use arnet_core::auditfile;
 use arnet_core::btwaangifte::{self, VatReturn};
+use arnet_core::cashflow::{self, CashflowOverview, NewRecurringItem, RecurringItem, WhatIfInput, WhatIfResult};
+use arnet_core::klant_rfm::{self, CustomerRadarOverview};
+use arnet_core::regels::{self, EventRule, EventRuleRun, NewEventRule, RuleEvalReport};
 use arnet_core::bank::{self, BankTx, ImportReport, Summary as BankSummary};
 use arnet_core::grootboek::{self, BalanceSheet, BankCheck, Card, Entry as LedgerEntry, NewJournal, ProfitLoss};
 use arnet_core::boekhouding::{self, Manual, Transaction, VatOverview};
@@ -1725,6 +1728,77 @@ fn finance_set_cost(product_id: String, cost_cents: Option<Cents>) -> Result<(),
 #[tauri::command]
 fn finance_latest_report() -> Result<Option<Report>, String> {
     finance::latest_report(&conn()?)
+}
+
+// --- Cashflow & Liquiditeitsradar ---
+
+#[tauri::command]
+fn cashflow_overview(horizon_days: i64) -> Result<CashflowOverview, String> {
+    cashflow::overview(&conn()?, horizon_days)
+}
+
+#[tauri::command]
+fn cashflow_simulate(input: WhatIfInput) -> Result<WhatIfResult, String> {
+    cashflow::simulate(&conn()?, &input)
+}
+
+#[tauri::command]
+fn cashflow_create_recurring(item: NewRecurringItem) -> Result<RecurringItem, String> {
+    cashflow::create_recurring(&conn()?, &paths()?, &item)
+}
+
+#[tauri::command]
+fn cashflow_toggle_recurring(id: i64, active: bool) -> Result<RecurringItem, String> {
+    cashflow::toggle_recurring(&conn()?, &paths()?, id, active)
+}
+
+#[tauri::command]
+fn cashflow_delete_recurring(id: i64) -> Result<(), String> {
+    cashflow::delete_recurring(&conn()?, &paths()?, id)
+}
+
+// --- Als-Dan Bedrijfsregels (Event-Triggers) ---
+
+#[tauri::command]
+fn event_rules_list() -> Result<Vec<EventRule>, String> {
+    regels::list(&conn()?)
+}
+
+#[tauri::command]
+fn event_rules_runs(limit: Option<usize>) -> Result<Vec<EventRuleRun>, String> {
+    regels::list_runs(&conn()?, limit.unwrap_or(50))
+}
+
+#[tauri::command]
+fn event_rule_create(rule: NewEventRule) -> Result<EventRule, String> {
+    regels::create(&conn()?, &paths()?, &rule)
+}
+
+#[tauri::command]
+fn event_rule_toggle(id: i64, active: bool) -> Result<EventRule, String> {
+    regels::toggle(&conn()?, &paths()?, id, active)
+}
+
+#[tauri::command]
+fn event_rule_delete(id: i64) -> Result<(), String> {
+    regels::delete(&conn()?, &paths()?, id)
+}
+
+#[tauri::command]
+fn event_rules_evaluate() -> Result<RuleEvalReport, String> {
+    regels::tick(&conn()?, &paths()?)
+}
+
+// --- Klant-RFM & Win-Back Radar ---
+
+#[tauri::command]
+fn customer_rfm_overview() -> Result<CustomerRadarOverview, String> {
+    klant_rfm::overview(&conn()?)
+}
+
+#[tauri::command]
+fn customer_rfm_propose(customer_name: String, segment: String, note: Option<String>) -> Result<Approval, String> {
+    klant_rfm::propose_action(&conn()?, &paths()?, &customer_name, &segment, note.as_deref().unwrap_or(""))
 }
 
 // --- Boekhouding-agent (Fase 6) ---
@@ -3730,6 +3804,19 @@ pub fn run() {
             finance_overview,
             finance_set_cost,
             finance_latest_report,
+            cashflow_overview,
+            cashflow_simulate,
+            cashflow_create_recurring,
+            cashflow_toggle_recurring,
+            cashflow_delete_recurring,
+            event_rules_list,
+            event_rules_runs,
+            event_rule_create,
+            event_rule_toggle,
+            event_rule_delete,
+            event_rules_evaluate,
+            customer_rfm_overview,
+            customer_rfm_propose,
             bookkeeping_meta,
             bookkeeping_overview,
             bookkeeping_transactions,

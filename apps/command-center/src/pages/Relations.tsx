@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
-import { Archive, ArchiveRestore, Download, Pencil, Plus, Search, X } from "lucide-react";
+import { Archive, ArchiveRestore, Award, Download, Pencil, Plus, Search, Users, X } from "lucide-react";
 import { useApp } from "../App";
+import { CustomerRadarTab } from "../components/CustomerRadarTab";
 import { errorText } from "../lib/api";
 import { usePolled } from "../lib/hooks";
 import type { Relation, RelationInput, RelationKind } from "../lib/types";
@@ -112,6 +113,7 @@ export function Relations() {
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<"" | RelationKind>("");
   const [feedback, setFeedback] = useState<Feedback>(null);
+  const [tab, setTab] = useState<"relaties" | "rfm">("relaties");
 
   const act = async (f: () => Promise<unknown>, ok: string) => {
     setFeedback(null);
@@ -133,10 +135,35 @@ export function Relations() {
 
   return (
     <div className="stack">
-      <p className="lead">
-        Je klanten en leveranciers op één plek. Offertes, facturen en uren gebruiken deze gegevens, zodat je ze maar één
-        keer hoeft in te vullen.
-      </p>
+      <div className="row" role="tablist" aria-label="Relaties onderdelen" style={{ flexWrap: "wrap", gap: 8 }}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "relaties"}
+          className={tab === "relaties" ? "btn primary small" : "btn ghost small"}
+          onClick={() => setTab("relaties")}
+        >
+          <Users size={14} aria-hidden /> Relaties
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "rfm"}
+          className={tab === "rfm" ? "btn primary small" : "btn ghost small"}
+          onClick={() => setTab("rfm")}
+        >
+          <Award size={14} aria-hidden /> Klant-RFM &amp; Win-Back Radar
+        </button>
+      </div>
+
+      {tab === "rfm" ? (
+        <CustomerRadarTab />
+      ) : (
+        <>
+          <p className="lead">
+            Je klanten en leveranciers op één plek. Offertes, facturen en uren gebruiken deze gegevens, zodat je ze maar één
+            keer hoeft in te vullen.
+          </p>
 
       <div className="row between">
         <div className="row">
@@ -236,6 +263,8 @@ export function Relations() {
             </tbody>
           </table>
         </div>
+      )}
+        </>
       )}
     </div>
   );

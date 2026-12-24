@@ -277,6 +277,16 @@ import type {
   EmergencyStop,
   FinanceOverview,
   FinanceReport,
+  CashflowOverview,
+  NewRecurringItem,
+  RecurringItem,
+  WhatIfInput,
+  WhatIfResult,
+  EventRule,
+  EventRuleRun,
+  NewEventRule,
+  RuleEvalReport,
+  CustomerRadarOverview,
   Invoice,
   LogEntry,
   NewInvoice,
@@ -1015,6 +1025,19 @@ export interface Backend {
   financeOverview(): Promise<FinanceOverview>;
   financeSetCost(productId: string, costCents: number | null): Promise<void>;
   financeLatestReport(): Promise<FinanceReport | null>;
+  cashflowOverview(horizonDays: number): Promise<CashflowOverview>;
+  cashflowSimulate(input: WhatIfInput): Promise<WhatIfResult>;
+  cashflowCreateRecurring(item: NewRecurringItem): Promise<RecurringItem>;
+  cashflowToggleRecurring(id: number, active: boolean): Promise<RecurringItem>;
+  cashflowDeleteRecurring(id: number): Promise<void>;
+  eventRulesList(): Promise<EventRule[]>;
+  eventRulesRuns(limit?: number): Promise<EventRuleRun[]>;
+  eventRuleCreate(rule: NewEventRule): Promise<EventRule>;
+  eventRuleToggle(id: number, active: boolean): Promise<EventRule>;
+  eventRuleDelete(id: number): Promise<void>;
+  eventRulesEvaluate(): Promise<RuleEvalReport>;
+  customerRfmOverview(): Promise<CustomerRadarOverview>;
+  customerRfmPropose(customerName: string, segment: string, note?: string): Promise<Approval>;
   bookkeepingMeta(): Promise<BookkeepingMeta>;
   bookkeepingOverview(quarter: string): Promise<VatOverview>;
   bookkeepingTransactions(quarter: string): Promise<Transaction[]>;
@@ -1864,6 +1887,19 @@ export const tauriBackend: Backend = {
   financeOverview: () => invoke("finance_overview"),
   financeSetCost: (productId, costCents) => invoke("finance_set_cost", { productId, costCents }),
   financeLatestReport: () => invoke("finance_latest_report"),
+  cashflowOverview: (horizonDays) => invoke("cashflow_overview", { horizonDays }),
+  cashflowSimulate: (input) => invoke("cashflow_simulate", { input }),
+  cashflowCreateRecurring: (item) => invoke("cashflow_create_recurring", { item }),
+  cashflowToggleRecurring: (id, active) => invoke("cashflow_toggle_recurring", { id, active }),
+  cashflowDeleteRecurring: (id) => invoke("cashflow_delete_recurring", { id }),
+  eventRulesList: () => invoke("event_rules_list"),
+  eventRulesRuns: (limit) => invoke("event_rules_runs", { limit }),
+  eventRuleCreate: (rule) => invoke("event_rule_create", { rule }),
+  eventRuleToggle: (id, active) => invoke("event_rule_toggle", { id, active }),
+  eventRuleDelete: (id) => invoke("event_rule_delete", { id }),
+  eventRulesEvaluate: () => invoke("event_rules_evaluate"),
+  customerRfmOverview: () => invoke("customer_rfm_overview"),
+  customerRfmPropose: (customerName, segment, note) => invoke("customer_rfm_propose", { customerName, segment, note }),
   bookkeepingMeta: () => invoke("bookkeeping_meta"),
   bookkeepingOverview: (quarter) => invoke("bookkeeping_overview", { quarter }),
   bookkeepingTransactions: (quarter) => invoke("bookkeeping_transactions", { quarter }),

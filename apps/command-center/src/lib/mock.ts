@@ -202,6 +202,22 @@ import type {
   Edition,
   EmergencyStop,
   FinanceOverview,
+  CashflowOverview,
+  CashflowEvent,
+  CashflowPeriod,
+  CashflowAlert,
+  BankSuggestion,
+  NewRecurringItem,
+  RecurringItem,
+  WhatIfInput,
+  WhatIfResult,
+  EventRule,
+  EventRuleRun,
+  NewEventRule,
+  RuleEvalReport,
+  CustomerRadarOverview,
+  CustomerRfm,
+  RfmSegment,
   Invoice,
   LogEntry,
   Notification,
@@ -2335,6 +2351,298 @@ export function createMockBackend(
       products,
       products_without_cost: products.length - known.length,
       forecast: { avg_daily_cents: 714, next_7_cents: 4998, next_30_cents: 21420, trend_pct: null },
+    };
+  };
+  let recurringCashflow: RecurringItem[] = [];
+  let nextRecurringId = 1;
+  let eventRules: EventRule[] = [];
+  let eventRuleRuns: EventRuleRun[] = [];
+  let nextEventRuleId = 1;
+  let nextEventRunId = 1;
+  let nextRuleEntityId = 90_000;
+  const describeRuleCondition = (kind: string, threshold: number) => {
+    switch (kind) {
+      case "voorraad_laag":
+        return `Als productvoorraad onder ${threshold} stuks zakt`;
+      case "factuur_vervallen":
+        return `Als een verkoopfactuur ${threshold}+ dagen te laat is`;
+      case "inkoop_vervallen":
+        return `Als een inkoopfactuur ${threshold}+ dagen te laat is`;
+      case "saldo_laag":
+        return `Als vrij besteedbaar saldo onder ${formatCents(threshold)} zakt`;
+      case "crm_opvolging":
+        return "Als een verstuurde offerte op of voor vandaag verloopt";
+      case "dagomzet_doel":
+        return `Als echte webshop-dagomzet minstens ${formatCents(threshold)} bereikt`;
+      default:
+        return kind;
+    }
+  };
+  const monthlyEq = (cents: number, freq: string) =>
+    freq === "kwartaal" ? Math.floor((cents + 1) / 3) : freq === "jaarlijks" ? Math.floor((cents + 6) / 12) : cents;
+  const normParty = (s: string) =>
+    s
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/gi, "")
+      .replace(/\s+/g, " ");
+  const addDaysIso = (iso: string, delta: number) => {
+    const d = new Date(`${iso}T12:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + delta);
+    return d.toISOString().slice(0, 10);
+  };
+  const lastDayOfMonth = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const recurringDatesMock = (item: RecurringItem, startIso: string, endIso: string): string[] => {
+    const startY = Number(startIso.slice(0, 4));
+    const startM = Number(startIso.slice(5, 7));
+    const endY = Number(endIso.slice(0, 4));
+    const endM = Number(endIso.slice(5, 7));
+    const anchorM = Number((item.created_at || startIso).slice(5, 7)) || startM;
+    const step = item.frequency === "kwartaal" ? 3 : item.frequency === "jaarlijks" ? 12 : 1;
+    const out: string[] = [];
+    let y = startY;
+    let m = startM;
+    while (y < endY || (y === endY && m <= endM)) {
+      const ok = step === 1 || (step === 3 && (m + 12 - anchorM) % 3 === 0) || (step === 12 && m === anchorM);
+      if (ok) {
+        const d = Math.min(item.day_of_month, lastDayOfMonth(y, m));
+        const iso = `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+        if (iso >= startIso && iso <= endIso) out.push(iso);
+      }
+      if (m === 12) {
+        y += 1;
+        m = 1;
+      } else {
+        m += 1;
+      }
+    }
+    return out;
+  };
+  const buildCashflowOverview = (rawHorizon: number): CashflowOverview => {
+    const horizon_days = [30, 60, 90].includes(rawHorizon) ? rawHorizon : 60;
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const endIso = addDaysIso(todayIso, horizon_days - 1);
+    const bank_balance_cents: number | null = bankTxs.length ? bankTxs.reduce((s, t) => s + t.amount_cents, 0) : null;
+    const bank_balance_day: string | null = bankTxs.length ? bankTxs.map((t) => t.day).sort().slice(-1)[0] : null;
+    const events: CashflowEvent[] = [];
+
+    let open_receivables_cents = 0;
+    let open_receivables_count = 0;
+    let overdue_receivables_cents = 0;
+    let overdue_receivables_count = 0;
+    for (const inv of invoices.filter((i) => i.status === "verstuurd")) {
+      const amt = inv.totals.total_cents;
+      open_receivables_cents += amt;
+      open_receivables_count += 1;
+      const due = inv.due_date || addDaysIso(todayIso, 14);
+      const overdue = due < todayIso;
+      if (overdue) {
+        overdue_receivables_cents += amt;
+        overdue_receivables_count += 1;
+      }
+      if (due <= endIso) {
+        events.push({
+          date: overdue ? todayIso : due,
+          label: inv.number ? `Factuur ${inv.number} (${inv.customer_name})` : `Factuur ${inv.customer_name}`,
+          kind: "inkomst",
+          source: "factuur",
+          amount_cents: amt,
+          overdue,
+        });
+      }
+    }
+
+    let open_payables_cents = 0;
+    let open_payables_count = 0;
+    let overdue_payables_cents = 0;
+    let overdue_payables_count = 0;
+    for (const p of openPurchases()) {
+      open_payables_cents += p.total_cents;
+      open_payables_count += 1;
+      const overdue = p.due_date < todayIso;
+      if (overdue) {
+        overdue_payables_cents += p.total_cents;
+        overdue_payables_count += 1;
+      }
+      if (p.due_date <= endIso) {
+        events.push({
+          date: overdue ? todayIso : p.due_date,
+          label: `Inkoop ${p.supplier} (${p.number})`,
+          kind: "uitgave",
+          source: "inkoop",
+          amount_cents: p.total_cents,
+          overdue,
+        });
+      }
+    }
+
+    const q = quarterOf(todayIso);
+    const { deadline } = quarterRange(q);
+    const vat_reserve = { quarter: q, deadline, payable_cents: 0, filed: false };
+
+    let monthly_fixed_in_cents = 0;
+    let monthly_fixed_out_cents = 0;
+    for (const item of recurringCashflow.filter((i) => i.active)) {
+      if (item.kind === "inkomst") monthly_fixed_in_cents += item.monthly_cents;
+      else monthly_fixed_out_cents += item.monthly_cents;
+      for (const d of recurringDatesMock(item, todayIso, endIso)) {
+        events.push({
+          date: d,
+          label: item.title,
+          kind: item.kind,
+          source: "vast",
+          amount_cents: item.amount_cents,
+          overdue: false,
+        });
+      }
+    }
+    const monthly_net_fixed_cents = monthly_fixed_in_cents - monthly_fixed_out_cents;
+
+    events.sort((a, b) => a.date.localeCompare(b.date) || a.kind.localeCompare(b.kind) || b.amount_cents - a.amount_cents);
+    const numWeeks = Math.ceil(horizon_days / 7);
+    const periods: CashflowPeriod[] = [];
+    let running = bank_balance_cents;
+    let lowest_balance_cents = bank_balance_cents;
+    let lowest_balance_date = bank_balance_cents !== null ? todayIso : null;
+    let projected_in_cents = 0;
+    let projected_out_cents = 0;
+    for (let w = 0; w < numWeeks; w++) {
+      const from_date = addDaysIso(todayIso, w * 7);
+      const rawTo = addDaysIso(from_date, 6);
+      const to_date = rawTo > endIso ? endIso : rawTo;
+      const weekEvents = events.filter((e) => e.date >= from_date && e.date <= to_date);
+      const in_cents = weekEvents.filter((e) => e.kind === "inkomst").reduce((s, e) => s + e.amount_cents, 0);
+      const out_cents = weekEvents.filter((e) => e.kind === "uitgave").reduce((s, e) => s + e.amount_cents, 0);
+      const net_cents = in_cents - out_cents;
+      projected_in_cents += in_cents;
+      projected_out_cents += out_cents;
+      if (running !== null) {
+        running += net_cents;
+        if (lowest_balance_cents === null || running < lowest_balance_cents) {
+          lowest_balance_cents = running;
+          lowest_balance_date = to_date;
+        }
+      }
+      periods.push({ label: `Week ${w + 1}`, from_date, to_date, in_cents, out_cents, net_cents, closing_balance_cents: running, events: weekEvents });
+    }
+
+    const free_cash_cents = bank_balance_cents !== null ? bank_balance_cents - open_payables_cents - Math.max(0, vat_reserve.payable_cents) : null;
+    const runway_months =
+      free_cash_cents !== null && monthly_net_fixed_cents < 0
+        ? free_cash_cents <= 0
+          ? 0
+          : Math.round((free_cash_cents / -monthly_net_fixed_cents) * 10) / 10
+        : null;
+
+    const existingNames = new Set(recurringCashflow.map((r) => normParty(r.title)));
+    const grouped = new Map<string, { display: string; kind: "uitgave" | "inkomst"; amounts: number[]; months: Set<string>; days: number[]; last: string }>();
+    for (const tx of bankTxs) {
+      const n = normParty(tx.counterparty);
+      if (!n || tx.amount_cents === 0 || existingNames.has(n)) continue;
+      const kind = tx.amount_cents < 0 ? "uitgave" : "inkomst";
+      const k = `${n}|${kind}`;
+      const g = grouped.get(k) ?? { display: tx.counterparty.trim(), kind, amounts: [], months: new Set(), days: [], last: tx.day };
+      g.amounts.push(Math.abs(tx.amount_cents));
+      g.months.add(tx.day.slice(0, 7));
+      g.days.push(Number(tx.day.slice(8, 10)) || 1);
+      if (tx.day > g.last) g.last = tx.day;
+      grouped.set(k, g);
+    }
+    const bank_suggestions: BankSuggestion[] = [];
+    for (const g of grouped.values()) {
+      if (g.months.size < 2 || g.amounts.length < 2) continue;
+      const sorted = [...g.amounts].sort((a, b) => a - b);
+      const med = sorted[Math.floor(sorted.length / 2)];
+      if (med <= 0 || !sorted.every((a) => Math.abs(a - med) * 100 <= med * 20)) continue;
+      const avg = Math.floor(sorted.reduce((s, a) => s + a, 0) / sorted.length);
+      const daysSorted = [...g.days].sort((a, b) => a - b);
+      bank_suggestions.push({
+        counterparty: g.display,
+        kind: g.kind,
+        avg_amount_cents: avg,
+        occurrences: g.amounts.length,
+        months_seen: g.months.size,
+        typical_day: daysSorted[Math.floor(daysSorted.length / 2)],
+        last_day: g.last,
+      });
+    }
+
+    const qWeights: Record<string, number> = { concept: 20, verstuurd: 50, geaccepteerd: 85 };
+    const openQuotes = quotes.map(quoteView).filter((x) => x.status in qWeights);
+    const crm_pipeline = {
+      open_deals: openQuotes.length,
+      total_cents: openQuotes.reduce((s, x) => s + x.totals.total_cents, 0),
+      weighted_cents: openQuotes.reduce((s, x) => s + Math.floor((x.totals.total_cents * qWeights[x.status] + 50) / 100), 0),
+    };
+
+    const alerts: CashflowAlert[] = [];
+    if (bank_balance_cents === null) {
+      alerts.push({
+        severity: "info",
+        title: "Nog geen banksaldo bekend",
+        detail: "Lees een bankafschrift (CAMT.053 of CSV) in bij Bank om je echte vrije saldo en runway te berekenen.",
+      });
+    }
+    if (lowest_balance_cents !== null && lowest_balance_date) {
+      if (lowest_balance_cents < 0) {
+        alerts.push({
+          severity: "gevaar",
+          title: `Liquiditeitstekort dreigt (${formatCents(lowest_balance_cents)})`,
+          detail: `Rond ${lowest_balance_date} zakt je verwachte saldo onder €0,00.`,
+        });
+      } else if (lowest_balance_cents < 100_000) {
+        alerts.push({
+          severity: "waarschuwing",
+          title: `Saldo zakt onder veiligheidsbuffer (${formatCents(lowest_balance_cents)})`,
+          detail: `Rond ${lowest_balance_date} komt je verwachte saldo onder €1.000,00.`,
+        });
+      }
+    }
+    if (overdue_receivables_count > 0) {
+      alerts.push({
+        severity: "waarschuwing",
+        title: `${overdue_receivables_count} vervallen verkoopfactu(u)r(en): ${formatCents(overdue_receivables_cents)}`,
+        detail: "Klanten hebben deze facturen na de vervaldatum nog niet betaald.",
+      });
+    }
+    if (overdue_payables_count > 0) {
+      alerts.push({
+        severity: "waarschuwing",
+        title: `${overdue_payables_count} vervallen inkoopfactu(u)r(en): ${formatCents(overdue_payables_cents)}`,
+        detail: "Deze leveranciersfacturen zijn over de vervaldatum.",
+      });
+    }
+
+    return {
+      horizon_days,
+      generated_date: todayIso,
+      bank_balance_cents,
+      bank_balance_day,
+      open_receivables_cents,
+      open_receivables_count,
+      overdue_receivables_cents,
+      overdue_receivables_count,
+      open_payables_cents,
+      open_payables_count,
+      overdue_payables_cents,
+      overdue_payables_count,
+      vat_reserve,
+      free_cash_cents,
+      monthly_fixed_in_cents,
+      monthly_fixed_out_cents,
+      monthly_net_fixed_cents,
+      runway_months,
+      projected_in_cents,
+      projected_out_cents,
+      projected_net_cents: projected_in_cents - projected_out_cents,
+      projected_end_balance_cents: running,
+      lowest_balance_cents,
+      lowest_balance_date,
+      periods,
+      alerts,
+      recurring: recurringCashflow.map((r) => ({ ...r })),
+      bank_suggestions,
+      crm_pipeline,
     };
   };
   const notifications: Notification[] = [
@@ -8880,6 +9188,389 @@ Map: ${folder ?? "~"}
       return shopSynced
         ? { day: now().slice(0, 10), text: "Gisteren: omzet €100,00 uit 1 bestelling(en). Prognose komende 30 dagen: €214,20.", created_at: now() }
         : null;
+    },
+    async cashflowOverview(horizonDays) {
+      return buildCashflowOverview(horizonDays);
+    },
+    async cashflowSimulate(input: WhatIfInput): Promise<WhatIfResult> {
+      if (input.extra_monthly_cost_cents < 0 || input.extra_monthly_income_cents < 0 || input.one_time_cost_cents < 0) {
+        throw "Bedragen in de simulator kunnen niet negatief zijn";
+      }
+      const pctDelta = Math.max(-100, Math.min(200, input.receivables_pct_delta));
+      const base = buildCashflowOverview(input.horizon_days);
+      const numWeeks = Math.max(1, base.periods.length);
+      const extraMonthlyNet = input.extra_monthly_income_cents - input.extra_monthly_cost_cents;
+      const totalExtra = Math.round(extraMonthlyNet * (base.horizon_days / 30));
+      const weeklyExtra = Math.trunc(totalExtra / numWeeks);
+      const rem = totalExtra - weeklyExtra * numWeeks;
+      let running = base.bank_balance_cents;
+      let lowest = base.bank_balance_cents;
+      let simNet = 0;
+      base.periods.forEach((p, idx) => {
+        const invIn = p.events.filter((e) => e.kind === "inkomst" && e.source === "factuur").reduce((s, e) => s + e.amount_cents, 0);
+        const invDelta = Math.trunc((invIn * pctDelta) / 100);
+        const weekNet = p.net_cents + invDelta + weeklyExtra + (idx === 0 ? rem - input.one_time_cost_cents : 0);
+        simNet += weekNet;
+        if (running !== null) {
+          running += weekNet;
+          if (lowest === null || running < lowest) lowest = running;
+        }
+      });
+      const newMonthlyNet = base.monthly_net_fixed_cents + extraMonthlyNet;
+      const simFree = (base.free_cash_cents ?? base.bank_balance_cents) !== null ? (base.free_cash_cents ?? base.bank_balance_cents)! - input.one_time_cost_cents : null;
+      const simulated_runway_months =
+        simFree !== null && newMonthlyNet < 0 ? (simFree <= 0 ? 0 : Math.round((simFree / -newMonthlyNet) * 10) / 10) : null;
+      const delta_net_cents = simNet - base.projected_net_cents;
+      const goes_negative = lowest !== null && lowest < 0;
+      const summary =
+        base.projected_end_balance_cents !== null && running !== null
+          ? `Over ${base.horizon_days} dagen verandert je eindsaldo van ${formatCents(base.projected_end_balance_cents)} naar ${formatCents(running)} (verschil ${formatCents(delta_net_cents)}).${goes_negative ? " Let op: in dit scenario zakt je saldo onder €0,00." : " Je saldo blijft in dit scenario positief."}`
+          : `Over ${base.horizon_days} dagen verandert je verwachte netto cashflow van ${formatCents(base.projected_net_cents)} naar ${formatCents(simNet)} (verschil ${formatCents(delta_net_cents)}).`;
+      return {
+        horizon_days: base.horizon_days,
+        baseline_end_balance_cents: base.projected_end_balance_cents,
+        simulated_end_balance_cents: running,
+        baseline_lowest_cents: base.lowest_balance_cents,
+        simulated_lowest_cents: lowest,
+        baseline_net_cents: base.projected_net_cents,
+        simulated_net_cents: simNet,
+        delta_net_cents,
+        baseline_runway_months: base.runway_months,
+        simulated_runway_months,
+        goes_negative,
+        summary,
+      };
+    },
+    async cashflowCreateRecurring(item: NewRecurringItem) {
+      const title = item.title.trim();
+      if (!title || title.length > 100) throw "Vul een omschrijving in (1 tot 100 tekens)";
+      if (!["uitgave", "inkomst"].includes(item.kind)) throw "Kies 'uitgave' of 'inkomst'";
+      if (item.amount_cents <= 0) throw "Het bedrag moet groter dan €0,00 zijn";
+      if (!["maandelijks", "kwartaal", "jaarlijks"].includes(item.frequency)) throw "Kies maandelijks, kwartaal of jaarlijks";
+      if (item.day_of_month < 1 || item.day_of_month > 31) throw "Kies een dag van de maand tussen 1 en 31";
+      const ts = now();
+      const created: RecurringItem = {
+        id: nextRecurringId++,
+        title,
+        kind: item.kind,
+        category: item.category.trim() || "Software & abonnementen",
+        amount_cents: item.amount_cents,
+        monthly_cents: monthlyEq(item.amount_cents, item.frequency),
+        frequency: item.frequency,
+        day_of_month: item.day_of_month,
+        active: true,
+        notes: item.notes.trim(),
+        created_at: ts,
+        updated_at: ts,
+      };
+      recurringCashflow.unshift(created);
+      append("Terugkerende post toegevoegd", `${title} (${formatCents(item.amount_cents)})`, "Cashflow-radar");
+      return { ...created };
+    },
+    async cashflowToggleRecurring(id, active) {
+      const item = recurringCashflow.find((r) => r.id === id);
+      if (!item) throw `Terugkerende post #${id} bestaat niet`;
+      item.active = active;
+      item.updated_at = now();
+      append(active ? "Terugkerende post hervat" : "Terugkerende post gepauzeerd", item.title, "Cashflow-radar");
+      return { ...item };
+    },
+    async cashflowDeleteRecurring(id) {
+      const idx = recurringCashflow.findIndex((r) => r.id === id);
+      if (idx < 0) throw `Terugkerende post #${id} bestaat niet`;
+      const [removed] = recurringCashflow.splice(idx, 1);
+      append("Terugkerende post verwijderd", removed.title, "Cashflow-radar");
+    },
+    async eventRulesList() {
+      return eventRules.map((r) => ({ ...r }));
+    },
+    async eventRulesRuns(limit = 50) {
+      return eventRuleRuns.slice(0, limit).map((r) => ({ ...r }));
+    },
+    async eventRuleCreate(rule: NewEventRule) {
+      const title = rule.title.trim();
+      if (!title || title.length > 100) throw "Geef de regel een naam (1 tot 100 tekens)";
+      if (rule.cooldown_hours < 1 || rule.cooldown_hours > 720) throw "De pauzetijd (cooldown) is 1 tot 720 uur";
+      if (rule.threshold_value < 0) throw "De drempelwaarde kan niet negatief zijn";
+      const desc = describeRuleCondition(rule.trigger_kind, rule.threshold_value);
+      const ts = now();
+      const created: EventRule = {
+        id: nextEventRuleId++,
+        title,
+        trigger_kind: rule.trigger_kind,
+        threshold_value: rule.threshold_value,
+        action_kind: rule.action_kind,
+        target_agent_id: rule.target_agent_id || "ceo",
+        action_note: rule.action_note.trim(),
+        cooldown_hours: rule.cooldown_hours,
+        active: true,
+        last_fired_at: null,
+        fire_count: 0,
+        created_at: ts,
+        updated_at: ts,
+        condition_summary: desc,
+      };
+      eventRules.unshift(created);
+      append("Als-Dan regel aangemaakt", `${title} — ${desc}`, "Als-Dan Regels");
+      return { ...created };
+    },
+    async eventRuleToggle(id, active) {
+      const r = eventRules.find((x) => x.id === id);
+      if (!r) throw `Als-Dan regel #${id} bestaat niet`;
+      r.active = active;
+      r.updated_at = now();
+      append(active ? "Als-Dan regel geactiveerd" : "Als-Dan regel gepauzeerd", r.title, "Als-Dan Regels");
+      return { ...r };
+    },
+    async eventRuleDelete(id) {
+      const idx = eventRules.findIndex((x) => x.id === id);
+      if (idx < 0) throw `Als-Dan regel #${id} bestaat niet`;
+      const [removed] = eventRules.splice(idx, 1);
+      append("Als-Dan regel verwijderd", removed.title, "Als-Dan Regels");
+    },
+    async eventRulesEvaluate(): Promise<RuleEvalReport> {
+      if (stop.active) return { evaluated_rules: 0, fired_count: 0, skipped_cooldown: 0, runs: [] };
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const activeRules = eventRules.filter((r) => r.active);
+      const runs: EventRuleRun[] = [];
+      let skipped = 0;
+      const ts = now();
+      for (const rule of activeRules) {
+        const hits: { key: string; summary: string }[] = [];
+        if (rule.trigger_kind === "factuur_vervallen") {
+          const cutoff = addDaysIso(todayIso, -rule.threshold_value);
+          for (const inv of invoices.filter((i) => i.status === "verstuurd" && i.due_date && i.due_date <= cutoff)) {
+            hits.push({
+              key: `inv:${inv.id}`,
+              summary: `Factuur ${inv.number ?? `#${inv.id}`} aan ${inv.customer_name} (${formatCents(inv.totals.total_cents)}) is over de vervaldatum (${inv.due_date})`,
+            });
+          }
+        } else if (rule.trigger_kind === "inkoop_vervallen") {
+          const cutoff = addDaysIso(todayIso, -rule.threshold_value);
+          for (const p of openPurchases().filter((x) => x.due_date <= cutoff)) {
+            hits.push({
+              key: `pur:${p.id}`,
+              summary: `Inkoopfactuur ${p.number} van ${p.supplier} (${formatCents(p.total_cents)}) is vervallen (${p.due_date})`,
+            });
+          }
+        } else if (rule.trigger_kind === "saldo_laag") {
+          const cf = buildCashflowOverview(30);
+          if (cf.free_cash_cents !== null && cf.free_cash_cents < rule.threshold_value) {
+            hits.push({
+              key: `cash:${todayIso}`,
+              summary: `Vrij besteedbaar saldo is ${formatCents(cf.free_cash_cents)} — onder drempel ${formatCents(rule.threshold_value)}`,
+            });
+          }
+        } else if (rule.trigger_kind === "crm_opvolging") {
+          for (const q of quotes.map(quoteView).filter((x) => x.status === "verstuurd" && x.valid_until && x.valid_until <= todayIso)) {
+            hits.push({
+              key: `quote:${q.id}:${q.valid_until}`,
+              summary: `Offerte ${q.number} voor ${q.relation_name} (${formatCents(q.totals.total_cents)}) verloopt op ${q.valid_until}`,
+            });
+          }
+        } else if (rule.trigger_kind === "voorraad_laag" && shopSynced) {
+          for (const p of shopProducts.filter((x) => x.status === "ACTIVE" && x.inventory !== null && x.inventory <= rule.threshold_value)) {
+            hits.push({
+              key: `stock:${p.id}`,
+              summary: `Lage voorraad voor '${p.title}': nog ${p.inventory} stuks (drempel ${rule.threshold_value})`,
+            });
+          }
+        }
+        for (const hit of hits.slice(0, 5)) {
+          const sinceMs = Date.now() - rule.cooldown_hours * 3600_000;
+          if (eventRuleRuns.some((x) => x.rule_id === rule.id && x.matched_key === hit.key && Date.parse(x.fired_at) >= sinceMs)) {
+            skipped += 1;
+            continue;
+          }
+          let outcome = "Melding klaargezet";
+          if (rule.action_kind === "taak") {
+            const id = nextRuleEntityId++;
+            tasks.unshift({ id, agent_id: rule.target_agent_id, agent_name: rule.target_agent_id, title: `[Regel] ${rule.title}`, detail: hit.summary, status: "nieuw", result: "", demo: false, created_at: ts, updated_at: ts });
+            outcome = `Interne taak #${id} aangemaakt voor ${rule.target_agent_id}`;
+          } else if (rule.action_kind === "goedkeuring") {
+            const id = nextRuleEntityId++;
+            approvals.unshift({
+              id,
+              task_id: 0,
+              agent_id: rule.target_agent_id,
+              agent_name: rule.target_agent_id,
+              kind: "actie",
+              title: `${rule.title}: ${hit.summary.slice(0, 80)}`,
+              detail: hit.summary,
+              amount_cents: null,
+              platform: null,
+              platform_label: null,
+              status: "wacht",
+              reason: "",
+              demo: false,
+              created_at: ts,
+              decided_at: null,
+              decided_by: null,
+              executed_at: null,
+            });
+            outcome = `Voorstel #${id} wacht op jouw goedkeuring`;
+          } else {
+            notifications.unshift({
+              id: nextRuleEntityId++,
+              kind: "regel",
+              text: `[${rule.title}] ${hit.summary}`,
+              created_at: ts,
+              status: "wacht",
+              sent_at: null,
+              channels: null,
+              attempts: 0,
+              error: null,
+            });
+          }
+          const run: EventRuleRun = {
+            id: nextEventRunId++,
+            rule_id: rule.id,
+            rule_title: rule.title,
+            matched_key: hit.key,
+            summary: hit.summary,
+            outcome,
+            fired_at: ts,
+          };
+          eventRuleRuns.unshift(run);
+          runs.push(run);
+          rule.fire_count += 1;
+          rule.last_fired_at = ts;
+          rule.updated_at = ts;
+          append(`Regel geactiveerd: ${rule.title}`, `${hit.summary} → ${outcome}`, "Als-Dan Regels");
+        }
+      }
+      return { evaluated_rules: activeRules.length, fired_count: runs.length, skipped_cooldown: skipped, runs };
+    },
+    async customerRfmOverview(): Promise<CustomerRadarOverview> {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const todayMs = Date.parse(`${todayIso}T12:00:00Z`);
+      const normKey = (name: string, email: string) =>
+        email.trim() ? `email:${email.trim().toLowerCase()}` : `name:${normParty(name)}`;
+      const map = new Map<string, { relation_id: number | null; name: string; email: string; orders: number; revenue: number; lastDate: string; openInv: number }>();
+      for (const inv of invoices.filter((i) => i.status === "verstuurd" || i.status === "betaald")) {
+        const key = normKey(inv.customer_name, inv.customer_email);
+        if (key === "name:") continue;
+        const date = inv.issue_date || inv.created_at.slice(0, 10);
+        const cur = map.get(key) ?? { relation_id: null, name: inv.customer_name.trim(), email: inv.customer_email.trim(), orders: 0, revenue: 0, lastDate: date, openInv: 0 };
+        cur.orders += 1;
+        cur.revenue += inv.totals.total_cents;
+        if (inv.status === "verstuurd") cur.openInv += 1;
+        if (date > cur.lastDate) cur.lastDate = date;
+        map.set(key, cur);
+      }
+      for (const rel of relations) {
+        const cur = map.get(normKey(rel.name, rel.email)) ?? map.get(normKey(rel.name, ""));
+        if (cur) cur.relation_id = rel.id;
+      }
+      const maxRev = Math.max(0, ...Array.from(map.values()).map((a) => a.revenue));
+      const openQuotes = quotes.map(quoteView).filter((x) => ["concept", "verstuurd", "geaccepteerd"].includes(x.status));
+      const customers: CustomerRfm[] = Array.from(map.entries()).map(([key, a]) => {
+        const days = Math.max(0, Math.round((todayMs - Date.parse(`${a.lastDate}T12:00:00Z`)) / 86_400_000));
+        const r = days <= 14 ? 5 : days <= 30 ? 4 : days <= 60 ? 3 : days <= 120 ? 2 : 1;
+        const f = a.orders >= 5 ? 5 : a.orders >= 3 ? 4 : a.orders === 2 ? 3 : a.orders === 1 ? 2 : 1;
+        const pct = maxRev > 0 ? Math.floor((a.revenue * 100) / maxRev) : 0;
+        const m = pct >= 70 ? 5 : pct >= 40 ? 4 : pct >= 20 ? 3 : pct >= 8 ? 2 : 1;
+        let segment: RfmSegment = "groeier";
+        let segment_label = "Potentiële VIP";
+        let recommended_action = "Bouw de relatie uit met een gerichte vervolgofferte of periodieke afspraak.";
+        if (r >= 4 && f >= 4 && m >= 4) {
+          segment = "kampioen";
+          segment_label = "Kampioen (VIP)";
+          recommended_action = "Bedank persoonlijk of bied exclusieve voorrang / VIP-aanbod aan.";
+        } else if (r >= 3 && f >= 3) {
+          segment = "loyaal";
+          segment_label = "Loyale klant";
+          recommended_action = "Vraag om een review of stel een passend vervolg- of bundelaanbod voor.";
+        } else if (days > 90) {
+          segment = "slapend";
+          segment_label = "Slapend";
+          recommended_action = "Stuur een vriendelijke 'lang niet gezien'-check-in met een concreet haakje.";
+        } else if (days > 45 && (f >= 3 || m >= 3)) {
+          segment = "risico";
+          segment_label = "Dreigt weg te vallen";
+          recommended_action = "Neem deze week proactief contact op voordat deze klant naar een concurrent gaat.";
+        } else if (a.orders === 1 && days <= 30) {
+          segment = "nieuw";
+          segment_label = "Nieuwe klant";
+          recommended_action = "Stuur een korte onboarding/check-in zodat de 1e aankoop leidt tot een 2e.";
+        }
+        return {
+          key,
+          relation_id: a.relation_id,
+          name: a.name,
+          email: a.email,
+          orders_count: a.orders,
+          total_revenue_cents: a.revenue,
+          avg_order_cents: a.orders ? Math.floor(a.revenue / a.orders) : 0,
+          last_order_date: a.lastDate,
+          days_since_last: days,
+          open_invoices_count: a.openInv,
+          open_deals_count: openQuotes.filter((q) => a.relation_id === q.relation_id || normKey(q.relation_name, "") === key).length,
+          r_score: r,
+          f_score: f,
+          m_score: m,
+          segment,
+          segment_label,
+          recommended_action,
+        };
+      });
+      customers.sort((a, b) => b.total_revenue_cents - a.total_revenue_cents || a.name.localeCompare(b.name));
+      const total_customers = customers.length;
+      const repeat_customers = customers.filter((c) => c.orders_count >= 2).length;
+      const total_revenue_cents = customers.reduce((s, c) => s + c.total_revenue_cents, 0);
+      const atRisk = customers.filter((c) => c.segment === "risico" || c.segment === "slapend");
+      const order: [RfmSegment, string][] = [
+        ["kampioen", "Kampioenen (VIP)"],
+        ["loyaal", "Loyale klanten"],
+        ["groeier", "Potentiële VIP"],
+        ["nieuw", "Nieuwe klanten"],
+        ["risico", "Dreigt weg te vallen"],
+        ["slapend", "Slapend"],
+      ];
+      return {
+        generated_date: todayIso,
+        total_customers,
+        repeat_customers,
+        repeat_rate_pct: total_customers ? Math.round((repeat_customers * 100) / total_customers) : null,
+        total_revenue_cents,
+        top_customer_share_pct: total_revenue_cents && customers[0] ? Math.round((customers[0].total_revenue_cents * 100) / total_revenue_cents) : null,
+        at_risk_count: atRisk.length,
+        at_risk_revenue_cents: atRisk.reduce((s, c) => s + c.total_revenue_cents, 0),
+        segments: order.map(([segment, label]) => {
+          const m = customers.filter((c) => c.segment === segment);
+          return { segment, label, count: m.length, revenue_cents: m.reduce((s, c) => s + c.total_revenue_cents, 0) };
+        }),
+        customers,
+      };
+    },
+    async customerRfmPropose(customerName, segment, note) {
+      const name = customerName.trim();
+      if (!name) throw "Geen klantnaam opgegeven";
+      const kindLabel = segment === "risico" || segment === "slapend" ? "Win-Back actie" : segment === "kampioen" ? "VIP-waardering" : "Klantopvolging";
+      const title = `${kindLabel} voor ${name}`;
+      const ts = now();
+      const ap: Approval = {
+        id: nextRuleEntityId++,
+        task_id: 0,
+        agent_id: "klantenservice",
+        agent_name: "Klantenservice",
+        kind: "actie",
+        title,
+        detail: `Conceptbericht (wordt pas verstuurd na jouw akkoord):\n\n${note?.trim() || `Beste ${name},\n\n[Persoonlijk bericht]\n\nMet vriendelijke groet,\n[Jouw naam]`}`,
+        amount_cents: null,
+        platform: null,
+        platform_label: null,
+        status: "wacht",
+        reason: "",
+        demo: false,
+        created_at: ts,
+        decided_at: null,
+        decided_by: null,
+        executed_at: null,
+      };
+      approvals.unshift(ap);
+      append("Klantactie voorgesteld", `${title} (goedkeuring #${ap.id})`, "Klant-RFM Radar");
+      return { ...ap };
     },
     async bookkeepingMeta() {
       const quarters: string[] = [];

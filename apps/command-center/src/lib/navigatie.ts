@@ -110,7 +110,7 @@ export interface PageInfo {
 
 export const PAGES: Record<Page, PageInfo> = {
   dashboard: { label: "Overzicht", icon: House, group: "vandaag", hint: "Je overzicht van vandaag", keywords: "dashboard home start overzicht" },
-  automations: { label: "Automatiseringen", icon: Zap, group: "hulpjes", hint: "Taken die vanzelf op vaste tijden draaien", keywords: "planner planning schema herhalen iedere elke automatisch", color: "#f59e0b" },
+  automations: { label: "Automatiseringen", icon: Zap, group: "hulpjes", hint: "Tijdschema's en Als-Dan bedrijfsregels (event-triggers)", keywords: "planner planning schema herhalen iedere elke automatisch als dan trigger regel gebeurtenis", color: "#f59e0b" },
   files: { label: "Bestanden", icon: FolderOpen, group: "gereedschap", hint: "Wat ARNET voor je maakte en bewaarde", keywords: "documenten pdf export map", color: "#3b82f6" },
   downloads: { label: "Downloads", icon: HardDriveDownload, group: "gereedschap", hint: "Downloads en installaties met voortgang", keywords: "download installeren voortgang model update wachtrij", color: "#14b8a6" },
   sessies: { label: "Gesprekken", icon: MessagesSquare, group: "aria", hint: "Werksessies met ARIA en je agents: zoeken, vastpinnen, archiveren en live meekijken", keywords: "sessies sessie gesprek chat werkplek uaw geschiedenis zoeken archief" },
@@ -135,8 +135,8 @@ export const PAGES: Record<Page, PageInfo> = {
   marketing: { label: "Marketing", icon: Megaphone, group: "klanten", hint: "Advertenties, SEO, contentkalender", keywords: "meta advertenties seo campagne utm contentkalender", color: "#db2777" },
   dropshipping: { label: "Dropshipping", icon: Package, group: "winkel", hint: "Leveranciers en bestellingen doorzetten", keywords: "leverancier", color: "#ea580c" },
   support: { label: "Klantenservice", icon: Headphones, group: "winkel", hint: "Klantvragen en antwoorden", keywords: "mail klant vraag", color: "#0d9488" },
-  relations: { label: "Relaties", icon: Users, group: "klanten", hint: "Klanten en leveranciers", keywords: "crm klanten contacten", color: "#0891b2" },
-  finance: { label: "Financiën", icon: Wallet, group: "geld", hint: "Winst, kosten en rapporten", keywords: "winst kosten marge", color: "#059669" },
+  relations: { label: "Relaties", icon: Users, group: "klanten", hint: "Klanten, leveranciers en Klant-RFM & Win-Back Radar", keywords: "crm klanten contacten rfm winback vip retentie loyaal", color: "#0891b2" },
+  finance: { label: "Financiën", icon: Wallet, group: "geld", hint: "Winst, cashflow-radar, BTW-spaarpot, vaste lasten en runway", keywords: "winst kosten marge cashflow liquiditeit runway vaste lasten spaarpot btw simulator", color: "#059669" },
   invoices: { label: "Facturen", icon: FileText, group: "geld", hint: "Facturen maken en versturen", keywords: "factuur betaling", color: "#0ea5e9" },
   quotes: { label: "Offertes", icon: ClipboardList, group: "geld", hint: "Offertes maken", keywords: "offerte", color: "#0284c7" },
   purchases: { label: "Inkoop", icon: Inbox, group: "winkel", hint: "Inkoopfacturen en betalen", keywords: "inkoopfactuur te betalen", color: "#64748b" },
@@ -174,7 +174,7 @@ export const GROUPS: Group[] = [
   { id: "vandaag", label: "Vandaag", icon: House, pages: ["dashboard", "notifications", "log"] },
   { id: "aria", label: "ARIA", icon: MessagesSquare, pages: ["sessies", "tasks", "commander"] },
   { id: "winkel", label: "Winkel", icon: Store, pages: ["webshop", "support", "dropshipping", "purchases", "stream"] },
-  { id: "geld", label: "Geld", icon: Wallet, pages: ["invoices", "quotes", "bank", "bookkeeping", "hours"] },
+  { id: "geld", label: "Geld", icon: Wallet, pages: ["invoices", "quotes", "bank", "bookkeeping", "hours", "finance"] },
   { id: "klanten", label: "Klanten en reclame", icon: Megaphone, pages: ["relations", "marketing", "growth", "creative", "video", "voice"] },
   { id: "exposure", label: "Exposure", icon: Rocket, pages: ["exposure"] },
   // B211: "Mijn team" (toevoegen/archiveren) zit in het agentscherm achter een knop; geen aparte menuregel.

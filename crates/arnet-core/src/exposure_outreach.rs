@@ -288,7 +288,7 @@ pub fn build_personalized_message_with_tone(
     let chosen_tone = tone
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| match prospect.contact_channel.as_str() {
+        .unwrap_or(match prospect.contact_channel.as_str() {
             "modmail" => "reddit_community",
             "email" => "email_zakelijk",
             _ => "dm_vlot",
