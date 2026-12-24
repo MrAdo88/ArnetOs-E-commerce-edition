@@ -60,3 +60,14 @@ __pycache__/
 # Spraakmeting (B362): opnames, uitkomsten en modellen niet in git
 tools/spraaktest/werk/
 tools/spraaktest/__pycache__/
+
+
+# Environment secrets (never commit)
+.env
+.env.*
+!.env.example
+
+# Remote MCP-server: lokale afhankelijkheden, bouwresultaat en OAuth-database (nooit committen)
+apps/mcp-server/node_modules/
+apps/mcp-server/dist/
+apps/mcp-server/data/
