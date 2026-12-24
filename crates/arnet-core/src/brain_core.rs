@@ -1246,7 +1246,11 @@ mod tests {
         // Andersom: iets buiten het register kan ARIA niet aanvragen.
         assert!(vraag(json!({"soort": "betalen", "bedrag": 10})).is_none());
         // Op een Windows-checkout kunnen de regeleinden \r\n zijn; gelijktrekken zodat "\n}\n" hieronder overal gevonden wordt.
-        let bron = include_str!("assistent.rs").replace("\r\n", "\n");
+        let bron = concat!(include_str!("assistent/deel_1.rs"), "
+", include_str!("assistent/deel_2.rs"), "
+", include_str!("assistent/deel_3.rs"), "
+", include_str!("assistent/deel_4.rs"), "
+", include_str!("assistent.rs")).replace("\r\n", "\n");
         let begin = bron.find("fn one_action(").unwrap();
         let eind = begin + bron[begin..].find("\n}\n").unwrap();
         // Alleen de bovenste laag van de lijst (8 spaties inspringing), niet de keuzes binnen een handeling.
@@ -1298,7 +1302,11 @@ mod tests {
     /// planning of herinneringen aan en leest geen werk of geheugen buiten Brain Core om.
     #[test]
     fn aria_gaat_alleen_via_brain_core_de_kluis_in() {
-        let bron = include_str!("assistent.rs");
+        let bron = concat!(include_str!("assistent/deel_1.rs"), "
+", include_str!("assistent/deel_2.rs"), "
+", include_str!("assistent/deel_3.rs"), "
+", include_str!("assistent/deel_4.rs"), "
+", include_str!("assistent.rs"));
         let loket = bron.split("#[cfg(test)]").next().unwrap();
         for verboden in [
             "werk::create", "werk::get(", "werk::list(", "planner::create(",
@@ -1315,7 +1323,11 @@ mod tests {
     /// Feitenstap: ARIA haalt geen winkel-, koppeling- of brein-feiten meer zelf op; dat doet `brain_core::feiten`.
     #[test]
     fn aria_haalt_feiten_alleen_via_brain_core() {
-        let bron = include_str!("assistent.rs");
+        let bron = concat!(include_str!("assistent/deel_1.rs"), "
+", include_str!("assistent/deel_2.rs"), "
+", include_str!("assistent/deel_3.rs"), "
+", include_str!("assistent/deel_4.rs"), "
+", include_str!("assistent.rs"));
         let loket = bron.split("#[cfg(test)]").next().unwrap();
         assert!(loket.contains("fn respond_inner("), "de bewaking moet het hele loket zien, niet alleen de kop van het bestand");
         for verboden in [

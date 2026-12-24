@@ -122,7 +122,11 @@ fn aparte_ariaset_is_geldig_en_overlapt_niet() {
     }
     // B370: de voorbeeldzinnen in de test van `about_money` mogen niet op vragen uit de aparte set lijken (zo blijft de
     // verbetering van de geldherkenning los van de testset). Alleen het id wordt genoemd.
-    let bron = include_str!("../src/assistent.rs");
+    let bron = concat!(include_str!("../src/assistent/deel_1.rs"), "
+", include_str!("../src/assistent/deel_2.rs"), "
+", include_str!("../src/assistent/deel_3.rs"), "
+", include_str!("../src/assistent/deel_4.rs"), "
+", include_str!("../src/assistent.rs"));
     let blok = &bron[bron.find("// B370: een zin die met een geld-werkwoord begint").expect("voorbeeldblok")..];
     let blok = &blok[..blok.find("assert!(!about_money(geen)").expect("einde voorbeeldblok")];
     let woorden = |s: &str| s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.len() > 2).map(str::to_string).collect::<std::collections::BTreeSet<_>>();

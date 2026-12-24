@@ -204,7 +204,13 @@ mod tests {
     #[test]
     fn demo_backend_has_the_same_catalogue() {
         // CLAUDE.md: mock.ts follows the core. Same files, sources and checksums.
-        let mock = include_str!("../../../apps/command-center/src/lib/mock.ts");
+        // Fase 3: mock.ts is opgesplitst; de demo-backend staat nu in lib/mock/ (gedeeld, catalogus, backend).
+        let mock = concat!(
+            include_str!("../../../apps/command-center/src/lib/mock.ts"),
+            include_str!("../../../apps/command-center/src/lib/mock/gedeeld.ts"),
+            include_str!("../../../apps/command-center/src/lib/mock/catalogus.ts"),
+            include_str!("../../../apps/command-center/src/lib/mock/backend.ts"),
+        );
         for m in CATALOG {
             for value in [m.id, m.file, m.url, m.sha256, m.license, m.license_url] {
                 assert!(mock.contains(value), "mock.ts mist {value}");
