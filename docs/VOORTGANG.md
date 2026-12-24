@@ -53,6 +53,27 @@ Gedaan:
 
 Let op bij bouwen van src-tauri op deze laptop: in de gewone build-map faalde `windres` met `cc1.exe: fatal error: Gemini\apps\...: No such file or directory`, omdat de spatie in `Arnetos Gemini` het pad afkapt. Met een build-map zonder spatie (`CARGO_TARGET_DIR`) lukt het wel.
 
+## VoiceStream-timingtest opgelost en desktop-app lokaal gebouwd en geïnstalleerd (24-12)
+
+Windows-laptop, Rust-toolchain `stable-x86_64-pc-windows-gnu`. Niets gepusht, geen release. Akkoord van de founder: eerst de VoiceStream-timingtest oplossen, daarna de nieuwe desktop-app lokaal bouwen en installeren, zonder naar GitHub te pushen.
+
+Gedaan:
+- **VoiceStream-timingtest opgelost** (commit `c3ebb29a`): in `VoiceStream.test.tsx` werd de zachte echo (niveau 40) pas ingesteld nadat ARIA al sprak. Tot dan stond de nagebootste microfoon op 120, even hard als het afspelen. Onder belasting kwam de zachte echo pas na de leerperiode van 0,4 s; de detector had dan een echo-koppeling van 1 geleerd en de test faalde soms. Nu staat `t.mic.level = 40` vóór `t.talk()`, in vijf tests (B183 en B377). De controles zelf zijn niet veranderd; er is alleen testcode aangepast, geen programmacode.
+- **Desktop-app gebouwd**: vanuit `apps/command-center`, met MinGW64 en cargo in PATH, `RUSTUP_TOOLCHAIN=stable-x86_64-pc-windows-gnu` en `CARGO_TARGET_DIR=C:\Users\Noah\arnet-fase3-tauri-target`: `npx tauri build --no-bundle --config src-tauri/tauri.desktop.conf.json`. Twee eerdere pogingen mislukten: de eerste met de standaard MSVC-toolchain (`linker link.exe not found`), de tweede met GNU zonder foutmelding van rustc (oorzaak niet vastgesteld). De derde poging slaagde: exitcode 0, `Finished release profile [optimized] target(s) in 30m 57s`. Er was één waarschuwing van de linker: `.rsrc merge failure: multiple non-default manifests`.
+- **Uitvoer**: `C:\Users\Noah\arnet-fase3-tauri-target\release\arnet-command-center.exe`, 97.929.859 bytes, 24-12-2026 18:09:43, SHA-256 `93FE29BB…D47A504`.
+- **Productie-frontend ingebouwd**: de build draaide eerst `npm run build` en maakte `dist/assets/index-MrWAINQs.js`. In het nieuwe programma staat alleen `/assets/index-MrWAINQs.js`. Dat bestand is brotli-gecomprimeerd ingebouwd; uitgepakt is het byte voor byte gelijk aan `dist/assets/index-MrWAINQs.js` (2.835.419 bytes, SHA-256 `1f622cc7…175db9b`) en bevat het "Algemene vraag aan Brain" (de +-knop). Het vorige geïnstalleerde programma bevatte nog de oudere `index-YnQjic4D.js`.
+- **Lokaal geïnstalleerd**: `arnet-command-center` draaide niet, dus er hoefde niets afgesloten te worden. Het nieuwe programma is gekopieerd naar `%LOCALAPPDATA%\ARNET Desktop\arnet-command-center.exe`: 97.929.859 bytes, 24-12-2026 18:09:43, dezelfde SHA-256 als de build. Er is geen `.bak`-bestand gemaakt. De oude `arnet-command-center.exe.v91-removed-021632` is blijven staan.
+- **Gegevens**: `%APPDATA%\arnet-os\arnet.db` is niet aangeraakt: 7.757.824 bytes, laatst gewijzigd 24-12-2026 13:58:33, SHA-256 `CF356675…9DFE23AC` gelijk voor en na het installeren. De zes databaseback-ups zijn ook ongewijzigd.
+
+| Controle | Uitslag |
+|---|---|
+| `VoiceStream.test.tsx` los, vóór de fix (7 runs, 16:56–17:03) | ❌ 1 tot 2 van 27 tests mislukt per run |
+| `npm run typecheck` | ✅ exitcode 0 |
+| `npx vitest run --maxWorkers=1 --testTimeout=30000` na de fix (17:07–17:22) | ✅ 125 van 125 testbestanden, 914 van 914 tests geslaagd, exitcode 0 |
+| `VoiceStream.test.tsx` los, na de fix, 3× 27/27 | ⚠️ niet in een logbestand terug te vinden; wel geslaagd als onderdeel van de volledige ronde hierboven |
+| `npx tauri build --no-bundle --config src-tauri/tauri.desktop.conf.json` (GNU) | ✅ exitcode 0 |
+| Geïnstalleerd programma starten en de +-knop in het venster bekijken | ❌ niet gedaan: het programma is na het installeren niet gestart |
+
 ## Kwaliteitscontrole ARNET Desktop, fase 2 (24-12)
 
 Windows-laptop, Rust-toolchain `stable-x86_64-pc-windows-gnu` (MSVC kan niet: `link.exe` ontbreekt). Niets gepusht, geen release.
