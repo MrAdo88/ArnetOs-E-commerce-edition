@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import libRs from "../../src-tauri/src/lib.rs?raw";
 import apiTs from "./api.ts?raw";
-import mockTs from "./mock.ts?raw";
+import mockBackendTs from "./mock/backend.ts?raw";
+
+// Fase 3: mock.ts is opgesplitst; de demo-backend (const api) staat nu in mock/backend.ts.
+const mockTs = mockBackendTs;
 
 /**
  * Synchronisatietest Tauri <-> demo-backend (mock.ts).
