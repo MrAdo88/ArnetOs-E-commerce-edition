@@ -1166,7 +1166,7 @@ pub fn record_message(conn: &Connection, conversation_id: i64, role: &str, conte
 }
 
 /// Een voorgestelde specialistentaak die via een tweestaps-kanaal (zoals WhatsApp) eerst
-/// op expliciete bevestiging van de gebruiker wacht voordat `werk::create_by` draait.
+/// op expliciete bevestiging van de gebruiker wacht voordat het werk via Brain Core wordt aangemaakt.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ProposedWork {
     pub agent_id: String,
@@ -1193,7 +1193,7 @@ pub enum ChannelTurnOutcome {
 }
 
 /// Voert eerder voorgestelde en door de gebruiker bevestigde specialistentaken daadwerkelijk uit
-/// via de gedeelde takenmotor (`werk::create_by`) en koppelt ze aan hetzelfde ARIA-gesprek.
+/// via Brain Core en de gedeelde takenmotor, en koppelt ze aan hetzelfde ARIA-gesprek.
 pub fn commit_proposed_work(
     conn: &Connection,
     paths: &Paths,
@@ -1224,8 +1224,10 @@ pub fn commit_proposed_work(
             acceptance_criteria: String::new(),
             priority: 2,
         };
-        match werk::create_by(conn, paths, &work, ACTOR) {
-            Ok(item) => started.push((item.id, p.agent_name.clone(), p.title.clone())),
+        // Eén brein (B208): werk wordt alleen via Brain Core aangemaakt (brain_core::opdracht).
+        match crate::brain_core::opdracht(conn, paths, &work, ACTOR) {
+            Ok(crate::brain_core::Start::Nieuw(item)) => started.push((item.id, p.agent_name.clone(), p.title.clone())),
+            Ok(crate::brain_core::Start::LooptAl(item)) => already.push(format!("{} (#{})", p.agent_name, item.id)),
             Err(e) => refused.push(format!("{} ({e})", p.agent_name)),
         }
     }
@@ -1267,7 +1269,7 @@ pub fn commit_proposed_work(
 
 /// Zelfde ARIA-agent-loop als `ask`, maar voor tweestaps-kanalen (WhatsApp): leesvragen worden
 /// direct beantwoord, terwijl voorgestelde specialistentaken eerst terugkomen als `NeedsConfirmation`
-/// zonder direct `werk::create_by` uit te voeren.
+/// zonder direct werk aan te maken.
 pub fn ask_for_whatsapp(
     conn: &Connection,
     paths: &Paths,
@@ -1336,7 +1338,7 @@ pub fn ask_for_whatsapp(
         Ok(raw) => raw,
         Err(e) => {
             if let crate::intentie::Route::DataVraag { onderwerp, periode } = crate::intentie::route(text) {
-                if let Ok(direct) = opdracht::answer_question(conn, paths, settings, onderwerp, periode) {
+                if let Ok(direct) = crate::brain_core::tekst(conn, paths, crate::brain_core::Verzoek::DataVraag { settings, onderwerp, periode }) {
                     add_message(conn, conversation_id, "assistent", &direct)?;
                     return Ok(ChannelTurnOutcome::Reply { answer: direct, action: None });
                 }
@@ -6778,15 +6780,16 @@ mod tests {
     fn b340_lang_gesprek_zegt_dat_er_meer_was() {
         let (_d, p, conn) = setup();
         let ok = || json!({"antwoord": "Oké.", "taken": []}).to_string();
-        let (s, seen) = ai((0..8).map(|_| ok()).collect());
+        // HISTORY = 20 berichten (sliding window): na 10 vragen staan er 20 berichten, bij vraag 12 staan er 22.
+        let (s, seen) = ai((0..12).map(|_| ok()).collect());
         let mut id = None;
-        for i in 0..8 {
+        for i in 0..12 {
             id = Some(ask(&conn, &p, &s, &Endpoints::default(), id, &format!("Vraag {i}")).unwrap().conversation.id);
         }
         let r: Vec<String> = seen.lock().unwrap().iter().map(|r| r.2.clone()).collect();
-        assert!(!r[5].contains("Eerder in dit gesprek"), "10 berichten: alles past nog");
+        assert!(!r[10].contains("Eerder in dit gesprek"), "20 berichten: alles past nog");
         // B344: de oudste vragen van de gebruiker gaan letterlijk mee in een apart blok (langer geheugen).
-        let blok = r[7].split("--- Eerder in dit gesprek").nth(1).expect("blok met eerdere berichten").split("--- Staat iets").next().unwrap();
+        let blok = r[11].split("--- Eerder in dit gesprek").nth(1).expect("blok met eerdere berichten").split("--- Staat iets").next().unwrap();
         assert!(blok.contains("- Gebruiker: Vraag 0") && !blok.contains("- Gebruiker: Vraag 1"), "alleen wat buiten de laatste berichten valt: {blok}");
         assert!(!blok.contains("Oké."), "eigen antwoorden niet in het blok");
     }

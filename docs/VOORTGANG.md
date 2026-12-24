@@ -18,6 +18,31 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Kwaliteitscontrole ARNET Desktop, fase 2 (24-12)
+
+Windows-laptop, Rust-toolchain `stable-x86_64-pc-windows-gnu` (MSVC kan niet: `link.exe` ontbreekt). Niets gepusht, geen release.
+
+| Controle | Uitslag |
+|---|---|
+| `cargo test` arnet-core | ✅ 1.829 geslaagd, 0 mislukt, 45 overgeslagen (lib); integratietests ook geslaagd. Een eerdere ronde onder zware belasting had 2 tijdgevoelige fouten (`b550_website_…`, `mcp::wachten_ziet_…`); beide slaagden los én in de volledige herronde |
+| `cargo clippy --all-targets -- -D warnings` arnet-core | ✅ geen waarschuwingen |
+| `cargo test` src-tauri | ❌ niet uitgevoerd: het testprogramma start niet op Windows-GNU (`0xC0000139 STATUS_ENTRYPOINT_NOT_FOUND`; ingebouwd manifest mist de Common-Controls-v6-afhankelijkheid voor `TaskDialogIndirect`). Wel gecompileerd |
+| `cargo clippy --all-targets -- -D warnings` src-tauri | ✅ geen waarschuwingen |
+| `cargo test` runtime (arnet-agentd) | ✅ compileert en draait; 0 tests aanwezig |
+| `cargo clippy --all-targets -- -D warnings` runtime | ✅ geen waarschuwingen |
+| `npm run typecheck` | ✅ |
+| `npm test` (`npx vitest run --maxWorkers=1 --testTimeout=30000`) | 🔄 913 geslaagd, 1 mislukt (914). Mislukt: `AriaComposerTools.test.tsx` "opent via + → Connectors → MCP instellingen": `AriaComposerControls` staat in `AriaComposerTools.tsx` maar wordt nergens in het scherm gebruikt, dus de +-knop bestaat niet in de app. Nog niet opgelost |
+| `npm run build` | ✅ (alleen waarschuwing over grote bundel) |
+| Nieuwe `src/lib/tauri-mock-sync.test.ts` | ✅ 4 geslaagd |
+
+Hersteld:
+- `assistent.rs`: bevestigd WhatsApp-werk en de data-vraag bij een AI-fout lopen nu via Brain Core (B208) in plaats van rechtstreeks `werk::create_by` / `opdracht::answer_question`; test `b340_lang_gesprek_…` aangepast aan het venster van 20 berichten.
+- `whatsapp_aria.rs`: vervolgtaak wordt via `brain_core::opdracht_of_melding` aangemaakt (B208).
+- `retainers.rs`: compilatiefout in een test (`next_run_date` is `Option<String>`).
+- `App.test.tsx`: tests aangepast aan ingeklapte Groei-groepen (B225), dubbele Leerbank-zin (B574) en "Meer… (3)" bij Geld; `openGrowthFold` wordt met `await` aangeroepen.
+
+Controle goedkeuring en noodstop per kanaal: YouTube, TikTok en Pinterest plaatsen alleen via `approvals.rs` en de runtime (noodstop vóór elke goedkeuring en vóór elke ronde). GitHub: `github.rs` is alleen lezen; pushen en concept-PR lopen als `git.pushen` / `github.pr_maken` via de werkstroom met goedkeuring en noodstop per stap. WhatsApp: gesprekken en meldingen met de eigen toegestane nummers gaan direct (antwoorden van ARIA), met noodstopcontrole in `send_whatsapp_text`; uitvoerende opdrachten vragen eerst JA. Let op: `whatsapp::propose_whatsapp_reply` (klantberichten via Goedkeuringen) wordt nergens aangeroepen.
+
 ## Groei- & Automatiseringspakket op ARNET Desktop v0.24.54 (DB V98–V100) (24-12)
 
 - ✅ **Cashflow & Liquiditeitsradar (`cashflow.rs`, `SCHEMA_V98`, `Finance.tsx`):** vrij besteedbaar saldo, BTW-spaarpot, open verkoop/inkoop, vaste lasten, runway, 30/60/90-dagen prognose en Wat-als simulator (`financien.cashflow`).

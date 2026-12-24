@@ -379,6 +379,6 @@ mod tests {
 
         let updated = get(&conn, ret.id).unwrap();
         assert!(updated.last_generated_at.is_some());
-        assert!(updated.next_run_date > "2026-11-05".to_string());
+        assert!(updated.next_run_date.as_str() > "2026-11-05");
     }
 }

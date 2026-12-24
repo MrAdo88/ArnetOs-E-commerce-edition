@@ -887,7 +887,8 @@ fn execute_pending_action(
                 acceptance_criteria: String::new(),
                 priority: 2,
             };
-            let item = werk::create_by(conn, paths, &work, "whatsapp-aria")?;
+            // Eén brein (B208): werk wordt alleen via Brain Core aangemaakt.
+            let item = crate::brain_core::opdracht_of_melding(conn, paths, &work, "whatsapp-aria")?;
             let msg_id = assistent::record_message(
                 conn,
                 pending.conversation_id,
