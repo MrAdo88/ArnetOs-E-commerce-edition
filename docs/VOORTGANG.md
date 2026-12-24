@@ -18,6 +18,34 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 
 
+## Groei- & Automatiseringspakket op ARNET Desktop v0.24.54 (DB V98–V100) (24-12)
+
+- ✅ **Cashflow & Liquiditeitsradar (`cashflow.rs`, `SCHEMA_V98`, `Finance.tsx`):** vrij besteedbaar saldo, BTW-spaarpot, open verkoop/inkoop, vaste lasten, runway, 30/60/90-dagen prognose en Wat-als simulator (`financien.cashflow`).
+- ✅ **Als-Dan Bedrijfsregels (`regels.rs`, `SCHEMA_V99`, `runtime.rs`, `Automations.tsx`):** event-triggers met cooldown (lage voorraad, vervallen verkoop/inkoop, lage buffer, verlopen offerte, dagomzet-doel) achter noodstop (`regels.overzicht`).
+- ✅ **Klant-RFM & Win-Back Radar (`klant_rfm.rs`, `Relations.tsx`):** klantsegmentatie (Kampioen, Loyaal, Potentiële VIP, Nieuw, Risico, Slapend), omzetconcentratie en 1-klik Win-Back/VIP-conceptvoorstellen via `approvals.rs` (`klanten.rfm`).
+- ✅ **Concurrentie- & Prijsbewaker (`concurrent.rs`, `SCHEMA_V100`, `Marketing.tsx`):** SSRF-veilige prijs- en voorraadcontrole van openbare concurrent-URL's, prijshistorie en 1-klik tegenvoorstel via `approvals.rs` (`markt.concurrenten`).
+- ✅ **Slimme Betalingsherinneringen-keten (`herinneringen.rs`, `SCHEMA_V100`, `Invoices.tsx`):** 3-staps opvolging (7 / 14 / 21+ dagen) met deduplicatie in `reminder_log`, stopt direct bij `betaald`, altijd achter `approvals.rs` (`facturen.herinneringen`).
+- ✅ **Wekelijkse CEO-Scorecard (`scorecard.rs`, `Finance.tsx`):** eerlijke bedrijfsgezondheidsscore (0–100) over 5 lokale pijlers (onbekende pijlers = `Niet gemeten`), Top 3 weekacties en WhatsApp-weeksamenvatting (`ceo.scorecard`).
+- ✅ **Terugkerende Facturen / Abonnementen (`retainers.rs`, `SCHEMA_V100`, `runtime.rs`, `Invoices.tsx`):** MRR/ARR-overzicht en automatische aanmaak van uitsluitend **conceptfacturen** op de geplande datum — verstuurt nooit zelf (`facturen.retainers`).
+
+## WhatsApp-webhook in de achtergronddienst (24-12)
+
+- 🔄 **`arnet-agentd` met `--whatsapp-webhook` en `--webhook-only` (`runtime/src/main.rs`, commit `31375fd4`):** de achtergronddienst kan de WhatsApp-webhook voor de tweerichtingskoppeling zelf draaien, of alleen de webhook zonder de gewone achtergrondrondes. Hoort bij de tweerichtings-WhatsApp hieronder.
+- ⏳ **Niet opnieuw getest in deze fase:** geen `cargo test`, `clippy` of live WhatsApp-test gedraaid bij het vastleggen.
+
+## Tweerichtings-WhatsApp met ARIA (`SCHEMA_V97`) en Remote MCP-server (B577, B580) (22-12 / 24-12)
+
+- 🔄 **Tweerichtingskoppeling ARIA via WhatsApp (`whatsapp.rs`, `whatsapp_aria.rs`, `SCHEMA_V97`, `SettingsPage.tsx`, commit `07e30847`):** via WhatsApp rechtstreeks met ARIA chatten. Leesvragen worden direct beantwoord; uitvoerende of wijzigende opdrachten vragen eerst om een expliciete **JA**-bevestiging.
+- 🔄 **Hulp bij instellen in Instellingen (`SettingsPage.tsx`, `App.test.tsx`):** uitleg per API-sleutel met 1-klik links, voortgangsteller, Verify-token generator en Callback-URL met kopieerknop (nog niet vastgelegd vóór deze fase).
+- 🔄 **Remote MCP-server (`apps/mcp-server/`, Node/TypeScript):** Streamable HTTP `/mcp` met OAuth 2.1 + PKCE, zodat externe AI's (Gemini, Claude, ChatGPT) veilig kunnen koppelen, plus Cloudflare Tunnel-voorbeelden en de handleidingen `MCP_SETUP.md` en `WHATSAPP_TWOWAY_SETUP.md`. Lokale `.env`, `data/` (OAuth-database), `dist/` en `node_modules/` worden door `.gitignore` buiten Git gehouden.
+- ⏳ **Niet opnieuw getest in deze fase:** geen live koppeling met Meta, Cloudflare of een externe AI geprobeerd.
+
+## Exposure 2.0 en live YouTube clipper-discovery (B576) (23-12)
+
+- 🔄 **Exposure 2.0, Pakket A+B+C (`Exposure.tsx`, `exposure_plan.rs`, `exposure_publish.rs`, `exposure_outreach.rs`, `exposure_tools.rs`, commit `9a804feb`):** roadmap, launchpad, AI-hooks, ondertitels, funnel en ARIA-koppeling bovenop de Exposure-module Fase 0–5.
+- 🔄 **Live YouTube clipper-discovery met `yt-dlp` zonder Docker (`exposure_discovery.rs`, commit `3013ad4c`):** clippers zoeken via `yt-dlp`, en `SearXNG` staat standaard op `127.0.0.1:8888`.
+- ⏳ **Niet opnieuw getest in deze fase.**
+
 ## ARNET Exposure — Volledige Exposure-module Fase 0–5 (B575) (22-12)
 
 - ✅ **Fase 0 & 1 — GitHub open-source tools (`exposure_tools.rs`, `THIRD_PARTY_NOTICES.md`):** `yt-dlp 2026.12.12`, `auto-editor 31.13.0` en `faster-whisper 1.2.1` live geïnstalleerd en geverifieerd in `%APPDATA%\arnet-os\exposure-venv` (naast `FFmpeg 9.0.2`), plus live statuschecks voor `SearXNG`, `Postiz`, `n8n` en `listmonk`, pakket-allowlist, SSRF-schild en noodstop.
